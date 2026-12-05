@@ -48,8 +48,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         else {
             $flash = tk_action($conn, $tid, $do, $workerId, true);
             // hesabat tapşırığı başlayan kimi birbaşa hesabat formuna keç
-            if ($do === 'start' && $flash[0] && st_report_type((string)($conn->query("SELECT nov FROM sifaris_tapshiriq WHERE id=$tid")->fetch_assoc()['nov'] ?? '')) !== '') {
-                header('Location: hesabat.php?t=' . $tid . '&s=' . $sid . '&k=' . urlencode($key)); exit;
+            if ($do === 'start' && $flash[0] && ($scr = st_task_screen((string)($conn->query("SELECT nov FROM sifaris_tapshiriq WHERE id=$tid")->fetch_assoc()['nov'] ?? ''))) !== null) {
+                header('Location: ' . $scr[0] . '?t=' . $tid . '&s=' . $sid . '&k=' . urlencode($key)); exit;
             }
         }
     }
@@ -155,9 +155,9 @@ h4{margin:6px 0 0;color:#94a3b8;font-weight:600;font-size:16px;text-transform:up
     </div>
     <form method="post" class="row" style="margin-top:16px">
       <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
-      <?php if ($run && st_report_type((string)$t['nov']) !== ''): ?>
-        <a class="big start" style="text-decoration:none;display:inline-block;text-align:center" href="hesabat.php?t=<?= (int)$t['id'] ?>&s=<?= $sid ?>&k=<?= axca_h(urlencode($key)) ?>"><i class="bi bi-clipboard2-data"></i> Hesabatı doldur</a>
-        <button class="sm" name="do" value="finish" type="submit" onclick="return confirm('Hesabat yazılmadan tapşırıq bitirilsin?')" style="background:#334566">Hesabatsız bitir</button>
+      <?php $scr2 = st_task_screen((string)$t['nov']); if ($run && $scr2): ?>
+        <a class="big start" style="text-decoration:none;display:inline-block;text-align:center" href="<?= axca_h($scr2[0]) ?>?t=<?= (int)$t['id'] ?>&s=<?= $sid ?>&k=<?= axca_h(urlencode($key)) ?>"><i class="bi bi-clipboard2-data"></i> <?= axca_h($scr2[1]) ?></a>
+        <button class="sm" name="do" value="finish" type="submit" onclick="return confirm('Ekransız bitirilsin?')" style="background:#334566"><?= axca_h($scr2[2]) ?></button>
       <?php elseif ($run): ?><button class="big fin" name="do" value="finish" type="submit"><i class="bi bi-check2-circle"></i> Bitir</button>
       <?php else: ?><button class="big start" name="do" value="start" type="submit"><i class="bi bi-play-fill"></i> Başla</button><?php endif; ?>
     </form>
