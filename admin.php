@@ -8,6 +8,7 @@ if (!in_array((string)($_SESSION['rol'] ?? ''), ['admin', 'superadmin'], true)) 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/dash_lib.php';
+require_once __DIR__ . '/inc/surucu_lib.php';
 
 $cfg = d_cfg($conn);
 
@@ -279,6 +280,44 @@ if ($stockTotal !== null) kpi('Anbarda say', d_int($stockTotal), 'bütün anbarl
     </table></div>
     <?php else: ?><div class="empty">Açıq borc yoxdur.</div><?php endif; ?>
   </div>
+</div>
+
+<?php
+/* ---------- İş masaları + çatdırılma (sürücü) masası ---------- */
+$dkSt = []; $dkCnt = [];
+if (tk_ensure($conn)) {
+    $dkSt = st_all($conn, true);
+    foreach (d_rows($conn, "SELECT stansiya_id, SUM(status IN ('aktiv','icrada')) AS a, SUM(status='gozleyir') AS g FROM sifaris_tapshiriq WHERE stansiya_id>0 AND status<>'bitdi' GROUP BY stansiya_id") as $r) $dkCnt[(int)$r['stansiya_id']] = [(int)$r['a'], (int)$r['g']];
+}
+$dkUsers = tk_users($conn);
+$srcLb = ['manual' => 'admin təyin etdi', 'daimi' => 'daimi usta', 'auto' => 'bu gün işdədir', 'test' => 'test rejimi'];
+sc_ensure($conn);
+$dkReady = (int)(d_one($conn, "SELECT COUNT(*) AS n FROM sifaris_tapshiriq WHERE nov LIKE '%catdirilma%' AND status IN ('aktiv','icrada')")['n'] ?? 0);
+$dkRoad = (int)(d_one($conn, "SELECT COUNT(*) AS n FROM catdirilma_setir WHERE status='yolda'")['n'] ?? 0);
+$dkToday = (int)(d_one($conn, "SELECT COUNT(*) AS n FROM catdirilma_setir WHERE status='catdi' AND DATE(bitme_vaxti)=CURDATE()")['n'] ?? 0);
+$dkBal = sc_balances($conn); $dkOwe = 0; foreach ($dkBal as $b) if (($b['bal'] ?? 0) > 0) $dkOwe += $b['bal'];
+?>
+<div class="section-t">İş masaları</div>
+<div class="card-grid">
+<?php foreach ($dkSt as $sid2 => $st): $cur = st_current($conn, (int)$sid2); [$na, $ng] = $dkCnt[(int)$sid2] ?? [0, 0]; ?>
+  <a class="d-card" href="stansiyalar.php">
+    <div class="icon-box bg-blue-light"><i class="bi bi-display"></i></div>
+    <div><h5><?= axca_h($st['ad']) ?></h5>
+      <p><?= $cur['uid'] > 0 ? '<b>' . axca_h($dkUsers[$cur['uid']]['login'] ?? '?') . '</b> · ' . axca_h($srcLb[$cur['src']] ?? '') : 'Masada usta yoxdur' ?><br>Aktiv: <b><?= $na ?></b> · Gözləyən: <b><?= $ng ?></b></p></div>
+  </a>
+<?php endforeach; ?>
+  <a class="d-card" href="catdirilma.php">
+    <div class="icon-box bg-green-light"><i class="bi bi-box-seam"></i></div>
+    <div><h5>Çatdırılma masası</h5><p>Hazır: <b><?= $dkReady ?></b> · Yolda: <b><?= $dkRoad ?></b> · Bu gün çatdırıldı: <b><?= $dkToday ?></b></p></div>
+  </a>
+  <a class="d-card" href="surucular.php">
+    <div class="icon-box bg-orange-light"><i class="bi bi-truck"></i></div>
+    <div><h5>Sürücü masası</h5><p>Sürücülərin bizə borcu: <b><?= axca_h(d_money($dkOwe)) ?></b><br>Hesab kitabı, mallar, təhvil</p></div>
+  </a>
+  <a class="d-card" href="is_saatlari.php">
+    <div class="icon-box bg-purple-light"><i class="bi bi-stopwatch"></i></div>
+    <div><h5>İş saatları</h5><p>Usta və masa üzrə iş vaxtı statistikası.</p></div>
+  </a>
 </div>
 
 <div class="section-t">Sürətli keçid</div>
