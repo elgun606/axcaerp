@@ -60,7 +60,7 @@ function axca_layout_start(string $title, string $active = ''): void {
 <meta name="theme-color" content="#0f172a">
 <title><?= axca_h($title) ?> · AXCA</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/app.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/app.css') ?>">
 </head><body>
 <div class="sidebar-overlay" id="overlay"></div>
 <div class="sidebar" id="sidebar">
