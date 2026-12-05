@@ -120,6 +120,11 @@ axca_layout_start('İş masaları', 'stansiya');
     <?php if ($busy): ?><span class="pill" style="background:#e0efff;color:#1757ac"><?= $busy ?> aktiv iş</span><?php endif; ?>
     <small class="muted" style="margin-left:auto"><i class="bi bi-chevron-down"></i></small>
   </summary>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px" onclick="event.stopPropagation()">
+    <input class="inp" readonly value="<?= axca_h($url) ?>" style="flex:1;min-width:240px;font-size:12px" onclick="this.select()">
+    <a class="btn ghost" href="<?= axca_h($url) ?>" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Monitoru aç</a>
+    <button class="btn ghost" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.dataset.u);this.textContent='Köçürüldü'" data-u="<?= axca_h($url) ?>"><i class="bi bi-clipboard"></i> Kopyala</button>
+  </div>
 
   <div style="margin-top:14px">
     <div class="lbl" style="margin-top:0">Daimi usta <span class="muted" style="font-weight:400">(seçilsə, bu masada həmişə o olur, davamiyyətə baxılmır, hər gün dəyişmək lazım deyil)</span></div>
