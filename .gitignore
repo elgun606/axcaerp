@@ -1,0 +1,13 @@
+# Sirler - serverde yaradilir, GitHub-a getmir
+config.local.php
+.env
+
+# Yuklenen fayllar serverde qalir
+uploads/*
+!uploads/.gitkeep
+
+# Log / debug
+logs/*
+!logs/.gitkeep
+*.log
+error_log

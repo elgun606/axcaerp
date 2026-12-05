@@ -1,0 +1,24 @@
+RewriteEngine On
+Options -Indexes
+
+# Gizli fayllar / qovluqlar
+RewriteRule (^|/)\.git - [F,L]
+RewriteRule ^logs/ - [F,L]
+RewriteRule ^inc/ - [F,L]
+RewriteRule (^|/)config\.local(\.example)?\.php$ - [F,L]
+RewriteRule (^|/)db\.php$ - [F,L]
+RewriteRule (^|/)session_init\.php$ - [F,L]
+
+# Yuklemelerde PHP icra olunmasin
+RewriteRule ^uploads/.*\.(php|phtml|phar|php[0-9]?)$ - [F,NC,L]
+
+# Arxiv / yedek / log fayllarina giris olmasin
+RewriteCond %{REQUEST_URI} !^/(robots\.txt|manifest\.json)$ [NC]
+RewriteRule \.(txt|log|zip|bak|sql|md|json|yml)$ - [F,NC,L]
+
+# ZKTeco cihazi HTTP ile gelir (iclock modulu elave olunanda lazim olacaq)
+RewriteRule ^iclock/ - [L]
+
+# Qalan her sey HTTPS
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]

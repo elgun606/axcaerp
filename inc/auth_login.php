@@ -1,0 +1,43 @@
+<?php
+/**
+ * inc/auth_login.php - giris meqtiqi TEK yerde.
+ * Rol -> acilis sehifesi: yalniz movcud sehifeler siyahiya elave olunur.
+ */
+function axca_role_home(string $rol): string {
+    static $map = [
+        // modullar elave olunduqca bura yazilir, meselen:
+        // 'admin' => 'admin.php',
+    ];
+    return $map[$rol] ?? 'profil.php';
+}
+
+function axca_redirect_by_role(string $rol): void {
+    header('Location: ' . axca_role_home($rol));
+    exit;
+}
+
+/** Uğurlu olsa yonlendirir (qayitmir), sehv olsa xeta metnini qaytarir. */
+function axca_try_login(mysqli $conn, string $login, string $sifre): string {
+    if ($login === '' || $sifre === '') return 'Login və şifrə boş ola bilməz.';
+
+    $stmt = $conn->prepare("SELECT id, login, sifre, rol FROM users WHERE login = ? LIMIT 1");
+    if (!$stmt) return 'Sistem xətası. Bir az sonra yenidən cəhd edin.';
+    $stmt->bind_param('s', $login);
+    $stmt->execute();
+    $res  = $stmt->get_result();
+    $user = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+
+    if (!$user || !password_verify($sifre, (string)$user['sifre'])) {
+        return 'Login və ya şifrə səhvdir.';
+    }
+
+    session_regenerate_id(true);
+    $_SESSION['user_id']    = (int)$user['id'];
+    $_SESSION['login']      = (string)$user['login'];
+    $_SESSION['rol']        = (string)$user['rol'];
+    $_SESSION['created_at'] = time();
+    session_write_close();
+    axca_redirect_by_role((string)$user['rol']);
+    return '';
+}
