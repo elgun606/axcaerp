@@ -83,14 +83,30 @@ if (d_table($conn, 'sifaris_hesabat_bolmeleri') && d_table($conn, 'hesabat_bolme
 $code = (string)($o['sifaris_id'] ?? $id);
 $phone = o_phone_intl((string)($o['telefon'] ?? ''));
 $trackUrl = o_track_url($id, $code);
-$msg = "Salam" . (!empty($o['musteri_adi']) ? ' ' . $o['musteri_adi'] : '') . "!\n\nSifarişiniz qəbul edildi.\nSifariş kodu: $code\n" . ($prodName !== '' ? "Sifariş: $prodName\n" : '')
-     . 'Məbləğ: ' . number_format($total, 2, '.', '') . " AZN\n" . ($paid > 0 ? 'Ödənilib: ' . number_format($paid, 2, '.', '') . " AZN\n" : '') . 'Qalıq: ' . number_format($left, 2, '.', '') . " AZN\n\n"
-     . "Sifarişinizin gedişatını buradan izləyə bilərsiniz:\n" . $trackUrl;
-$wa = $phone !== '' ? 'https://wa.me/' . $phone . '?text=' . rawurlencode($msg) : '';
-$sms = $phone !== '' ? 'sms:+' . $phone . '?&body=' . rawurlencode($msg) : '';
-
 $specs = [];
 foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $k => $lab) if ((float)($o[$k] ?? 0) > 0) $specs[] = $lab . ': ' . rtrim(rtrim(number_format((float)$o[$k], 1, '.', ''), '0'), '.') . ' sm';
+
+$fmt = fn(float $v) => number_format($v, 2, '.', '') . ' AZN';
+$stTitle = (string)($stMap[strtolower((string)($o['status_slug'] ?? ''))]['title'] ?? '');
+$sec = [];
+$sec[] = ['code',  'Sifariş kodu', "Sifariş kodu: $code", true];
+if ($prodName !== '') $sec[] = ['prod', 'Məhsul', 'Məhsul: ' . $prodName . ($miqdar > 1 ? ' × ' . $miqdar . ' ədəd' : ''), true];
+if ($catNames) $sec[] = ['cat', 'Kateqoriya', 'Kateqoriya: ' . implode(', ', $catNames), false];
+if ($specs) $sec[] = ['size', 'Ölçülər', 'Ölçülər: ' . implode(', ', $specs), true];
+$colors = [];
+if (!empty($o['metal_rengi'])) $colors[] = 'Metal rəngi: ' . $o['metal_rengi'];
+if (!empty($o['laminant_rengi'])) $colors[] = 'Laminant rəngi: ' . $o['laminant_rengi'];
+if ($colors) $sec[] = ['color', 'Rənglər', implode("\n", $colors), true];
+if (trim((string)($o['aciqlama'] ?? '')) !== '') $sec[] = ['note', 'Sifariş qeydləri', 'Qeyd: ' . trim((string)$o['aciqlama']), false];
+if (trim((string)($o['unvan'] ?? '')) !== '') $sec[] = ['addr', 'Ünvan', 'Ünvan: ' . trim((string)$o['unvan']), false];
+if ($stTitle !== '') $sec[] = ['status', 'Status', 'Status: ' . $stTitle, false];
+$sec[] = ['date', 'Qəbul tarixi', 'Qəbul tarixi: ' . substr((string)($o['tarix'] ?? ''), 0, 10), false];
+$pay = 'Ümumi məbləğ: ' . $fmt($total) . "\n" . ($paid > 0 ? 'Ödənilib: ' . $fmt($paid) . "\n" : '') . 'Qalıq: ' . $fmt($left);
+$sec[] = ['pay', 'Məbləğ və ödəniş', $pay, true];
+$sec[] = ['track', 'İzləmə linki', "Sifarişinizin gedişatını buradan izləyə bilərsiniz:\n" . $trackUrl, true];
+$greet = 'Salam' . (!empty($o['musteri_adi']) ? ' ' . $o['musteri_adi'] : '') . "!\n\nSifarişiniz qəbul edildi.";
+$phoneDisp = (string)($o['telefon'] ?? '');
+
 
 axca_layout_start('Sifariş ' . $code, 'orders');
 ?>
@@ -102,30 +118,61 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 </div>
 
 <?php if (!empty($_GET['yeni'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Sifariş yaradıldı. Kod: <b><?= axca_h($code) ?></b></div><?php endif; ?>
-<?php if ($phone !== ''): ?>
 <section class="card" id="notify" style="margin-top:12px<?= !empty($_GET['yeni']) ? ';border-color:#25d366' : '' ?>">
   <h3 style="margin-top:0"><i class="bi bi-send"></i> Müştəriyə bildiriş</h3>
-  <div class="notes" style="white-space:pre-line;margin-bottom:10px"><?= axca_h($msg) ?></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <a class="btn green" id="waBtn" href="<?= axca_h($wa) ?>" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp ilə göndər</a>
-    <a class="btn" href="<?= axca_h($sms) ?>"><i class="bi bi-chat-dots"></i> SMS kimi göndər</a>
+  <div class="lbl">Mesaja nələr daxil olsun</div>
+  <div id="nSecs" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 12px">
+    <?php foreach ($sec as $sc): ?>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="<?= axca_h($sc[0]) ?>" <?= $sc[3] ? 'checked' : '' ?>> <?= axca_h($sc[1]) ?></label>
+    <?php endforeach; ?>
+  </div>
+  <div class="lbl">Əlavə mətn (istəyə bağlı)</div>
+  <input type="text" id="nExtra" class="inp" style="width:100%" placeholder="Məs: Hazır olma tarixi 20 dekabr, çatdırılma pulsuzdur">
+  <div class="lbl" style="margin-top:10px">Mesaj (birbaşa redaktə edə bilərsiniz)</div>
+  <textarea id="nMsg" rows="14" style="width:100%;font:inherit;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);line-height:1.5"></textarea>
+  <div class="lbl" style="margin-top:10px">Telefon nömrəsi (başqa nömrəyə göndərmək üçün dəyişin)</div>
+  <input type="text" id="nPhone" class="inp" style="max-width:260px" value="<?= axca_h($phoneDisp) ?>" inputmode="tel">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+    <a class="btn green" id="waBtn" href="#" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp ilə göndər</a>
+    <a class="btn" id="smsBtn" href="#"><i class="bi bi-chat-dots"></i> SMS kimi göndər</a>
     <button type="button" class="btn ghost" id="cpBtn"><i class="bi bi-clipboard"></i> Mesajı kopyala</button>
     <a class="btn ghost" href="<?= axca_h($trackUrl) ?>" target="_blank" rel="noopener"><i class="bi bi-eye"></i> Müştəri səhifəsi</a>
   </div>
-  <div style="font-size:12px;color:var(--text2);margin-top:8px">WhatsApp yoxdursa və ya açılmırsa, "SMS kimi göndər" düyməsi eyni mesajı telefonun mesaj tətbiqində açır.</div>
+  <div style="font-size:12px;color:var(--text2);margin-top:8px">Qeyd qutularını dəyişəndə mesaj yenidən qurulur. Əl ilə yazdığınız dəyişikliklər düymələrə dərhal keçir. WhatsApp açılmırsa "SMS kimi göndər" eyni mesajı telefonun mesaj tətbiqində açır.</div>
 </section>
 <script>
 (function(){
-  var msg = <?= json_encode($msg, JSON_UNESCAPED_UNICODE) ?>;
+  var greet = <?= json_encode($greet, JSON_UNESCAPED_UNICODE) ?>;
+  var secs = <?= json_encode(array_map(fn($x) => ['k' => $x[0], 't' => $x[2]], $sec), JSON_UNESCAPED_UNICODE) ?>;
+  var ta = document.getElementById('nMsg'), ex = document.getElementById('nExtra'), ph = document.getElementById('nPhone');
+  var wa = document.getElementById('waBtn'), sm = document.getElementById('smsBtn');
+  function intl(v){ var p=(v||'').replace(/\D/g,''); if(!p) return ''; if(p.indexOf('994')===0) return p; if(p.length===10 && p[0]==='0') return '994'+p.slice(1); if(p.length===9) return '994'+p; return p; }
+  function build(){
+    var on = {}; document.querySelectorAll('#nSecs input').forEach(function(c){ on[c.dataset.k]=c.checked; });
+    var parts=[greet], body=[], track='';
+    secs.forEach(function(s){ if(!on[s.k]) return; if(s.k==='track') track=s.t; else body.push(s.t); });
+    if(body.length) parts.push(body.join('\n'));
+    if(ex.value.trim()) parts.push(ex.value.trim());
+    if(track) parts.push(track);
+    ta.value = parts.join('\n\n');
+    links();
+  }
+  function links(){
+    var n = intl(ph.value), t = encodeURIComponent(ta.value);
+    wa.href = n ? 'https://wa.me/'+n+'?text='+t : '#';
+    sm.href = n ? 'sms:+'+n+'?&body='+t : '#';
+  }
+  document.querySelectorAll('#nSecs input').forEach(function(c){ c.addEventListener('change', build); });
+  ex.addEventListener('input', build); ta.addEventListener('input', links); ph.addEventListener('input', links);
   document.getElementById('cpBtn').onclick = function(){
-    var b=this; (navigator.clipboard ? navigator.clipboard.writeText(msg) : Promise.reject()).then(function(){ b.textContent='Kopyalandı ✓'; }, function(){ prompt('Mesajı kopyalayın:', msg); });
+    var b=this, m=ta.value; (navigator.clipboard ? navigator.clipboard.writeText(m) : Promise.reject()).then(function(){ b.textContent='Kopyalandı ✓'; }, function(){ prompt('Mesajı kopyalayın:', m); });
   };
+  build();
 <?php if (!empty($_GET['yeni'])): ?>
-  try { if (!sessionStorage.getItem('wa_<?= (int)$id ?>')) { sessionStorage.setItem('wa_<?= (int)$id ?>','1'); window.open(<?= json_encode($wa) ?>, '_blank'); } } catch(e){}
+  try { if (intl(ph.value) && !sessionStorage.getItem('wa_<?= (int)$id ?>')) { sessionStorage.setItem('wa_<?= (int)$id ?>','1'); window.open(wa.href, '_blank'); } } catch(e){}
 <?php endif; ?>
 })();
 </script>
-<?php endif; ?>
 <?php if (!empty($_GET['odenis'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Ödəniş əlavə olundu.</div><?php endif; ?>
 <?php if ($flashErr): ?><div class="warn" style="margin-top:12px;background:#fdecea;color:#7f1d1d;border-color:#f5b5b0"><?= axca_h($flashErr) ?></div><?php endif; ?>
 

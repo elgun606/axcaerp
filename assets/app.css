@@ -171,3 +171,5 @@ input.mini{max-width:260px}
 .kv span{color:var(--text2)} .kv b{text-align:right}
 .notes{background:var(--bg);border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.5}
 .thumbs.big img{width:140px;height:140px}
+.inp{padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+#nSecs input{accent-color:var(--accent,#257de0)}
