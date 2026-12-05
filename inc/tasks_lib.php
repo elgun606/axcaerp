@@ -282,3 +282,15 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
     }
     return [false, 'Əməliyyat tanınmadı.'];
 }
+
+/** Hər rolu neçə istifadəçi daşıyır: [norm rol => say] (admin-ə superadmin də daxildir) */
+function tk_role_holders(mysqli $c): array {
+    $h = []; $seen = [];
+    $add = function (int $uid, string $rol) use (&$h, &$seen) {
+        $n = tk_role_norm($rol); if ($n === '') return;
+        foreach (($n === 'superadmin' ? ['superadmin', 'admin'] : [$n]) as $k) if (!isset($seen[$k][$uid])) { $seen[$k][$uid] = 1; $h[$k] = ($h[$k] ?? 0) + 1; }
+    };
+    foreach (d_rows($c, 'SELECT id, rol FROM users') as $r) $add((int)$r['id'], (string)$r['rol']);
+    if (d_table($c, 'user_roles') && d_col($c, 'user_roles', 'user_id')) foreach (d_rows($c, 'SELECT user_id, rol FROM user_roles') as $r) $add((int)$r['user_id'], (string)$r['rol']);
+    return $h;
+}

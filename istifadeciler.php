@@ -39,6 +39,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             elseif ($exists) $err = 'Bu rol artıq var.';
             elseif (!d_table($conn, 'user_roles_list')) $err = 'Rol cədvəli tapılmadı.';
             else { $st = $conn->prepare('INSERT INTO user_roles_list (rol) VALUES (?)'); $st->bind_param('s', $rn); $st->execute(); $st->close(); us_back('Rol əlavə olundu: ' . $rn); }
+        } elseif ($do === 'role_del_bulk') {
+            $names = array_values(array_unique(array_map('strval', (array)($_POST['rol_names'] ?? []))));
+            $done = 0;
+            foreach ($names as $rn) {
+                $nn = tk_role_norm($rn);
+                if ($nn === '' || in_array($nn, ['admin', 'superadmin', 'usta'], true)) continue;
+                $en = $conn->real_escape_string($nn);
+                $held = (int)(d_one($conn, "SELECT COUNT(*) n FROM users WHERE LOWER(TRIM(rol))='$en'")['n'] ?? 0)
+                      + ($hasUR ? (int)(d_one($conn, "SELECT COUNT(*) n FROM user_roles WHERE LOWER(TRIM(rol))='$en'")['n'] ?? 0) : 0);
+                if ($held > 0) continue;
+                $conn->query("DELETE FROM user_roles_list WHERE LOWER(TRIM(rol))='$en'");
+                foreach (['kateqoriya_is_emrleri', 'sifaris_tapshiriq'] as $t) if (d_table($conn, $t)) foreach (d_rows($conn, "SELECT id, rollar FROM $t WHERE rollar LIKE '%|$en|%'") as $r)
+                    $conn->query("UPDATE $t SET rollar='" . $conn->real_escape_string(tk_roles_pack(array_diff(tk_roles_unpack((string)$r['rollar']), [$nn]))) . "' WHERE id=" . (int)$r['id']);
+                $done++;
+            }
+            us_back($done > 0 ? $done . ' istifadəsiz rol silindi.' : 'Silinəcək istifadəsiz rol tapılmadı.');
         } elseif ($do === 'role_del') {
             $rn = (string)($_POST['rol_ad'] ?? ''); $nn = tk_role_norm($rn);
             $esc = $conn->real_escape_string($rn);
@@ -140,17 +156,31 @@ axca_layout_start('İstifadəçilər', 'users');
   <div class="card kpi"><div class="l">Usta və digər</div><div class="v"><?= count($list) - $nAdmin ?></div></div>
 </div>
 
+<?php
+$activeRoles = []; $unusedRoles = [];
+foreach ($rolesAll as $rn => $rl) { if (($roleCount[$rn] ?? 0) > 0 || in_array($rn, ['admin', 'usta'], true)) $activeRoles[$rn] = $rl; else $unusedRoles[$rn] = $rl; }
+?>
 <section class="card" style="margin-top:12px">
-  <h3 style="margin-top:0"><i class="bi bi-diagram-2"></i> Rollar <span class="muted" style="font-weight:400;font-size:13px">(tapşırıqlar rola görə yönlənir: məs. Sex rəisi, Dizayner)</span></h3>
-  <div class="chips" style="margin-bottom:10px">
-  <?php foreach ($rolesAll as $rn => $rl): $cnt = $roleCount[$rn] ?? 0; $sys = in_array($rn, ['admin', 'usta'], true); ?>
-    <span class="chipcb" style="border:1px solid var(--border);border-radius:999px;padding:4px 10px"><?= axca_h($rl) ?> <small class="muted">(<?= (int)$cnt ?>)</small>
-      <?php if (!$sys): ?><form method="post" style="display:inline" onsubmit="return confirm('Rol silinsin: <?= axca_h(addslashes($rl)) ?>?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="role_del"><input type="hidden" name="rol_ad" value="<?= axca_h($rl) ?>"><button type="submit" style="border:0;background:none;color:var(--bad,#c0392b);cursor:pointer;padding:0 0 0 4px" title="Rolu sil">×</button></form><?php endif; ?></span>
-  <?php endforeach; ?>
-  </div>
-  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="role_add">
-    <input name="rol_ad" maxlength="50" placeholder="Yeni rol: məs. Sex rəisi" required style="flex:1;min-width:200px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)">
-    <button class="btn" type="submit"><i class="bi bi-plus-lg"></i> Rol əlavə et</button></form>
+  <details<?= $err !== '' && strpos($err, 'rol') !== false ? ' open' : '' ?>>
+    <summary style="cursor:pointer;font-weight:700;font-size:16px;list-style:none;display:flex;align-items:center;gap:8px"><i class="bi bi-diagram-2"></i> Rollar
+      <span class="muted" style="font-weight:400;font-size:13px">(<?= count($activeRoles) ?> istifadə olunur<?= $unusedRoles ? ', ' . count($unusedRoles) . ' istifadəsiz' : '' ?>)</span><i class="bi bi-chevron-down" style="margin-left:auto"></i></summary>
+    <div class="muted" style="font-size:13px;margin:10px 0">Rol = adamlar qrupu (Sex rəisi, Dizayner, Usta...). Tapşırıqlar rola görə yönlənir. Köhnə sistemdəki "LAMİNANT KƏSİM" kimi rollar əslində iş əmri adlarıdır, onlara ehtiyac yoxdur, aşağıdan silə bilərsiniz.</div>
+    <div class="lbl">İstifadə olunan rollar</div>
+    <div class="chips" style="margin:6px 0 12px">
+      <?php foreach ($activeRoles as $rn => $rl): ?><span class="pill" style="background:var(--border);color:var(--text);padding:5px 12px;font-size:13px"><?= axca_h($rl) ?> <small class="muted">(<?= (int)($roleCount[$rn] ?? 0) ?>)</small></span><?php endforeach; ?>
+    </div>
+    <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="role_add">
+      <input name="rol_ad" maxlength="50" placeholder="Yeni rol: məs. Sex rəisi" required style="flex:1;min-width:200px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)">
+      <button class="btn" type="submit"><i class="bi bi-plus-lg"></i> Rol əlavə et</button></form>
+    <?php if ($unusedRoles): ?>
+    <form method="post" onsubmit="return confirm('Seçilən rollar silinsin? Bu rolu heç kim daşımır.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="role_del_bulk">
+      <div class="lbl" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">İstifadəsiz rollar (heç kimin rolu deyil)
+        <button type="button" class="btn ghost" style="padding:3px 10px;font-size:12px" onclick="document.querySelectorAll('.unR').forEach(function(c){c.checked=true})">Hamısını seç</button>
+        <button type="submit" class="btn danger" style="padding:3px 10px;font-size:12px"><i class="bi bi-trash"></i> Seçilənləri sil</button></div>
+      <div class="chips" style="margin-top:8px"><?php foreach ($unusedRoles as $rn => $rl): ?><label class="chipcb"><input type="checkbox" class="unR" name="rol_names[]" value="<?= axca_h($rl) ?>"><span><?= axca_h($rl) ?></span></label><?php endforeach; ?></div>
+    </form>
+    <?php endif; ?>
+  </details>
 </section>
 
 <?php if ($showForm): ?>

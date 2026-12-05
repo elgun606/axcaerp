@@ -116,6 +116,7 @@ $trackUrl = o_track_url($id, $code);
 $tasks = tk_ensure($conn) ? d_rows($conn, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$id ORDER BY son ASC, kateqoriya_id ASC, sira ASC, id ASC") : [];
 $tkUsers = tk_users($conn);
 $tkRoles = tk_all_roles($conn);
+$tkHold = tk_role_holders($conn);
 $etaMan = o_eta_get($conn, $id);
 $etaEst = o_eta_estimate($conn, $o);
 $etaPub = o_eta_public($conn, $o);
@@ -287,7 +288,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
         <?php if ($t['status'] !== 'bitdi'): $tR = tk_roles_unpack((string)$t['rollar']); $tU = array_filter(array_map('intval', explode(',', (string)$t['usta_ids']))); ?>
         <details style="margin:-2px 0 8px"><summary class="muted" style="cursor:pointer;font-size:12px">Kimə getsin? (bu sifariş üçün dəyiş)</summary>
           <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="assign"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
-            <div class="chips"><?php foreach ($tkRoles as $rn => $rl): ?><label class="chipcb"><input type="checkbox" name="rollar[]" value="<?= axca_h($rl) ?>" <?= in_array($rn, $tR, true) ? 'checked' : '' ?>><span><?= axca_h($rl) ?></span></label><?php endforeach; ?></div>
+            <div class="chips"><?php foreach ($tkRoles as $rn => $rl): if (empty($tkHold[$rn]) && !in_array($rn, $tR, true)) continue; ?><label class="chipcb"><input type="checkbox" name="rollar[]" value="<?= axca_h($rl) ?>" <?= in_array($rn, $tR, true) ? 'checked' : '' ?>><span><?= axca_h($rl) ?></span></label><?php endforeach; ?></div>
             <div class="chips" style="margin-top:6px"><?php foreach ($tkUsers as $uid2 => $u2): ?><label class="chipcb"><input type="checkbox" name="usta[]" value="<?= $uid2 ?>" <?= in_array($uid2, $tU, true) ? 'checked' : '' ?>><span><?= axca_h($u2['login']) ?></span></label><?php endforeach; ?></div>
             <button class="btn" type="submit" style="margin-top:8px"><i class="bi bi-check2"></i> Saxla</button></form></details>
         <?php endif; ?>
