@@ -45,7 +45,7 @@ function axca_menu(): array {
             ['umumi',      null, 'Ümumi Hesabat',     'bi-graph-up-arrow'],
         ],
         'Ayarlar' => [
-            ['kateqoriya', null, 'Kateqoriyalar',     'bi-tags'],
+            ['kateqoriya', 'kateqoriyalar.php', 'Kateqoriyalar',     'bi-tags'],
             ['sablon',     null, 'Şablonlar',         'bi-file-code'],
             ['terminal',   null, 'Terminal Kodları',  'bi-qr-code'],
         ],

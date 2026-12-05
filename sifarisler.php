@@ -12,6 +12,7 @@ $q       = trim((string)($_GET['q'] ?? ''));
 $type    = in_array(($_GET['type'] ?? ''), ['ready', 'custom'], true) ? (string)$_GET['type'] : '';
 $status  = strtolower(trim((string)($_GET['status'] ?? '')));
 $debtOnly = !empty($_GET['borc']);
+$katF = (int)($_GET['kat'] ?? 0);
 $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : '';
 $to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : '';
 $page = max(1, (int)($_GET['p'] ?? 1));
@@ -51,6 +52,7 @@ if ($q !== '') {
     if ($hasProd)    $or[] = "p.ad LIKE '$l'";
     $w .= ' AND (' . implode(' OR ', $or) . ')';
 }
+if ($katF > 0 && $hasKat) $w .= " AND FIND_IN_SET($katF, REPLACE(s.kateqoriya_id,' ',''))";
 if ($type !== '' && $hasType) $w .= " AND s.order_type='" . $esc($type) . "'";
 if ($status !== '' && $hasStatus) $w .= " AND LOWER(s.status_slug)='" . $esc($status) . "'";
 if ($from !== '') $w .= " AND DATE(s.tarix) >= '$from'";
@@ -120,8 +122,9 @@ axca_layout_start('Sifarişlər', 'orders');
   <input type="date" name="to" value="<?= axca_h($to) ?>" aria-label="Son tarix">
   <?php if ($type !== ''): ?><input type="hidden" name="type" value="<?= axca_h($type) ?>"><?php endif; ?>
   <?php if ($debtOnly): ?><input type="hidden" name="borc" value="1"><?php endif; ?>
+  <?php if ($katF > 0): ?><input type="hidden" name="kat" value="<?= $katF ?>"><span class="tag">Kateqoriya: <?= axca_h($catNames[$katF] ?? $katF) ?></span><?php endif; ?>
   <button type="submit" class="btn">Axtar</button>
-  <?php if ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly): ?>
+  <?php if ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0): ?>
     <a href="sifarisler.php" class="btn ghost">Təmizlə</a>
   <?php endif; ?>
 </form>

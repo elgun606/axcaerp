@@ -4,6 +4,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
+require_once __DIR__ . '/inc/cat_lib.php';
 
 $HAS_RES = o_ensure_reservations($conn);
 $PROD_CAT_COL = d_pick($conn, 'products', ['kateqoriya_id', 'kategoriya_id', 'category_id', 'cat_id']);
@@ -30,7 +31,7 @@ if (($_GET['ajax'] ?? '') === 'ready_info') {
 }
 
 /* ---------- Siyahılar ---------- */
-$cats = d_table($conn, 'kateqoriyalar') ? d_rows($conn, 'SELECT id, ad FROM kateqoriyalar ORDER BY ad ASC') : [];
+$cats = cat_all($conn, true);
 
 $ready = [];
 if (d_table($conn, 'products')) {
@@ -141,8 +142,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     if ($newId > 0) {
                         $scopes = [];
                         if ($katStr !== '') {
-                            $cn = d_one($conn, 'SELECT ad FROM kateqoriyalar WHERE id=' . (int)$katStr . ' LIMIT 1');
-                            if ($cn) $scopes = array_slice(wf_scopes_from_names([mb_strtolower((string)$cn['ad'], 'UTF-8')]), 0, 1);
+                            $scopes = array_slice(cat_scopes_for($conn, [(int)$katStr]), 0, 1);
                         }
                         wf_init_order_statuses($conn, $newId, $scopes);
                         if (!d_table($conn, 'sifaris_ready_progress')) {
@@ -160,10 +160,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $ids = [];
             foreach ((array)($_POST['kategoriya'] ?? []) as $k) { $k = (int)$k; if ($k > 0 && !in_array($k, $ids, true)) $ids[] = $k; }
             $katStr = implode(',', $ids);
-            $namesLower = [];
-            if ($ids) foreach (d_rows($conn, 'SELECT ad FROM kateqoriyalar WHERE id IN (' . implode(',', $ids) . ')') as $r) $namesLower[] = mb_strtolower((string)$r['ad'], 'UTF-8');
-            $has = fn(array $needles) => (bool)array_filter($namesLower, function ($n) use ($needles) { foreach ($needles as $x) if (strpos($n, $x) !== false) return true; return false; });
-            $hasMdf = $has(['mdf']); $hasMetal = $has(['metal']); $hasCnc = $has(['cnc']); $hasGlass = $has(['şüş', 'shus', 'güzg', 'guzg']);
+            $catScopes = cat_scopes_for($conn, $ids);
+            $has = fn(string $k) => in_array($k, $catScopes, true);
+            $hasMdf = $has('mdf'); $hasMetal = $has('metal'); $hasCnc = $has('cnc'); $hasGlass = $has('suse');
 
             if ($title === '') {
                 $err = 'Məhsulun adını yazın.';
@@ -202,7 +201,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     o_save_images($conn, $newId, 'sekil', 5);
                     o_save_images($conn, $newId, 'membran_texture_file', 1);
                     o_save_images($conn, $newId, 'cnc_texture_file', 1);
-                    wf_init_order_statuses($conn, $newId, wf_scopes_from_names($namesLower));
+                    wf_init_order_statuses($conn, $newId, $catScopes);
 
                     $ak = array_filter(array_map('intval', (array)($_POST['aksesuar_material_id'] ?? [])), fn($v) => $v > 0);
                     if ($ak && d_table($conn, 'sifaris_aksesuar')) {
@@ -298,7 +297,7 @@ axca_layout_start('Yeni sifariş', 'orders');
     <div class="lbl">Kateqoriya (bir neçə seçə bilərsiniz)</div>
     <div class="chips" id="cats">
       <?php foreach ($cats as $c): ?>
-        <label class="chipcb"><input type="checkbox" name="kategoriya[]" value="<?= (int)$c['id'] ?>" data-n="<?= axca_h(mb_strtolower((string)$c['ad'], 'UTF-8')) ?>" <?= in_array((int)$c['id'], $selCats, true) ? 'checked' : '' ?>><span><?= axca_h($c['ad']) ?></span></label>
+        <label class="chipcb"><input type="checkbox" name="kategoriya[]" value="<?= (int)$c['id'] ?>" data-s="<?= axca_h(implode(',', $c['scopes'])) ?>" <?= in_array((int)$c['id'], $selCats, true) ? 'checked' : '' ?>><span><?= axca_h($c['ad']) ?></span></label>
       <?php endforeach; ?>
       <?php if (!$cats): ?><span class="muted">Kateqoriya tapılmadı.</span><?php endif; ?>
     </div>
@@ -417,14 +416,14 @@ axca_layout_start('Yeni sifariş', 'orders');
     recalc();
   }
   function extras(){
-    const names = $$('#cats input:checked').map(i=>i.dataset.n);
-    const has = (...k)=>names.some(n=>k.some(x=>n.includes(x)));
+    const sc = $$('#cats input:checked').map(i=>(i.dataset.s||'').split(',')).flat();
+    const has = k => sc.includes(k);
     $('#x_mdf').style.display = has('mdf')?'block':'none';
     $('#x_metal').style.display = has('metal')?'block':'none';
-    $('#x_lam').style.display = has('laminant','laminat')?'block':'none';
+    $('#x_lam').style.display = has('laminant')?'block':'none';
     $('#x_mem').style.display = has('membran')?'block':'none';
     $('#x_cnc').style.display = has('cnc')?'block':'none';
-    $('#x_glass').style.display = has('şüş','shus','güzg','guzg')?'block':'none';
+    $('#x_glass').style.display = has('suse')?'block':'none';
   }
   async function loadReady(){
     const id = $('#ready_product').value, note=$('#ready_note'), sel=$('#ready_anbar');
