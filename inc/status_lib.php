@@ -21,7 +21,7 @@ function ss_chain(): array {
             'laminant_kesim'              => ['Laminant kəsim tələb olunur', 'laminant', 'laminant_kesim'],
             'laminant_pvs'                => ['Laminant kənar band (PVS) tələb olunur', 'laminant', 'laminant_pvs'],
             'laminant_yigim'              => ['Laminant yığım tələb olunur', 'laminant', 'laminant_yigim'],
-            'laminant_catdirilmaya_hazir' => ['Laminant çatdırılmaya hazır', 'laminant', ''],
+            'laminant_catdirilmaya_hazir' => ['Laminant çatdırılma tələb olunur', 'laminant', ''],
         ],
         'mdf' => [
             'mdf_hesabat_teleb'      => ['MDF hesabat tələb olunur', 'mdf', 'mdf_hesabat'],
@@ -32,7 +32,7 @@ function ss_chain(): array {
             'mdf_son_cila'           => ['MDF son cila tələb olunur', 'mdf', 'mdf_son_cila'],
             'mdf_son_boya'           => ['MDF son boya tələb olunur', 'mdf', 'mdf_son_boya'],
             'mdf_son_yigim'          => ['MDF son yığım tələb olunur', 'mdf', 'mdf_son_yigim'],
-            'mdf_catdirilmaya_hazir' => ['MDF çatdırılmaya hazır', 'mdf', ''],
+            'mdf_catdirilmaya_hazir' => ['MDF çatdırılma tələb olunur', 'mdf', ''],
         ],
         'metal' => [
             'metal_hesabat_teleb' => ['Metal hesabat tələb olunur', 'metal', 'metal_hesabat'],
@@ -153,7 +153,7 @@ function ss_expected(mysqli $c): array {
 /** Standart adları bir dəfə avtomatik tətbiq et (sonra statuslar.php-dən əl ilə təkrarlamaq olar). */
 function ss_auto_once(mysqli $c): void {
     if (!function_exists('st_ensure') || !st_ensure($c)) return;
-    if (d_one($c, "SELECT v FROM stansiya_ayar WHERE k='status_norm_v1'")) return;
+    if (d_one($c, "SELECT v FROM stansiya_ayar WHERE k='status_norm_v2'")) return;
     ss_normalize($c);
-    $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('status_norm_v1', '1') ON DUPLICATE KEY UPDATE v='1'");
+    $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('status_norm_v2', '1') ON DUPLICATE KEY UPDATE v='1'");
 }

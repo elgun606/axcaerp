@@ -27,7 +27,7 @@ $scopeLb = ['laminant' => 'Laminant', 'mdf' => 'MDF', 'metal' => 'Metal'];
 axca_layout_start('Sifariş statusları', 'statuslar');
 ?>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0">Sifariş statusları</h1><a class="btn ghost" href="sifarisler.php"><i class="bi bi-cart"></i> Sifarişlər</a></div>
-<div class="muted" style="margin:6px 0 12px;font-size:14px">Qayda: status həmişə "indi nə tələb olunur" deməkdir. Yeni sifariş: <b>hesabat tələb olunur</b>, hesabat veriləndən sonra: <b>kəsim tələb olunur</b> və s. Hər mərhələ bitəndə növbəti mərhələ tələb olunur, sonuncu yığımdan sonra <b>çatdırılmaya hazır</b>.</div>
+<div class="muted" style="margin:6px 0 12px;font-size:14px">Qayda: status həmişə "indi nə tələb olunur" deməkdir. Yeni sifariş: <b>hesabat tələb olunur</b>, hesabat veriləndən sonra: <b>kəsim tələb olunur</b> və s. Hər mərhələ bitəndə növbəti mərhələ tələb olunur, sonuncu yığımdan sonra <b>çatdırılma tələb olunur</b>.</div>
 <?php if ($flash): ?><div class="card" style="margin-bottom:12px"><b class="<?= $flash[0] ? 'msg-ok' : 'msg-err' ?>"><?= axca_h($flash[1]) ?></b></div><?php endif; ?>
 
 <section class="card" style="margin-bottom:12px">
