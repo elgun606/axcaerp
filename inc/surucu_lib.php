@@ -58,10 +58,10 @@ function sc_ensure(mysqli $c): bool {
 /** Hesab kitabı hərəkət növləri: [ad, işarə (+1 sürücü borclanır / −1 borcu azalır), avtomatik?, izah] */
 function sc_types(): array {
     return [
-        'topladi' => ['Müştəridən yığdı',        1, true,  'Çatdırılmada müştəridən aldığı pul'],
+        'topladi' => ['Müştəridən qəbul etdi',        1, true,  'Çatdırılmada müştəridən aldığı pul'],
         'satdi'   => ['Satış (nağd)',            1, false, 'Sürücünün satdığı malın pulu (onda qalır)'],
         'avans'   => ['Pul verdim (avans/borc)', 1, false, 'Sürücüyə verdiyim pul: avans, borc, yol xərci'],
-        'odenis'  => ['Haqqını ödədim',          1, false, 'Çatdırılma haqqı kimi ona ödədiyim pul'],
+        'odenis'  => ['Maaşını / pulunu ödədim',          1, false, 'Çatdırılma haqqı kimi ona ödədiyim pul'],
         'cerime'  => ['Cərimə / zərər',          1, false, 'Sürücüdən tutulan məbləğ (itki, zədə)'],
         'duz_art' => ['Düzəliş (+ borc)',        1, false, 'Səhvi düzəltmək: sürücünün borcu artır'],
         'teslim'  => ['Pul təhvil verdi',        -1, false, 'Sürücünün mənə verdiyi pul'],
@@ -238,7 +238,7 @@ function sc_handover(mysqli $c, array $oids, int $sid, string $date, int $actor,
             if (!preg_match('/(_yigim|catdirilmaya_hazir|catdirilma_hazir)$/', $cur)) { $skip++; continue; }
         }
         $m = $money[$oid] ?? ['tot' => 0, 'due' => 0];
-        $due = round(max(0, $m['due']), 2); $fee = sc_fee($d, (float)$m['tot']);
+        $due = round(max(0, $m['due']), 2); $fee = 0.0;
         $ins->bind_param('iiidds', $rid, $sid, $oid, $due, $fee, $by);
         if (!$ins->execute()) { $skip++; continue; }
         if ($t && $t['status'] === 'aktiv') tk_action($c, (int)$t['id'], 'start', $actor, true);
@@ -261,7 +261,7 @@ function sc_deliver(mysqli $c, int $lid, float $got, float $fee, int $actor, str
     if ($got > 0) {
         $pid = sc_add_payment($c, $oid, $got, 'Sürücü: ' . ($d['ad'] ?? '') . ' (reys #' . $l['reys_id'] . ')');
         if ($pid > 0) $c->query("UPDATE catdirilma_setir SET odenis_id=$pid WHERE id=$lid");
-        sc_ledger($c, $sid, 'topladi', $got, ['sifaris_id' => $oid, 'setir_id' => $lid, 'qeyd' => 'Çatdırılmada yığıldı', 'by' => $by]);
+        sc_ledger($c, $sid, 'topladi', $got, ['sifaris_id' => $oid, 'setir_id' => $lid, 'qeyd' => 'Çatdırılmada qəbul edildi', 'by' => $by]);
     }
     if ($fee > 0) sc_ledger($c, $sid, 'haqq', $fee, ['sifaris_id' => $oid, 'setir_id' => $lid, 'qeyd' => 'Çatdırılma haqqı', 'by' => $by]);
     if ($t = sc_task($c, $oid)) {
@@ -269,7 +269,7 @@ function sc_deliver(mysqli $c, int $lid, float $got, float $fee, int $actor, str
         if ($t['status'] !== 'bitdi') tk_action($c, (int)$t['id'], 'finish', $actor, true);
     }
     sc_old_status($c, $oid, 'deliver');
-    return [true, "Sifariş $code çatdırıldı" . ($got > 0 ? ', ' . d_money($got) . ' yığıldı' : '') . ($fee > 0 ? ', haqq ' . d_money($fee) : '') . '.'];
+    return [true, "Sifariş $code çatdırıldı" . ($got > 0 ? ', ' . d_money($got) . ' qəbul edildi' : '') . ($fee > 0 ? ', haqq ' . d_money($fee) : '') . '.'];
 }
 
 /** Çatdırıla bilmədi: sifariş yenidən hazır siyahısına qayıdır. */

@@ -81,9 +81,9 @@ axca_layout_start('Sürücü: ' . $drv['ad'], 'surucu');
 
 <div class="card" style="margin:12px 0"><div class="balbox"><div><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.4px">Cari qalıq (bütün vaxt)</div><div class="big <?= $cls($balCl) ?>"><?= axca_h($balTx) ?></div></div>
   <div class="muted" style="font-size:13px;line-height:1.7">
-    Yığdığı: <b><?= axca_h(d_money((float)($all['by']['topladi'] ?? 0))) ?></b> · Satdığı: <b><?= axca_h(d_money((float)($all['by']['satdi'] ?? 0))) ?></b><br>
-    Mənim verdiyim (avans+haqq ödənişi): <b><?= axca_h(d_money((float)($all['by']['avans'] ?? 0) + (float)($all['by']['odenis'] ?? 0))) ?></b> · Mənə təhvil verdi: <b><?= axca_h(d_money((float)($all['by']['teslim'] ?? 0))) ?></b><br>
-    Hesablanan haqq: <b><?= axca_h(d_money((float)($all['by']['haqq'] ?? 0) + (float)($all['by']['bonus'] ?? 0))) ?></b> · Əlindəki mal: <b><?= axca_h(d_money($goodsOnHand)) ?></b></div></div></div>
+    Qəbul etdiyi: <b><?= axca_h(d_money((float)($all['by']['topladi'] ?? 0))) ?></b> · Satdığı: <b><?= axca_h(d_money((float)($all['by']['satdi'] ?? 0))) ?></b><br>
+    Mənim verdiyim (avans/maaş): <b><?= axca_h(d_money((float)($all['by']['avans'] ?? 0) + (float)($all['by']['odenis'] ?? 0))) ?></b> · Mənə təhvil verdi: <b><?= axca_h(d_money((float)($all['by']['teslim'] ?? 0))) ?></b><br>
+    Əlindəki mal: <b><?= axca_h(d_money($goodsOnHand)) ?></b></div></div></div>
 
 <form method="get" class="card filterbar noprint"><input type="hidden" name="id" value="<?= $id ?>"><input type="hidden" name="tab" value="<?= axca_h($tab) ?>">
   <input type="date" name="from" value="<?= axca_h($from) ?>"> <span class="muted">–</span> <input type="date" name="to" value="<?= axca_h($to) ?>"><button class="btn" type="submit"><i class="bi bi-funnel"></i> Göstər</button>
@@ -91,8 +91,7 @@ axca_layout_start('Sürücü: ' . $drv['ad'], 'surucu');
 
 <div class="kpis" style="margin-top:12px">
   <div class="card kpi"><div class="l">Çatdırılan</div><div class="v"><?= $nDel ?></div></div>
-  <div class="card kpi"><div class="l">Yığdığı pul</div><div class="v"><?= axca_h(d_money((float)($per['topladi'] ?? 0) + (float)($per['satdi'] ?? 0))) ?></div></div>
-  <div class="card kpi"><div class="l">Haqq (hesablanan)</div><div class="v"><?= axca_h(d_money((float)($per['haqq'] ?? 0) + (float)($per['bonus'] ?? 0))) ?></div></div>
+  <div class="card kpi"><div class="l">Qəbul etdiyi pul</div><div class="v"><?= axca_h(d_money((float)($per['topladi'] ?? 0) + (float)($per['satdi'] ?? 0))) ?></div></div>
   <div class="card kpi"><div class="l">Mənim verdiyim</div><div class="v"><?= axca_h(d_money((float)($per['avans'] ?? 0) + (float)($per['odenis'] ?? 0))) ?></div></div>
   <div class="card kpi"><div class="l">Təhvil verdi</div><div class="v"><?= axca_h(d_money((float)($per['teslim'] ?? 0))) ?></div></div>
 </div>
@@ -122,7 +121,7 @@ axca_layout_start('Sürücü: ' . $drv['ad'], 'surucu');
 <?php endforeach; if (!$rows): ?><tr><td colspan="7" class="empty">Bu aralıqda hərəkət yoxdur.</td></tr><?php endif; ?>
 <tr><td colspan="5"><b>Dövrün sonunda qalıq</b></td><td style="text-align:right"><b><?= axca_h(d_money($open + $periodChange)) ?></b></td><td class="noprint"></td></tr>
 </tbody></table></div>
-<div class="muted" style="font-size:12px;margin-top:8px">Qalıq müsbət (qırmızı ＋ sütunu artır) = sürücü bizə borcludur. Mənfi = biz sürücüyə borcluyuq. Çatdırılmadan yaranan sətirlər (yığılan pul, haqq) "Gündəlik çatdırılmalar" bölməsindən və ya masada "Geri al" ilə dəyişir.</div>
+<div class="muted" style="font-size:12px;margin-top:8px">Qalıq müsbət (qırmızı ＋ sütunu artır) = sürücü bizə borcludur. Mənfi = biz sürücüyə borcluyuq. Çatdırılmadan yaranan sətirlər (qəbul edilən pul) "Gündəlik çatdırılmalar" bölməsindən və ya masada "Geri al" ilə dəyişir.</div>
 
 <?php elseif ($tab === 'gunluk'):
   $lines = d_rows($conn, "SELECT l.*, r.tarix AS gun, s.sifaris_id AS kod, " . (d_col($conn, 'sifarisler', 'musteri_adi') ? 's.musteri_adi' : "''") . " AS musteri, s.unvan FROM catdirilma_setir l JOIN catdirilma_reys r ON r.id=l.reys_id JOIN sifarisler s ON s.id=l.sifaris_id
@@ -133,14 +132,13 @@ axca_layout_start('Sürücü: ' . $drv['ad'], 'surucu');
   foreach ($days as $gun => $ls):
       $dd = array_filter($ls, fn($x) => $x['status'] === 'catdi'); $gt = array_sum(array_map(fn($x) => (float)$x['yigilan'], $dd)); $gf = array_sum(array_map(fn($x) => (float)$x['haqq'], $dd)); ?>
   <div class="card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0"><?= axca_h($azDay($gun)) ?></h3>
-    <span class="muted"><?= count($dd) ?> çatdırıldı · yığdı <b><?= axca_h(d_money($gt)) ?></b> · haqq <b><?= axca_h(d_money($gf)) ?></b></span></div>
-    <div class="scroll"><table class="rt" style="width:100%;margin-top:8px"><thead><tr><th>Sifariş</th><th>Vəziyyət</th><th>Yığılmalı</th><th>Yığılan</th><th>Haqq</th></tr></thead><tbody>
+    <span class="muted"><?= count($dd) ?> çatdırıldı · qəbul etdi <b><?= axca_h(d_money($gt)) ?></b></span></div>
+    <div class="scroll"><table class="rt" style="width:100%;margin-top:8px"><thead><tr><th>Sifariş</th><th>Vəziyyət</th><th>Yığılmalı</th><th>Qəbul edilən</th></tr></thead><tbody>
     <?php foreach ($ls as $l): $s = $stL[$l['status']] ?? ['?', '#eee', '#333']; ?><tr>
       <td data-l="Sifariş"><a href="sifaris_bax.php?id=<?= (int)$l['sifaris_id'] ?>"><b><?= axca_h($l['kod']) ?></b></a> <?= axca_h($l['musteri']) ?><br><small class="muted"><?= axca_h((string)$l['unvan']) ?><?= $l['qeyd'] ? ' · ' . axca_h($l['qeyd']) : '' ?></small></td>
       <td data-l="Vəziyyət"><span class="pill" style="background:<?= $s[1] ?>;color:<?= $s[2] ?>"><?= $s[0] ?></span><br><small class="muted"><?= axca_h(date('H:i', strtotime((string)($l['bitme_vaxti'] ?: $l['tehvil_vaxti'])))) ?></small></td>
-      <td data-l="Yığılmalı"><?= axca_h(d_money((float)$l['yigilmali'])) ?></td><td data-l="Yığılan"><?= $l['status'] === 'catdi' ? axca_h(d_money((float)$l['yigilan'])) : '—' ?></td>
-      <td data-l="Haqq"><?php if ($l['status'] === 'catdi'): ?><form method="post" style="display:flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="haqq_deyis"><input type="hidden" name="id" value="<?= $id ?>"><input type="hidden" name="tab" value="gunluk"><input type="hidden" name="from" value="<?= axca_h($from) ?>"><input type="hidden" name="to" value="<?= axca_h($to) ?>"><input type="hidden" name="lid" value="<?= (int)$l['id'] ?>">
-        <input class="inp" type="number" step="0.01" min="0" name="fee" value="<?= axca_h(number_format((float)$l['haqq'], 2, '.', '')) ?>" style="width:100px"><button class="btn ghost noprint" type="submit" title="Haqqı yadda saxla"><i class="bi bi-check2"></i></button></form><?php else: ?>—<?php endif; ?></td></tr>
+      <td data-l="Yığılmalı"><?= axca_h(d_money((float)$l['yigilmali'])) ?></td><td data-l="Qəbul edilən"><?= $l['status'] === 'catdi' ? axca_h(d_money((float)$l['yigilan'])) : '—' ?></td>
+</tr>
     <?php endforeach; ?></tbody></table></div></div>
   <?php endforeach; ?>
 

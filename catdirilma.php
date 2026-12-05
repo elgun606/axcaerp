@@ -54,7 +54,7 @@ if ($isPost) {
         [$n, $m] = sc_handover($conn, (array)($_POST['ids'] ?? []), ($kiosk ? $meDrv : ((int)($_POST['surucu'] ?? 0) ?: $meDrv)), (string)($_POST['tarix'] ?? $today), $actor, $by);
         $res = [$n > 0, $m]; if ($n > 0) $tab = 'yolda';
     } elseif ($do === 'catdi') {
-        $res = sc_deliver($conn, (int)($_POST['lid'] ?? 0), o_float($_POST['got'] ?? 0), o_float($_POST['fee'] ?? 0), $actor, $by);
+        $res = sc_deliver($conn, (int)($_POST['lid'] ?? 0), o_float($_POST['got'] ?? 0), 0, $actor, $by);
     } elseif ($do === 'qayitdi') {
         $res = sc_return($conn, (int)($_POST['lid'] ?? 0), (string)($_POST['why'] ?? ''));
     } elseif ($do === 'geri_al') {
@@ -154,14 +154,14 @@ if ($kiosk) {
 </style>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0">Çatdırılma masası</h1>
 <?php if (!$kiosk): ?><a class="btn ghost" href="surucular.php"><i class="bi bi-truck"></i> Sürücülər və hesab</a><?php endif; ?></div>
-<div class="muted" style="margin:6px 0 12px;font-size:14px">Hazır sifarişləri sürücüyə təhvil verin, çatdırılanda yığılan pulu və haqqı yazın. Bütün hərəkətlər sürücünün gündəlik vərəqinə və hesab kitabına düşür.</div>
+<div class="muted" style="margin:6px 0 12px;font-size:14px">Hazır sifarişləri sürücüyə təhvil verin, çatdırılanda qəbul edilən məbləği yazın. Bütün hərəkətlər sürücünün gündəlik vərəqinə və hesab kitabına düşür.</div>
 
 <?php if ($flash): ?><div class="card" style="margin-bottom:12px;border-color:<?= $flash[0] ? 'var(--good)' : 'var(--bad)' ?>"><b class="<?= $flash[0] ? 'msg-ok' : 'msg-err' ?>"><?= axca_h((string)$flash[1]) ?></b></div><?php endif; ?>
 
 <div class="kpis">
   <div class="card kpi"><div class="l">Hazırdır</div><div class="v"><?= count($ready) ?></div><div class="d">çatdırılmaq üçün gözləyir</div></div>
   <div class="card kpi"><div class="l">Yolda</div><div class="v"><?= count($road) ?></div><div class="d">yığılmalı: <?= axca_h(d_money($roadDue)) ?></div></div>
-  <div class="card kpi"><div class="l">Bu gün çatdırıldı</div><div class="v"><?= (int)$todayDone['n'] ?></div><div class="d">yığıldı: <?= axca_h(d_money((float)$todayDone['m'])) ?></div></div>
+  <div class="card kpi"><div class="l">Bu gün çatdırıldı</div><div class="v"><?= (int)$todayDone['n'] ?></div><div class="d">qəbul edildi: <?= axca_h(d_money((float)$todayDone['m'])) ?></div></div>
   <div class="card kpi"><div class="l">Hazırlanır</div><div class="v"><?= count($prep) ?></div><div class="d">istehsalda</div></div>
 </div>
 
@@ -223,8 +223,8 @@ if ($kiosk) {
       <form method="post" class="row">
         <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="tab" value="yolda"><input type="hidden" name="lid" value="<?= (int)$r['lid'] ?>">
         <?php if ($kiosk): ?><input type="hidden" name="s" value="<?= $sid ?>"><input type="hidden" name="k" value="<?= axca_h($key) ?>"><?php endif; ?>
-        <div><label>Yığılan pul (₼)</label><input class="inp" type="number" step="0.01" min="0" name="got" value="<?= axca_h(number_format(max(0, $due), 2, '.', '')) ?>"></div>
-        <div><label>Sürücü haqqı (₼)</label><input class="inp" type="number" step="0.01" min="0" name="fee" value="<?= axca_h(number_format((float)$r['haqq'], 2, '.', '')) ?>"></div>
+        <div><label>Yığılmalı (₼)</label><input class="inp" value="<?= axca_h(number_format(max(0, $due), 2, '.', '')) ?>" readonly tabindex="-1" style="background:var(--bg)"></div>
+        <div><label>Qəbul edilən məbləğ (₼)</label><input class="inp" type="number" step="0.01" min="0" name="got" value="<?= axca_h(number_format(max(0, $due), 2, '.', '')) ?>"></div>
         <button class="btn green big" name="do" value="catdi" type="submit"><i class="bi bi-check2-circle"></i> Çatdırıldı</button>
         <div><label>Qayıtma səbəbi</label><input class="inp" name="why" placeholder="məs. müştəri evdə yoxdur" style="width:200px"></div>
         <button class="btn ghost" name="do" value="qayitdi" type="submit" onclick="return confirm('Sifariş çatdırıla bilmədi, geri qayıtsın?')"><i class="bi bi-arrow-return-left"></i> Qayıtdı</button>
@@ -254,15 +254,14 @@ if ($kiosk) {
 <?php else: /* çatdırıldı */
   $sumGot = array_sum(array_map(fn($r) => (float)$r['yigilan'], $done)); $sumFee = array_sum(array_map(fn($r) => (float)$r['haqq'], $done)); ?>
   <div class="kpis"><div class="card kpi"><div class="l">Çatdırılan</div><div class="v"><?= count($done) ?></div></div>
-    <div class="card kpi"><div class="l">Yığılan pul</div><div class="v"><?= axca_h(d_money($sumGot)) ?></div></div>
-    <div class="card kpi"><div class="l">Sürücü haqqı</div><div class="v"><?= axca_h(d_money($sumFee)) ?></div></div></div>
+    <div class="card kpi"><div class="l">Qəbul edilən məbləğ</div><div class="v"><?= axca_h(d_money($sumGot)) ?></div></div></div>
   <?php if (!$done): ?><div class="card empty">Bu aralıqda çatdırılma yoxdur.</div><?php else: ?>
-  <div class="card scroll"><table class="rt" style="width:100%"><thead><tr><th>Vaxt</th><th>Sürücü</th><th>Sifariş</th><th>Yığılan</th><th>Haqq</th><?php if ($isStaff): ?><th></th><?php endif; ?></tr></thead><tbody>
+  <div class="card scroll"><table class="rt" style="width:100%"><thead><tr><th>Vaxt</th><th>Sürücü</th><th>Sifariş</th><th>Yığılmalı</th><th>Qəbul edilən</th><?php if ($isStaff): ?><th></th><?php endif; ?></tr></thead><tbody>
   <?php foreach ($done as $r): ?><tr>
     <td data-l="Vaxt"><?= axca_h($azDt($r['bitme_vaxti'])) ?></td><td data-l="Sürücü"><?= axca_h($r['surucu']) ?></td>
     <td data-l="Sifariş"><b><?= axca_h($r['kod']) ?></b> <?= axca_h($r['musteri']) ?><br><small class="muted"><?= axca_h($r['ad']) ?></small></td>
-    <td data-l="Yığılan"><?= axca_h(d_money((float)$r['yigilan'])) ?></td><td data-l="Haqq"><?= axca_h(d_money((float)$r['haqq'])) ?></td>
-    <?php if ($isStaff): ?><td><form method="post" onsubmit="return confirm('Çatdırılma geri alınsın? Yığılan pul və haqq hesabdan silinəcək.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="geri_al"><input type="hidden" name="tab" value="catdi"><input type="hidden" name="lid" value="<?= (int)$r['lid'] ?>"><button class="btn ghost" type="submit"><i class="bi bi-arrow-counterclockwise"></i> Geri al</button></form></td><?php endif; ?></tr>
+    <td data-l="Yığılmalı"><?= axca_h(d_money((float)$r['yigilmali'])) ?></td><td data-l="Qəbul edilən"><b><?= axca_h(d_money((float)$r['yigilan'])) ?></b></td>
+    <?php if ($isStaff): ?><td><form method="post" onsubmit="return confirm('Çatdırılma geri alınsın? Qəbul edilən məbləğ hesabdan silinəcək.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="geri_al"><input type="hidden" name="tab" value="catdi"><input type="hidden" name="lid" value="<?= (int)$r['lid'] ?>"><button class="btn ghost" type="submit"><i class="bi bi-arrow-counterclockwise"></i> Geri al</button></form></td><?php endif; ?></tr>
   <?php endforeach; ?></tbody></table></div><?php endif; ?>
 <?php endif; ?>
 
