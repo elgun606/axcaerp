@@ -248,3 +248,38 @@ function o_pill(?string $slug, array $map, ?string $fallbackTitle = null): strin
 function o_float($v): float {
     return (float)str_replace([' ', ','], ['', '.'], trim((string)$v));
 }
+
+/* ================= Müştəri bildirişi və izləmə linki ================= */
+
+/** İzləmə linki üçün gizli açar (config.local.php-də TRACK_SECRET, yoxdursa DB məlumatlarından). */
+function o_track_secret(): string {
+    static $s = null;
+    if ($s !== null) return $s;
+    $cfg = [];
+    $f = dirname(__DIR__) . '/config.local.php';
+    if (is_file($f)) { $t = include $f; if (is_array($t)) $cfg = $t; }
+    $s = (string)($cfg['TRACK_SECRET'] ?? '');
+    if ($s === '') $s = 'axca|' . ($cfg['DB_NAME'] ?? '') . '|' . ($cfg['DB_PASS'] ?? '') . '|' . ($cfg['DB_USER'] ?? '');
+    return $s;
+}
+
+/** Sifariş üçün imzalı token (bazada yeni sütun tələb etmir). */
+function o_track_token(int $id, string $code): string {
+    return substr(hash_hmac('sha256', $id . '|' . $code, o_track_secret()), 0, 16);
+}
+
+function o_track_url(int $id, string $code): string {
+    $host = (string)($_SERVER['HTTP_HOST'] ?? 'axcaerp.com');
+    if (!preg_match('/^[A-Za-z0-9.\-:]+$/', $host)) $host = 'axcaerp.com';
+    return 'https://' . $host . '/izle.php?i=' . $id . '&k=' . o_track_token($id, $code);
+}
+
+/** Telefonu beynəlxalq formata (rəqəmlər) çevirir: 0501234567 -> 994501234567 */
+function o_phone_intl(string $raw): string {
+    $p = preg_replace('/\D/', '', $raw);
+    if ($p === '') return '';
+    if (strpos($p, '994') === 0) return $p;
+    if (strlen($p) === 10 && $p[0] === '0') return '994' . substr($p, 1);
+    if (strlen($p) === 9) return '994' . $p;
+    return $p;
+}

@@ -81,14 +81,13 @@ if (d_table($conn, 'sifaris_hesabat_bolmeleri') && d_table($conn, 'hesabat_bolme
 }
 
 $code = (string)($o['sifaris_id'] ?? $id);
-$phone = preg_replace('/\D/', '', (string)($o['telefon'] ?? ''));
-if ($phone !== '' && strpos($phone, '994') !== 0) {
-    if (strlen($phone) === 9) $phone = '994' . $phone;
-    elseif (strlen($phone) === 10 && $phone[0] === '0') $phone = '994' . substr($phone, 1);
-}
+$phone = o_phone_intl((string)($o['telefon'] ?? ''));
+$trackUrl = o_track_url($id, $code);
 $msg = "Salam" . (!empty($o['musteri_adi']) ? ' ' . $o['musteri_adi'] : '') . "!\n\nSifarişiniz qəbul edildi.\nSifariş kodu: $code\n" . ($prodName !== '' ? "Sifariş: $prodName\n" : '')
-     . 'Məbləğ: ' . number_format($total, 2, '.', '') . " AZN\n" . ($paid > 0 ? 'Ödənilib: ' . number_format($paid, 2, '.', '') . " AZN\n" : '') . 'Qalıq: ' . number_format($left, 2, '.', '') . ' AZN';
+     . 'Məbləğ: ' . number_format($total, 2, '.', '') . " AZN\n" . ($paid > 0 ? 'Ödənilib: ' . number_format($paid, 2, '.', '') . " AZN\n" : '') . 'Qalıq: ' . number_format($left, 2, '.', '') . " AZN\n\n"
+     . "Sifarişinizin gedişatını buradan izləyə bilərsiniz:\n" . $trackUrl;
 $wa = $phone !== '' ? 'https://wa.me/' . $phone . '?text=' . rawurlencode($msg) : '';
+$sms = $phone !== '' ? 'sms:+' . $phone . '?&body=' . rawurlencode($msg) : '';
 
 $specs = [];
 foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $k => $lab) if ((float)($o[$k] ?? 0) > 0) $specs[] = $lab . ': ' . rtrim(rtrim(number_format((float)$o[$k], 1, '.', ''), '0'), '.') . ' sm';
@@ -100,10 +99,33 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <h1 style="margin:0">Sifariş <?= axca_h($code) ?></h1>
   <?= o_pill((string)($o['status_slug'] ?? ''), $stMap) ?>
   <?php if (($o['order_type'] ?? '') === 'ready'): ?><span class="tag">Hazır</span><?php elseif (($o['order_type'] ?? '') === 'custom'): ?><span class="tag alt">Xüsusi</span><?php endif; ?>
-  <?php if ($wa): ?><a class="btn green" href="<?= axca_h($wa) ?>" target="_blank" rel="noopener" style="margin-left:auto"><i class="bi bi-whatsapp"></i> WhatsApp</a><?php endif; ?>
 </div>
 
 <?php if (!empty($_GET['yeni'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Sifariş yaradıldı. Kod: <b><?= axca_h($code) ?></b></div><?php endif; ?>
+<?php if ($phone !== ''): ?>
+<section class="card" id="notify" style="margin-top:12px<?= !empty($_GET['yeni']) ? ';border-color:#25d366' : '' ?>">
+  <h3 style="margin-top:0"><i class="bi bi-send"></i> Müştəriyə bildiriş</h3>
+  <div class="notes" style="white-space:pre-line;margin-bottom:10px"><?= axca_h($msg) ?></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <a class="btn green" id="waBtn" href="<?= axca_h($wa) ?>" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp ilə göndər</a>
+    <a class="btn" href="<?= axca_h($sms) ?>"><i class="bi bi-chat-dots"></i> SMS kimi göndər</a>
+    <button type="button" class="btn ghost" id="cpBtn"><i class="bi bi-clipboard"></i> Mesajı kopyala</button>
+    <a class="btn ghost" href="<?= axca_h($trackUrl) ?>" target="_blank" rel="noopener"><i class="bi bi-eye"></i> Müştəri səhifəsi</a>
+  </div>
+  <div style="font-size:12px;color:var(--text2);margin-top:8px">WhatsApp yoxdursa və ya açılmırsa, "SMS kimi göndər" düyməsi eyni mesajı telefonun mesaj tətbiqində açır.</div>
+</section>
+<script>
+(function(){
+  var msg = <?= json_encode($msg, JSON_UNESCAPED_UNICODE) ?>;
+  document.getElementById('cpBtn').onclick = function(){
+    var b=this; (navigator.clipboard ? navigator.clipboard.writeText(msg) : Promise.reject()).then(function(){ b.textContent='Kopyalandı ✓'; }, function(){ prompt('Mesajı kopyalayın:', msg); });
+  };
+<?php if (!empty($_GET['yeni'])): ?>
+  try { if (!sessionStorage.getItem('wa_<?= (int)$id ?>')) { sessionStorage.setItem('wa_<?= (int)$id ?>','1'); window.open(<?= json_encode($wa) ?>, '_blank'); } } catch(e){}
+<?php endif; ?>
+})();
+</script>
+<?php endif; ?>
 <?php if (!empty($_GET['odenis'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Ödəniş əlavə olundu.</div><?php endif; ?>
 <?php if ($flashErr): ?><div class="warn" style="margin-top:12px;background:#fdecea;color:#7f1d1d;border-color:#f5b5b0"><?= axca_h($flashErr) ?></div><?php endif; ?>
 
