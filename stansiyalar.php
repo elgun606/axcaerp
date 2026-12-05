@@ -30,6 +30,12 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($ad === '' || mb_strlen($ad) > 80) stn_back(false, 'Ad boş ola bilməz.', $sid);
         $s = $conn->prepare('UPDATE stansiyalar SET ad=?, aktiv=? WHERE id=?'); $ak = !empty($_POST['aktiv']) ? 1 : 0; $s->bind_param('sii', $ad, $ak, $sid); $s->execute(); $s->close();
         stn_back(true, 'Yadda saxlandı.', $sid);
+    } elseif ($do === 'daimi') {
+        $u = (int)($_POST['user'] ?? 0);
+        if ($u > 0 && !isset($users[$u])) stn_back(false, 'İstifadəçi tapılmadı.', $sid);
+        $conn->query("UPDATE stansiyalar SET daimi_user=$u WHERE id=$sid");
+        if ($u > 0) $conn->query("INSERT IGNORE INTO stansiya_isciler (stansiya_id, user_id, sira) VALUES ($sid, $u, 0)");
+        stn_back(true, $u > 0 ? 'Daimi usta təyin olundu: ' . $users[$u]['login'] . '. Artıq hər gün həmişə o olacaq.' : 'Daimi usta ləğv edildi, yenə davamiyyətə görə.', $sid);
     } elseif ($do === 'del') {
         $conn->query("DELETE FROM stansiya_isciler WHERE stansiya_id=$sid"); $conn->query("DELETE FROM stansiya_teyin WHERE stansiya_id=$sid");
         $conn->query("UPDATE kateqoriya_is_emrleri SET stansiya_id=0 WHERE stansiya_id=$sid"); $conn->query("UPDATE sifaris_tapshiriq SET stansiya_id=0 WHERE stansiya_id=$sid");
@@ -100,7 +106,7 @@ axca_layout_start('İş masaları', 'stansiya');
 
 <?php foreach ($stations as $sid => $st):
     $mem = st_members($conn, $sid); $cur = st_current($conn, $sid);
-    $srcL = ['manual' => 'admin təyin edib', 'auto' => 'bu gün işə gəlib', 'test' => 'test rejimi', 'none' => ''][$cur['src']];
+    $srcL = ['manual' => 'admin təyin edib', 'auto' => 'bu gün işə gəlib', 'daimi' => 'daimi usta', 'test' => 'test rejimi', 'none' => ''][$cur['src']];
     $isOpen = $open === $sid || count($stations) === 1;
     $url = st_url($st);
     $busy = (int)(d_one($conn, "SELECT COUNT(*) AS n FROM sifaris_tapshiriq WHERE stansiya_id=$sid AND status IN ('aktiv','icrada')")['n'] ?? 0);
@@ -116,7 +122,14 @@ axca_layout_start('İş masaları', 'stansiya');
   </summary>
 
   <div style="margin-top:14px">
-    <div class="lbl" style="margin-top:0">Bu gün kim işləsin?</div>
+    <div class="lbl" style="margin-top:0">Daimi usta <span class="muted" style="font-weight:400">(seçilsə, bu masada həmişə o olur, davamiyyətə baxılmır, hər gün dəyişmək lazım deyil)</span></div>
+    <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+      <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="daimi"><input type="hidden" name="sid" value="<?= $sid ?>">
+      <select class="inp" name="user"><option value="0">Yoxdur (davamiyyətə görə avtomatik)</option>
+        <?php foreach ($users as $u => $x): ?><option value="<?= $u ?>" <?= (int)($st['daimi_user'] ?? 0) === $u ? 'selected' : '' ?>><?= axca_h($x['login']) ?></option><?php endforeach; ?></select>
+      <button class="btn" type="submit"><i class="bi bi-pin-angle"></i> Daimi təyin et</button>
+    </form>
+    <div class="lbl">Bu gün kim işləsin?</div>
     <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="now"><input type="hidden" name="sid" value="<?= $sid ?>">
       <select class="inp" name="user"><option value="0">Avtomatik (davamiyyətə görə)</option>

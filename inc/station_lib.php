@@ -37,6 +37,8 @@ function st_ensure(mysqli $c): bool {
         created_at DATETIME NULL,
         KEY st (stansiya_id, tarix)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $q = $c->query("SHOW COLUMNS FROM stansiyalar LIKE 'daimi_user'");
+    if ($q && $q->num_rows === 0) $c->query("ALTER TABLE stansiyalar ADD COLUMN daimi_user INT NOT NULL DEFAULT 0");
     $c->query("CREATE TABLE IF NOT EXISTS stansiya_ayar (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255) NOT NULL DEFAULT '') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     return $ok = (bool)($a && $b && $d);
 }
@@ -84,11 +86,13 @@ function st_present_today(mysqli $c): array {
     return $cache;
 }
 
-/** @return array{uid:int,src:string} src: manual | auto | test | none */
+/** @return array{uid:int,src:string} src: manual | daimi | auto | test | none */
 function st_current(mysqli $c, int $sid): array {
     if (!st_ensure($c) || $sid <= 0) return ['uid' => 0, 'src' => 'none'];
     $m = d_one($c, "SELECT user_id FROM stansiya_teyin WHERE stansiya_id=$sid AND tarix=CURDATE() ORDER BY id DESC LIMIT 1");
     if ($m && (int)$m['user_id'] > 0 && d_one($c, 'SELECT id FROM users WHERE id=' . (int)$m['user_id'])) return ['uid' => (int)$m['user_id'], 'src' => 'manual'];
+    $dm = d_one($c, "SELECT s.daimi_user FROM stansiyalar s JOIN users u ON u.id=s.daimi_user WHERE s.id=$sid AND s.daimi_user>0");
+    if ($dm) return ['uid' => (int)$dm['daimi_user'], 'src' => 'daimi'];
     $mem = st_members($c, $sid);
     if (st_test_mode($c)) return $mem ? ['uid' => $mem[0], 'src' => 'test'] : ['uid' => 0, 'src' => 'none'];
     $present = st_present_today($c);

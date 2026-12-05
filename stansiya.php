@@ -66,7 +66,7 @@ if ($workerId > 0) foreach (d_rows($conn, "SELECT baslama, bitme FROM sifaris_ta
     $todayN++; $todaySec += max(0, strtotime($r['bitme'] ?: date('Y-m-d H:i:s')) - strtotime((string)$r['baslama']));
 }
 $wName = $workerId > 0 ? ($users[$workerId]['login'] ?? '—') : '';
-$srcLabel = ['pin' => 'PIN ilə daxil olub', 'manual' => 'Admin təyin edib', 'auto' => 'Bu gün işə gəlib · avtomatik', 'test' => 'TEST rejimi: işdə sayılır', 'none' => ''][$src] ?? '';
+$srcLabel = ['pin' => 'PIN ilə daxil olub', 'manual' => 'Admin təyin edib', 'auto' => 'Bu gün işə gəlib · avtomatik', 'test' => 'TEST rejimi: işdə sayılır', 'daimi' => 'Bu masanın daimi ustası', 'none' => ''][$src] ?? '';
 $present = st_present_today($conn);
 $t0 = $workerId > 0 && isset($present[$workerId]) ? substr($present[$workerId], 11, 5) : '';
 ?><!DOCTYPE html>
