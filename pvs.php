@@ -220,9 +220,9 @@ function render(){
   ROWS.forEach(function(r){if(r.done)done++;else{left++;ml+=meters(r);}m+=meters(r);});
   ROWS.filter(function(r){return !filter||r.mat===filter}).sort(function(a,b){return (a.done-b.done)||(a.n-b.n)}).forEach(function(r){
     var nm=names(r);
-    h+='<div class="piece'+(r.done?' done':'')+'"><div>'+piece(r)+'</div><div><span class="no">'+r.n+'</span><span class="size">'+r.en+' × '+r.uz+' <small>mm</small><span class="qty">× '+r.mq+'</span></span>'
+    h+='<div class="piece'+(r.done?' done':'')+'"><div>'+piece(r)+'</div><div>'+(r.note?'<div style="font-size:19px;font-weight:800;margin-bottom:4px">'+esc(r.note)+'</div>':'')+'<span class="no">'+r.n+'</span><span class="size">'+r.en+' × '+r.uz+' <small>mm</small><span class="qty">× '+r.mq+'</span></span>'
       +'<div>'+nm.map(function(x){return '<span class="tag t-b">'+x+'</span>'}).join('')+(r.exact?'':'<span class="tag t-w">tərəflər təxminidir</span>')+'</div>'
-      +'<div><span class="tag t-n">band '+meters(r).toFixed(2)+' m</span>'+(r.mat?'<span class="tag t-m">'+esc(r.mat)+'</span>':'')+(r.cut?'':'<span class="tag t-w">kəsim işarələnməyib</span>')+(r.note?'<span class="tag t-n">'+esc(r.note)+'</span>':'')+'</div></div><div>'
+      +'<div><span class="tag t-n">band '+meters(r).toFixed(2)+' m</span>'+(r.mat?'<span class="tag t-m">'+esc(r.mat)+'</span>':'')+(r.cut?'':'<span class="tag t-w">kəsim işarələnməyib</span>')+'</div></div><div>'
       +(RO?(r.done?'<span class="tag t-b">✔ Vurulub</span>':''):(r.done?'<button class="btn o" data-undo="'+r.id+'">Geri al</button>':'<button class="btn" data-done="'+r.id+'"><i class="bi bi-check-lg"></i> PVS vuruldu</button>'))+'</div></div>';
   });
   $('list').innerHTML=h||'<div class="muted">Bu material üçün parça yoxdur.</div>';

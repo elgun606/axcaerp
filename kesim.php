@@ -227,7 +227,7 @@ function render(){
   ROWS.forEach(function(r){if(r.done)done++;});
   var vis=ROWS.filter(function(r){return !filter||r.mat===filter}).sort(function(a,b){return (a.done-b.done)||(a.n-b.n)});
   vis.forEach(function(r){
-    h+='<div class="piece'+(r.done?' done':'')+'"><div class="no">'+r.n+'</div><div><div class="size">'+r.en+' × '+r.uz+' <small>mm</small><span class="qty">× '+r.mq+'</span></div><div>'+bandHtml(r)+(r.mat?'<span class="tag t-m">'+esc(r.mat)+'</span>':'')+(r.note?'<span class="tag t-n">'+esc(r.note)+'</span>':'')+'</div></div><div>'
+    h+='<div class="piece'+(r.done?' done':'')+'"><div class="no">'+r.n+'</div><div>'+(r.note?'<div style="font-size:19px;font-weight:800;margin-bottom:2px">'+esc(r.note)+'</div>':'')+'<div class="size">'+r.en+' × '+r.uz+' <small>mm</small><span class="qty">× '+r.mq+'</span></div><div>'+bandHtml(r)+(r.mat?'<span class="tag t-m">'+esc(r.mat)+'</span>':'')+'</div></div><div>'
       +(RO?(r.done?'<span class="tag t-b">✔ Kəsilib</span>':''):(r.done?'<button class="btn o" data-undo="'+r.id+'">Geri al</button>':'<button class="btn" data-done="'+r.id+'"><i class="bi bi-check-lg"></i> Kəsildi</button>'))+'</div></div>';
   });
   box.innerHTML=h||'<div class="muted">Bu material üçün parça yoxdur.</div>';

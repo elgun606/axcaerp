@@ -194,14 +194,14 @@ td{padding:6px;border-bottom:1px solid #eef2f7;vertical-align:middle}td input{pa
           <div class="muted" style="font-size:12px;margin-top:6px">Seçim növbəti parçaya da qalır (sürətli giriş üçün). Lazım olanda dəyişin.</div></div>
       </div>
       <?php endif; ?>
-      <div style="margin-top:12px"><label class="l">Qeyd (istəyə bağlı)</label><input id="qn" type="text" maxlength="200" placeholder="məs. qapı, çekmece..."></div>
+      <div style="margin-top:12px"><label class="l">Detal adı (yığım ustası üçün, məs. Sol qapı, Yan divar)</label><input id="qn" type="text" maxlength="200" placeholder="məs. Sol qapı"></div>
       <div style="margin-top:12px"><button class="btn g xl" type="button" id="add"><i class="bi bi-plus-lg"></i> Əlavə et (Enter)</button></div>
       <div id="vmsg" class="muted" style="margin-top:8px;font-size:14px"></div>
     </div>
 
     <div class="card">
       <h2>3. Parçalar <span class="pill" id="cnt">0</span> <button class="btn o sm" type="button" id="clear" style="float:right">Hamısını sil</button></h2>
-      <div style="overflow-x:auto"><table><thead><tr><th>№</th><?php if ($type === 'laminant'): ?><th>Material</th><?php endif; ?><th>En</th><th>Uzun</th><th>Say</th><?php if ($type === 'laminant'): ?><th>Band</th><?php endif; ?><th>Qeyd</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+      <div style="overflow-x:auto"><table><thead><tr><th>№</th><?php if ($type === 'laminant'): ?><th>Material</th><?php endif; ?><th>En</th><th>Uzun</th><th>Say</th><?php if ($type === 'laminant'): ?><th>Band</th><?php endif; ?><th>Detal adı</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
       <div id="empty" class="muted" style="padding:20px;text-align:center">Hələ parça yoxdur. Soldan en və uzunluğu yazıb Enter basın.</div>
     </div>
   </div>
