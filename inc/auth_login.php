@@ -9,7 +9,7 @@ function axca_role_home(string $rol): string {
         'superadmin' => 'admin.php',
         // yeni modullar elave olunduqca bura yazilir
     ];
-    return $map[$rol] ?? 'profil.php';
+    return $map[$rol] ?? 'tapshiriqlar.php';
 }
 
 function axca_redirect_by_role(string $rol): void {

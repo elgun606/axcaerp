@@ -4,6 +4,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/cat_lib.php';
+require_once __DIR__ . '/inc/tasks_lib.php';
 
 $defs = cat_scope_defs();
 $hasTip = cat_has_col($conn, 'tip'); $hasCombo = cat_has_col($conn, 'combo_ids');
@@ -98,6 +99,8 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 
 $cats = $ready ? cat_all($conn) : [];
+$stepCnt = [];
+if ($ready && tk_ensure($conn)) foreach (d_rows($conn, 'SELECT kateqoriya_id AS k, COUNT(*) AS n FROM kateqoriya_is_emrleri WHERE aktiv=1 GROUP BY kateqoriya_id') as $r) $stepCnt[(int)$r['k']] = (int)$r['n'];
 $byId = []; foreach ($cats as $x) $byId[$x['id']] = $x;
 $editId = (int)($_GET['edit'] ?? ($_POST['id'] ?? 0));
 $editing = $editId > 0 ? ($byId[$editId] ?? null) : null;
@@ -191,6 +194,7 @@ kt();
         <td data-l="Sifariş"><?= $c['orders'] > 0 ? '<a href="sifarisler.php?kat=' . (int)$c['id'] . '">' . (int)$c['orders'] . ' sifariş</a>' : '<span class="muted">0</span>' ?></td>
         <td data-l="Status"><?= $c['aktiv'] ? '<span class="pill" style="background:#dff5e7;color:#116b35">Aktiv</span>' : '<span class="pill" style="background:var(--border);color:var(--text2)">Passiv</span>' ?></td>
         <td style="white-space:nowrap">
+          <a class="btn ghost" href="kateqoriya_is_emrleri.php?id=<?= (int)$c['id'] ?>"><i class="bi bi-list-ol"></i> İş əmrləri<?= !empty($stepCnt[$c['id']]) ? ' (' . (int)$stepCnt[$c['id']] . ')' : '' ?></a>
           <a class="btn ghost" href="kateqoriyalar.php?edit=<?= (int)$c['id'] ?>#forma"><i class="bi bi-pencil"></i> Dəyiş</a>
           <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="toggle"><input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
             <button class="btn ghost" type="submit"><?= $c['aktiv'] ? 'Passiv et' : 'Aktiv et' ?></button></form>

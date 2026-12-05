@@ -7,7 +7,8 @@ function axca_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'U
 
 /** [kateqoriya => [[açar, href|null, ad, ikon], ...]] */
 function axca_menu(): array {
-    return [
+    $isStaff = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
+    $all = [
         'Əsas' => [
             ['dashboard',  'admin.php', 'Dashboard',        'bi-speedometer2'],
             ['izle',       null,        'Sifariş İzlə',     'bi-eye'],
@@ -21,6 +22,7 @@ function axca_menu(): array {
             ['isiq',       null, 'İşıq Pulunu Hesabla','bi-lightbulb'],
         ],
         'İstehsalat (Sex)' => [
+            ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
             ['bas_usta',   null, 'Baş Usta Paneli',   'bi-person-workspace'],
             ['metal_kes',  null, 'Metal Kəsim',       'bi-scissors'],
             ['metal_cila', null, 'Metal Ön Cila',     'bi-stars'],
@@ -50,6 +52,9 @@ function axca_menu(): array {
             ['terminal',   null, 'Terminal Kodları',  'bi-qr-code'],
         ],
     ];
+    if ($isStaff) return $all;
+    // usta və digər istifadəçilər yalnız öz tapşırıqlarını görür
+    return ['İstehsalat' => [['tapshiriq', 'tapshiriqlar.php', 'Tapşırıqlarım', 'bi-list-check']]];
 }
 
 function axca_layout_start(string $title, string $active = ''): void {

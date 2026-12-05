@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/cat_lib.php';
+require_once __DIR__ . '/inc/tasks_lib.php';
 
 $HAS_RES = o_ensure_reservations($conn);
 $PROD_CAT_COL = d_pick($conn, 'products', ['kateqoriya_id', 'kategoriya_id', 'category_id', 'cat_id']);
@@ -202,6 +203,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     o_save_images($conn, $newId, 'membran_texture_file', 1);
                     o_save_images($conn, $newId, 'cnc_texture_file', 1);
                     wf_init_order_statuses($conn, $newId, $catScopes);
+                    tk_create_for_order($conn, $newId, $ids);
 
                     $ak = array_filter(array_map('intval', (array)($_POST['aksesuar_material_id'] ?? [])), fn($v) => $v > 0);
                     if ($ak && d_table($conn, 'sifaris_aksesuar')) {

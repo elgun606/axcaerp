@@ -85,9 +85,16 @@ if ($o) {
         $acc = d_rows($conn, "SELECT COALESCE(NULLIF(a.custom_ad,''), m.ad) AS ad FROM sifaris_aksesuar a LEFT JOIN materiallar m ON m.id=a.material_id WHERE a.sifaris_id=$oid");
         $acc = array_values(array_filter(array_column($acc, 'ad')));
     }
-    /* istehsal mərhələləri (köhnə is_emri məntiqi) */
+    /* istehsal mərhələləri: əvvəl yeni tapşırıqlar, yoxdursa köhnə is_emri məntiqi */
     $stages = []; $started = false; $last = (string)($o['tarix'] ?? '');
-    if (d_table($conn, 'is_emri') && d_table($conn, 'hesabat_bolmeleri') && d_table($conn, 'sifaris_hesabat_bolmeleri')) {
+    $newTasks = d_table($conn, 'sifaris_tapshiriq') ? d_rows($conn, "SELECT ad, status, baslama, bitme, created_at FROM sifaris_tapshiriq WHERE sifaris_id=$oid ORDER BY son ASC, kateqoriya_id ASC, sira ASC, id ASC") : [];
+    if ($newTasks) {
+        foreach ($newTasks as $t) {
+            $a = $t['baslama'] ?: ($t['status'] === 'aktiv' ? null : null);
+            $stages[] = ['nov' => '', 'ad' => $t['ad'], 'a' => $t['status'] === 'bitdi' || $t['status'] === 'icrada' ? ($t['baslama'] ?: $t['bitme']) : null, 'b' => $t['status'] === 'bitdi' ? ($t['bitme'] ?: $t['baslama']) : null];
+            foreach (['baslama', 'bitme'] as $k) if ($t[$k] && $t[$k] > $last) $last = (string)$t[$k];
+        }
+    } elseif (d_table($conn, 'is_emri') && d_table($conn, 'hesabat_bolmeleri') && d_table($conn, 'sifaris_hesabat_bolmeleri')) {
         $raw = [];
         $hasDet = d_table($conn, 'is_emri_detallar') && d_col($conn, 'is_emri_detallar', 'tamamlama_tarixi');
         $q = $hasDet
@@ -207,7 +214,7 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <div class="ti done"><span class="dot">✓</span><b>Sifariş qəbul edildi</b><em><?= ih(iz_dt((string)($o['tarix'] ?? ''))) ?></em></div>
     <?php if ($nst): foreach ($stages as $s2): $k = $s2['b'] ? 'done' : ($s2['a'] ? 'prog' : 'wait'); ?>
       <div class="ti <?= $k ?>"><span class="dot"><?= $k === 'done' ? '✓' : ($k === 'prog' ? '…' : '') ?></span>
-        <b><?= ih(iz_stage_name((string)$s2['nov'])) ?></b>
+        <b><?= ih(!empty($s2['ad']) ? $s2['ad'] : iz_stage_name((string)$s2['nov'])) ?></b>
         <em><?php if ($k === 'done'): ?>Tamamlandı: <?= ih(iz_dt((string)$s2['b'])) ?><?php elseif ($k === 'prog'): ?>Başlanıb: <?= ih(iz_dt((string)$s2['a'])) ?><?php else: ?>Gözləyir<?php endif; ?></em></div>
     <?php endforeach; else: ?>
       <div class="ti wait"><span class="dot"></span><b>İstehsal mərhələləri tezliklə başlayacaq</b><em><?= $adminTitle !== '' ? ih($adminTitle) : 'Gözləyir' ?></em></div>

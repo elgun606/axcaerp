@@ -4,6 +4,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
+require_once __DIR__ . '/inc/tasks_lib.php';
 
 $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
@@ -47,6 +48,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'p
                 $flashErr = 'Xəta: ' . $st->error; $st->close();
             } else $flashErr = 'Xəta: ' . $conn->error;
         }
+    }
+}
+
+/* ---------- iş əmrləri (tapşırıqlar) ---------- */
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'task') {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) $flashErr = 'Sessiya xətası, səhifəni yeniləyin.';
+    else {
+        if (($_POST['act'] ?? '') === 'create') {
+            $kids0 = array_filter(array_map('intval', explode(',', (string)($o['kateqoriya_id'] ?? ''))));
+            $n = tk_create_for_order($conn, $id, $kids0);
+            $_SESSION['bax_flash'] = ['task', $n > 0 ? $n . ' iş əmri yaradıldı.' : 'Bu kateqoriyalar üçün iş əmri şablonu yoxdur (Kateqoriyalar bölməsində əlavə edin).'];
+        } else {
+            $_SESSION['bax_flash'] = ['task', tk_action($conn, (int)($_POST['tid'] ?? 0), (string)($_POST['act'] ?? ''), (int)($_SESSION['user_id'] ?? 0), true)[1]];
+        }
+        header('Location: sifaris_bax.php?id=' . $id); exit;
     }
 }
 
@@ -97,6 +113,8 @@ if (d_table($conn, 'sifaris_hesabat_bolmeleri') && d_table($conn, 'hesabat_bolme
 $code = (string)($o['sifaris_id'] ?? $id);
 $phone = o_phone_intl((string)($o['telefon'] ?? ''));
 $trackUrl = o_track_url($id, $code);
+$tasks = tk_ensure($conn) ? d_rows($conn, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$id ORDER BY son ASC, kateqoriya_id ASC, sira ASC, id ASC") : [];
+$tkUsers = tk_users($conn);
 $etaMan = o_eta_get($conn, $id);
 $etaEst = o_eta_estimate($conn, $o);
 $etaPub = o_eta_public($conn, $o);
@@ -247,6 +265,27 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     </div>
   </section>
   <?php endif; ?>
+
+  <section class="card"><h3>İş əmrləri</h3>
+    <?php if ($flashOk && $flashOk[0] === 'task'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
+    <?php if (!$tasks): ?>
+      <div class="muted" style="margin-bottom:8px">Bu sifariş üçün iş əmri yaranmayıb.</div>
+      <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="create"><button class="btn" type="submit"><i class="bi bi-list-ol"></i> Kateqoriya şablonundan yarat</button></form>
+    <?php else: $tn = 0; $tdone = count(array_filter($tasks, fn($t) => $t['status'] === 'bitdi')); ?>
+      <div class="bar" style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px"><div style="height:100%;width:<?= (int)round($tdone / count($tasks) * 100) ?>%;background:#1f9d55"></div></div>
+      <?php foreach ($tasks as $t): $tn++; [$lab, $bgc, $fgc] = tk_status_label((string)$t['status']); ?>
+        <div class="kv" style="align-items:center;flex-wrap:wrap">
+          <span style="color:var(--text)"><b><?= $tn ?>. <?= axca_h($t['ad']) ?></b><br><small class="muted"><?= axca_h(tk_user_names($tkUsers, (string)$t['usta_ids'])) ?><?php if ($t['bitme']): ?> · bitdi <?= axca_h(substr((string)$t['bitme'], 0, 16)) ?><?php elseif ($t['baslama']): ?> · başladı <?= axca_h(substr((string)$t['baslama'], 0, 16)) ?><?php endif; ?></small></span>
+          <b style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><span class="pill" style="background:<?= $bgc ?>;color:<?= $fgc ?>"><?= axca_h($lab) ?></span>
+            <?php if ($t['status'] !== 'bitdi'): ?>
+            <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
+              <?php if ($t['status'] === 'gozleyir'): ?><button class="btn ghost" name="act" value="force" type="submit" title="Sıranı gözləmədən aktiv et"><i class="bi bi-lightning"></i></button><?php endif; ?>
+              <?php if ($t['status'] !== 'gozleyir'): ?><button class="btn ghost" name="act" value="finish" type="submit" onclick="return confirm('Bitmiş say?')" title="Bitdi"><i class="bi bi-check2"></i></button><?php endif; ?>
+            </form><?php endif; ?></b>
+        </div>
+      <?php endforeach; ?>
+    <?php endif; ?>
+  </section>
 
   <?php if ($bolme): ?>
   <section class="card"><h3>Bölmələr üzrə status</h3>
