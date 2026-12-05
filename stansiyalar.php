@@ -118,12 +118,11 @@ axca_layout_start('İş masaları', 'stansiya');
     <?php if ($cur['uid']): ?><span class="pill" style="background:#dff5e7;color:#116b35"><i class="bi bi-person-check"></i> <?= axca_h($users[$cur['uid']]['login'] ?? '—') ?> · <?= axca_h($srcL) ?></span>
     <?php else: ?><span class="pill" style="background:#fdecea;color:#7f1d1d">Bu gün usta yoxdur</span><?php endif; ?>
     <?php if ($busy): ?><span class="pill" style="background:#e0efff;color:#1757ac"><?= $busy ?> aktiv iş</span><?php endif; ?>
-    <small class="muted" style="margin-left:auto"><i class="bi bi-chevron-down"></i></small>
-    <div style="flex-basis:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap" onclick="event.stopPropagation()">
-      <input class="inp" readonly value="<?= axca_h($url) ?>" style="flex:1;min-width:220px;font-size:12px;padding:6px 10px" onclick="event.stopPropagation();this.select()">
-      <a class="btn ghost" href="<?= axca_h($url) ?>" target="_blank" rel="noopener" onclick="event.stopPropagation()"><i class="bi bi-box-arrow-up-right"></i> Aç</a>
-      <button class="btn ghost" type="button" onclick="event.preventDefault();event.stopPropagation();navigator.clipboard&&navigator.clipboard.writeText(this.dataset.u);this.textContent='Köçürüldü'" data-u="<?= axca_h($url) ?>"><i class="bi bi-clipboard"></i> Kopyala</button>
-    </div>
+    <span style="display:inline-flex;gap:6px;margin-left:auto" onclick="event.stopPropagation()">
+      <a class="btn ghost" href="<?= axca_h($url) ?>" target="_blank" rel="noopener" title="Monitoru aç" onclick="event.stopPropagation()" style="padding:4px 9px"><i class="bi bi-box-arrow-up-right"></i></a>
+      <button class="btn ghost" type="button" title="Linki kopyala" style="padding:4px 9px" onclick="event.preventDefault();event.stopPropagation();navigator.clipboard&&navigator.clipboard.writeText(this.dataset.u);this.innerHTML='<i class=&quot;bi bi-check2&quot;></i>'" data-u="<?= axca_h($url) ?>"><i class="bi bi-clipboard"></i></button>
+    </span>
+    <small class="muted"><i class="bi bi-chevron-down"></i></small>
   </summary>
 
   <div style="margin-top:14px">
