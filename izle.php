@@ -44,6 +44,19 @@ if ($id > 0 && $k !== '') {
 }
 
 $data = null;
+function iz_stage_name(string $nov): string {
+    static $map = [
+        'metal_hesabat'=>'Metal hesabat','metal_kesim'=>'Metal kəsim','metal_on_cilalama'=>'Metal ön cila','metal_qaynaq'=>'Metal qaynaq','metal_son_cilalama'=>'Metal son cila','metal_boyama'=>'Metal boya',
+        'laminant_hesabat'=>'Laminant hesabat','laminant_kesim'=>'Laminant kəsim','laminant_pvs'=>'Laminant kənar band','laminant_yigim'=>'Laminant yığım',
+        'mdf_hesabat'=>'MDF hesabat','mdf_kesim'=>'MDF kəsim','mdf_kenar_band'=>'MDF kənar band','mdf_on_yigim'=>'MDF ön yığım','mdf_on_cila'=>'MDF ön cila','mdf_on_boya'=>'MDF ön boya','mdf_son_cila'=>'MDF son cila','mdf_son_boya'=>'MDF son boya','mdf_son_yigim'=>'MDF son yığım',
+        'aksesuar'=>'Aksesuar hazırlığı','catdirilma'=>'Çatdırılma',
+    ];
+    return $map[$nov] ?? ucfirst(str_replace('_', ' ', $nov));
+}
+function iz_dt(?string $d): string {
+    if (!$d || strlen($d) < 10) return '';
+    $t = strtotime($d); return $t ? date('d.m.Y H:i', $t) : '';
+}
 if ($o) {
     $oid = (int)$o['id'];
     $stMap = o_status_map($conn);
@@ -53,75 +66,157 @@ if ($o) {
     $miq = d_col($conn, 'sifarisler', 'miqdar') ? max(1, (int)($o['miqdar'] ?? 1)) : 1;
     $total = (float)($o['qiymet'] ?? 0) * $miq;
     $paid = (float)($o['satis'] ?? 0);
+    $pays = [];
     if (d_table($conn, 'satis_odenisleri') && d_col($conn, 'satis_odenisleri', 'satis_type')) {
         $am = d_pick($conn, 'satis_odenisleri', ['mebleg', 'amount']);
+        $dt = d_pick($conn, 'satis_odenisleri', ['pay_dt', 'tarix', 'created_at']);
         $del = d_col($conn, 'satis_odenisleri', 'deleted_at') ? ' AND deleted_at IS NULL' : '';
-        if ($am !== '') $paid += (float)(d_one($conn, "SELECT COALESCE(SUM(`$am`),0) AS t FROM satis_odenisleri WHERE satis_type='sifaris' AND satis_id=$oid$del")['t'] ?? 0);
+        if ($am !== '') {
+            $pays = d_rows($conn, "SELECT `$am` AS am" . ($dt !== '' ? ", `$dt` AS dt" : ", '' AS dt") . " FROM satis_odenisleri WHERE satis_type='sifaris' AND satis_id=$oid$del ORDER BY " . ($dt !== '' ? "`$dt`" : 'id') . ' ASC');
+            foreach ($pays as $p) $paid += (float)$p['am'];
+        }
     }
-    $bolme = [];
-    if (d_table($conn, 'sifaris_hesabat_bolmeleri') && d_table($conn, 'hesabat_bolmeleri')) {
-        $adCol = d_pick($conn, 'hesabat_bolmeleri', ['ad', 'title', 'name', 'slug']);
-        $hasSl = d_col($conn, 'sifaris_hesabat_bolmeleri', 'status_slug');
-        if ($adCol !== '') $bolme = d_rows($conn, "SELECT h.`$adCol` AS ad, " . ($hasSl ? 'x.status_slug' : "''") . " AS st
-            FROM sifaris_hesabat_bolmeleri x JOIN hesabat_bolmeleri h ON h.id = x.bolme_id WHERE x.sifaris_id=$oid ORDER BY h.id");
+    $cats = [];
+    $kids = array_filter(array_map('intval', explode(',', (string)($o['kateqoriya_id'] ?? ''))));
+    if ($kids && d_table($conn, 'kateqoriyalar')) $cats = array_column(d_rows($conn, 'SELECT ad FROM kateqoriyalar WHERE id IN (' . implode(',', $kids) . ')'), 'ad');
+    $imgs = d_table($conn, 'sifaris_sekiller') ? array_column(d_rows($conn, "SELECT sekil FROM sifaris_sekiller WHERE sifaris_id=$oid ORDER BY id ASC LIMIT 12"), 'sekil') : [];
+    $acc = [];
+    if (d_table($conn, 'sifaris_aksesuar') && d_table($conn, 'materiallar')) {
+        $acc = d_rows($conn, "SELECT COALESCE(NULLIF(a.custom_ad,''), m.ad) AS ad FROM sifaris_aksesuar a LEFT JOIN materiallar m ON m.id=a.material_id WHERE a.sifaris_id=$oid");
+        $acc = array_values(array_filter(array_column($acc, 'ad')));
     }
-    $name = trim((string)($o['musteri_adi'] ?? ''));
-    $data = compact('stMap', 'prod', 'miq', 'total', 'paid', 'bolme', 'name');
+    /* istehsal mərhələləri (köhnə is_emri məntiqi) */
+    $stages = []; $started = false; $last = (string)($o['tarix'] ?? '');
+    if (d_table($conn, 'is_emri') && d_table($conn, 'hesabat_bolmeleri') && d_table($conn, 'sifaris_hesabat_bolmeleri')) {
+        $raw = [];
+        $hasDet = d_table($conn, 'is_emri_detallar') && d_col($conn, 'is_emri_detallar', 'tamamlama_tarixi');
+        $q = $hasDet
+            ? "SELECT e.nov, MIN(e.tarix) AS a, MAX(d.tamamlama_tarixi) AS b FROM is_emri e LEFT JOIN is_emri_detallar d ON d.is_emri_id=e.id WHERE e.sifaris_id=$oid GROUP BY e.nov"
+            : "SELECT e.nov, MIN(e.tarix) AS a, NULL AS b FROM is_emri e WHERE e.sifaris_id=$oid GROUP BY e.nov";
+        foreach (d_rows($conn, $q) as $r) { $raw[$r['nov']] = $r; if ($r['a'] > $last) $last = (string)$r['a']; if ($r['b'] > $last) $last = (string)$r['b']; }
+        $active = array_column(d_rows($conn, "SELECT h.slug FROM sifaris_hesabat_bolmeleri sh JOIN hesabat_bolmeleri h ON h.id=sh.bolme_id WHERE sh.sifaris_id=$oid"), 'slug');
+        $all = ['metal' => ['metal_hesabat','metal_kesim','metal_on_cilalama','metal_qaynaq','metal_son_cilalama','metal_boyama'],
+                'laminant' => ['laminant_hesabat','laminant_kesim','laminant_pvs','laminant_yigim'],
+                'mdf' => ['mdf_hesabat','mdf_kesim','mdf_kenar_band','mdf_on_yigim','mdf_on_cila','mdf_on_boya','mdf_son_cila','mdf_son_boya','mdf_son_yigim']];
+        foreach ($active as $sl) foreach ($all[$sl] ?? [] as $nov) {
+            $a = $raw[$nov]['a'] ?? null; $b = $raw[$nov]['b'] ?? null;
+            if (substr($nov, -8) === '_hesabat') { $k = $sl . '_kesim'; if (!$a && isset($raw[$k])) { $a = $raw[$k]['a']; $b = $b ?: $raw[$k]['a']; } }
+            $stages[] = ['nov' => $nov, 'a' => $a, 'b' => $b];
+        }
+        foreach (['aksesuar', 'catdirilma'] as $x) if (isset($raw[$x])) $stages[] = ['nov' => $x, 'a' => $raw[$x]['a'], 'b' => $raw[$x]['b']];
+    }
+    $done = 0;
+    foreach ($stages as $s2) { if ($s2['b']) $done++; if ($s2['a']) $started = true; }
+    $nst = count($stages);
+    $statusTxt = 'Qəbul edildi'; $statusKey = 'wait';
+    if ($nst) {
+        if ($done === $nst) { $statusTxt = 'Hazırdır'; $statusKey = 'done'; }
+        elseif ($started) { $statusTxt = 'İstehsalda'; $statusKey = 'prog'; }
+    }
+    $slug = strtolower((string)($o['status_slug'] ?? ''));
+    $adminTitle = $stMap[$slug]['title'] ?? '';
+    $pct = $nst ? (int)round($done / $nst * 100) : 0;
+    $data = compact('stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
 }
 function iz_money(float $v): string { return number_format($v, 2, ',', ' ') . ' ₼'; }
+function iz_num($v): string { return rtrim(rtrim(number_format((float)$v, 1, '.', ''), '0'), '.'); }
+$contact = '';
+$cf = __DIR__ . '/config.local.php';
+if (is_file($cf)) { $t = include $cf; if (is_array($t) && !empty($t['CONTACT_PHONE'])) $contact = preg_replace('/\D/', '', (string)$t['CONTACT_PHONE']); }
 ?><!DOCTYPE html>
 <html lang="az"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Sifariş izləmə</title>
+<title>Sifariş izləmə · AXCA</title>
 <style>
-:root{--bg:#f1f5f9;--sf:#fff;--bd:#e3e7ee;--tx:#1b2430;--t2:#6b7686;--ac:#257de0;--ok:#1f9d55}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--sf:#191b20;--bd:#2c2f36;--tx:#e8ebf0;--t2:#97a1b0}}
+:root{--bg:#f1f5f9;--sf:#fff;--bd:#e3e7ee;--tx:#1b2430;--t2:#6b7686;--ac:#257de0;--ok:#1f9d55;--wn:#f47230;--hero:linear-gradient(135deg,#1c2b4a,#257de0)}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--sf:#191b20;--bd:#2c2f36;--tx:#e8ebf0;--t2:#97a1b0;--hero:linear-gradient(135deg,#15233d,#1b5aa8)}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
-.w{max-width:520px;margin:0 auto;padding:18px 14px 40px}
-.brand{text-align:center;font-weight:800;letter-spacing:.08em;font-size:22px;margin:10px 0 16px}.brand small{display:block;font-weight:500;letter-spacing:0;font-size:13px;color:var(--t2)}
-.c{background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:12px}
-h2{font-size:15px;margin:0 0 10px;color:var(--t2);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.w{max-width:560px;margin:0 auto;padding:14px 14px 40px}
+.brand{text-align:center;font-weight:800;letter-spacing:.1em;font-size:20px;margin:6px 0 14px}
+.c{background:var(--sf);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:12px}
+h2{font-size:13px;margin:0 0 10px;color:var(--t2);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 label{display:block;font-size:13px;color:var(--t2);margin:10px 0 4px}
 input{width:100%;padding:13px;border:1px solid var(--bd);border-radius:10px;font-size:16px;background:var(--bg);color:var(--tx)}
-button{width:100%;margin-top:14px;padding:14px;border:0;border-radius:10px;background:var(--ac);color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;border-radius:10px;background:var(--ac);color:#fff;font-size:16px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none}
+.btn.wa{background:#25d366;margin-top:0}
 .err{background:#fdecea;color:#7f1d1d;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px}
-.pill{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:700;font-size:14px}
-.big{text-align:center}.big .code{font-size:13px;color:var(--t2)}.big .pill{margin:8px 0 4px;font-size:16px}
-.kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--bd);font-size:15px}.kv:last-child{border:0}.kv span{color:var(--t2)}.kv b{text-align:right}
-.st{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--bd)}.st:last-child{border:0}.st i{width:10px;height:10px;border-radius:50%;background:var(--ac);flex:none}.st em{margin-left:auto;font-style:normal;font-size:13px}
-.bar{height:8px;background:var(--bd);border-radius:99px;overflow:hidden;margin:6px 0 10px}.bar div{height:100%;background:var(--ok)}
+.hero{background:var(--hero);color:#fff;border:0;text-align:center;padding:22px 16px}
+.hero .code{opacity:.8;font-size:13px}.hero .nm{font-size:20px;font-weight:700;margin:2px 0}
+.hero .st{display:inline-block;margin:12px 0 6px;padding:6px 16px;border-radius:999px;background:rgba(255,255,255,.18);font-weight:700;font-size:16px}
+.hero .st.done{background:#1f9d55}.hero .st.prog{background:var(--wn)}
+.pbar{height:10px;background:rgba(255,255,255,.25);border-radius:99px;overflow:hidden;margin:10px 4px 6px}.pbar div{height:100%;background:#fff;border-radius:99px}
+.hero small{opacity:.85}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--bd);font-size:15px}.kv:last-child{border:0}.kv span{color:var(--t2);flex:none}.kv b{text-align:right}
+.tl{position:relative;margin:4px 0 0 4px}
+.ti{position:relative;padding:0 0 16px 34px}.ti:last-child{padding-bottom:0}
+.ti:before{content:"";position:absolute;left:11px;top:24px;bottom:-2px;width:2px;background:var(--bd)}.ti:last-child:before{display:none}
+.ti .dot{position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:var(--bd);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.ti.done .dot{background:var(--ok)}.ti.prog .dot{background:var(--wn);animation:p 1.4s infinite}.ti.done:before{background:var(--ok)}
+@keyframes p{50%{box-shadow:0 0 0 6px rgba(244,114,48,.25)}}
+.ti b{display:block;font-size:15px}.ti em{font-style:normal;color:var(--t2);font-size:12.5px}.ti.wait b{color:var(--t2);font-weight:500}
+.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
+.tags{display:flex;flex-wrap:wrap;gap:6px}.tags span{background:var(--bg);border:1px solid var(--bd);border-radius:999px;padding:4px 11px;font-size:13px}
+.bar{height:8px;background:var(--bd);border-radius:99px;overflow:hidden;margin:2px 0 10px}.bar div{height:100%;background:var(--ok)}
+.notes{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:14px;white-space:pre-wrap;margin-top:8px}
 .ft{text-align:center;color:var(--t2);font-size:12px;margin-top:18px}
 </style></head><body><div class="w">
-<div class="brand">AXCA<small>Sifariş izləmə</small></div>
+<div class="brand">AXCA</div>
 <?php if ($err): ?><div class="err"><?= ih($err) ?></div><?php endif; ?>
-<?php if ($data): $o2 = $o; extract($data);
-  $bg = (string)($stMap[strtolower((string)($o['status_slug'] ?? ''))]['bg'] ?? '');
-  $title = $stMap[strtolower((string)($o['status_slug'] ?? ''))]['title'] ?? ((string)($o['status_slug'] ?? '') ?: 'Qəbul edildi');
-  $pst = preg_match('/^#[0-9a-fA-F]{6}$/', $bg) ? "background:$bg;color:" . d_contrast($bg) : 'background:var(--ac);color:#fff';
-  $left = max(0, $total - $paid); $pc = $total > 0 ? min(100, round($paid / $total * 100)) : 0; ?>
-  <div class="c big">
-    <div class="code">Sifariş <?= ih($o['sifaris_id'] ?? $o['id']) ?><?= $name !== '' ? ' · ' . ih($name) : '' ?></div>
-    <span class="pill" style="<?= $pst ?>"><?= ih($title) ?></span>
-    <div class="code">Qəbul tarixi: <?= ih(substr((string)($o['tarix'] ?? ''), 0, 10)) ?></div>
-  </div>
-  <div class="c"><h2>Sifariş</h2>
-    <div class="kv"><span>Məhsul</span><b><?= ih($prod !== '' ? $prod : '—') ?><?= $miq > 1 ? ' × ' . $miq : '' ?></b></div>
-    <?php foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $kk => $lb) if ((float)($o[$kk] ?? 0) > 0): ?>
-      <div class="kv"><span><?= $lb ?></span><b><?= ih(rtrim(rtrim(number_format((float)$o[$kk], 1, '.', ''), '0'), '.')) ?> sm</b></div>
+<?php if ($data): extract($data);
+  $name = trim((string)($o['musteri_adi'] ?? ''));
+  $left = max(0, $total - $paid); $pp = $total > 0 ? min(100, (int)round($paid / $total * 100)) : 0;
+  $specs = []; foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $kk => $lb) if ((float)($o[$kk] ?? 0) > 0) $specs[$lb] = iz_num($o[$kk]) . ' sm'; ?>
+  <div class="c hero">
+    <div class="code">Sifariş № <?= ih($o['sifaris_id'] ?? $o['id']) ?></div>
+    <div class="nm"><?= $name !== '' ? 'Salam, ' . ih($name) : 'Sifarişiniz' ?></div>
+    <div class="st <?= ih($statusKey) ?>"><?= ih($statusTxt) ?></div>
+    <?php if ($nst): ?>
+      <div class="pbar"><div style="width:<?= (int)$pct ?>%"></div></div>
+      <small><?= (int)$done ?> / <?= (int)$nst ?> mərhələ tamamlandı (<?= (int)$pct ?>%)</small>
     <?php endif; ?>
+    <?php if (iz_dt($last) !== ''): ?><div><small>Son yenilənmə: <?= ih(iz_dt($last)) ?></small></div><?php endif; ?>
   </div>
-  <?php if ($bolme): ?><div class="c"><h2>İstehsal mərhələləri</h2>
-    <?php foreach ($bolme as $b): $sl = strtolower((string)$b['st']); ?>
-      <div class="st"><i></i><span><?= ih($b['ad']) ?></span><em><?= ih($stMap[$sl]['title'] ?? ($sl !== '' ? $sl : 'Gözləyir')) ?></em></div>
-    <?php endforeach; ?></div><?php endif; ?>
+
+  <div class="c"><h2>Sifariş məlumatı</h2>
+    <div class="kv"><span>Məhsul</span><b><?= ih($prod !== '' ? $prod : '—') ?><?= $miq > 1 ? ' × ' . (int)$miq : '' ?></b></div>
+    <?php if ($cats): ?><div class="kv"><span>Kateqoriya</span><b><?= ih(implode(', ', $cats)) ?></b></div><?php endif; ?>
+    <?php foreach ($specs as $lb => $v): ?><div class="kv"><span><?= ih($lb) ?></span><b><?= ih($v) ?></b></div><?php endforeach; ?>
+    <?php if (!empty($o['metal_rengi'])): ?><div class="kv"><span>Metal rəngi</span><b><?= ih($o['metal_rengi']) ?></b></div><?php endif; ?>
+    <?php if (!empty($o['laminant_rengi'])): ?><div class="kv"><span>Laminant rəngi</span><b><?= ih($o['laminant_rengi']) ?></b></div><?php endif; ?>
+    <div class="kv"><span>Qəbul tarixi</span><b><?= ih(date('d.m.Y', strtotime((string)($o['tarix'] ?? 'now')) ?: time())) ?></b></div>
+    <?php if (trim((string)($o['aciqlama'] ?? '')) !== ''): ?><div class="notes"><?= ih($o['aciqlama']) ?></div><?php endif; ?>
+  </div>
+
+  <?php if ($imgs): ?><div class="c"><h2>Şəkillər</h2><div class="gal">
+    <?php foreach ($imgs as $im): $u = 'uploads/orders/' . rawurlencode($im); ?><a href="<?= ih($u) ?>" target="_blank" rel="noopener"><img src="<?= ih($u) ?>" alt="" loading="lazy"></a><?php endforeach; ?>
+  </div></div><?php endif; ?>
+
+  <?php if ($acc): ?><div class="c"><h2>Aksesuar və materiallar</h2><div class="tags"><?php foreach ($acc as $a): ?><span><?= ih($a) ?></span><?php endforeach; ?></div></div><?php endif; ?>
+
+  <div class="c"><h2>İstehsal gedişatı</h2><div class="tl">
+    <div class="ti done"><span class="dot">✓</span><b>Sifariş qəbul edildi</b><em><?= ih(iz_dt((string)($o['tarix'] ?? ''))) ?></em></div>
+    <?php if ($nst): foreach ($stages as $s2): $k = $s2['b'] ? 'done' : ($s2['a'] ? 'prog' : 'wait'); ?>
+      <div class="ti <?= $k ?>"><span class="dot"><?= $k === 'done' ? '✓' : ($k === 'prog' ? '…' : '') ?></span>
+        <b><?= ih(iz_stage_name((string)$s2['nov'])) ?></b>
+        <em><?php if ($k === 'done'): ?>Tamamlandı: <?= ih(iz_dt((string)$s2['b'])) ?><?php elseif ($k === 'prog'): ?>Başlanıb: <?= ih(iz_dt((string)$s2['a'])) ?><?php else: ?>Gözləyir<?php endif; ?></em></div>
+    <?php endforeach; else: ?>
+      <div class="ti wait"><span class="dot"></span><b>İstehsal mərhələləri tezliklə başlayacaq</b><em><?= $adminTitle !== '' ? ih($adminTitle) : 'Gözləyir' ?></em></div>
+    <?php endif; ?>
+  </div></div>
+
   <?php if ($total > 0): ?><div class="c"><h2>Ödəniş</h2>
-    <div class="bar"><div style="width:<?= (int)$pc ?>%"></div></div>
+    <div class="bar"><div style="width:<?= (int)$pp ?>%"></div></div>
     <div class="kv"><span>Ümumi məbləğ</span><b><?= iz_money($total) ?></b></div>
-    <div class="kv"><span>Ödənilib</span><b><?= iz_money($paid) ?></b></div>
-    <div class="kv"><span>Qalıq</span><b><?= iz_money($left) ?></b></div>
+    <div class="kv"><span>Ödənilib</span><b style="color:var(--ok)"><?= iz_money($paid) ?></b></div>
+    <div class="kv"><span>Qalıq</span><b style="color:<?= $left > 0 ? 'var(--wn)' : 'var(--ok)' ?>"><?= $left > 0 ? iz_money($left) : 'Tam ödənilib ✓' ?></b></div>
+    <?php if ($pays): ?><h2 style="margin-top:14px">Ödəniş tarixçəsi</h2>
+      <?php foreach ($pays as $p): ?><div class="kv"><span><?= ih(iz_dt((string)$p['dt']) ?: '—') ?></span><b><?= iz_money((float)$p['am']) ?></b></div><?php endforeach; ?>
+    <?php endif; ?>
   </div><?php endif; ?>
-  <div class="ft">Sualınız varsa bizimlə əlaqə saxlayın. Səhifə avtomatik yenilənmir, yeniləmək üçün aşağı çəkin.</div>
+
+  <?php if ($contact !== ''): ?><a class="btn wa" href="https://wa.me/<?= ih($contact) ?>?text=<?= rawurlencode('Salam, sifariş ' . ($o['sifaris_id'] ?? '') . ' haqqında soruşmaq istəyirəm.') ?>">WhatsApp ilə yaz</a><?php endif; ?>
+  <div class="ft">Sualınız varsa bizimlə əlaqə saxlayın. Yeniləmək üçün səhifəni yeniləyin.</div>
 <?php else: ?>
   <form class="c" method="post" action="izle.php" autocomplete="off">
     <h2>Sifarişinizi tapın</h2>
