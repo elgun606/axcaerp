@@ -20,7 +20,8 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 
 $users = tk_users($conn);
-$where = $all ? '1=1' : "FIND_IN_SET($uid, REPLACE(t.usta_ids,' ',''))";
+$where = $all ? '1=1' : tk_visible_sql($conn, $uid, 't');
+$rolesAll = tk_all_roles($conn);
 $rows = $ready ? d_rows($conn, "SELECT t.*, s.sifaris_id AS kod, s.musteri_adi, s.aciqlama, s.en, s.derinlik, s.hundurluk, s.metal_rengi, s.laminant_rengi,
         COALESCE(NULLIF(s.custom_product_name,''), '') AS pname
     FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id=t.sifaris_id
@@ -43,7 +44,7 @@ $prevName = function (array $t) use ($conn): string {
 $groups = ['work' => [], 'wait' => [], 'done' => []];
 foreach ($rows as $r) $groups[in_array($r['status'], ['aktiv', 'icrada'], true) ? 'work' : ($r['status'] === 'bitdi' ? 'done' : 'wait')][] = $r;
 
-function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait = ''): void {
+function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait = '', array $rolesAll = [], int $uid = 0): void {
     [$lab, $bg, $fg] = tk_status_label((string)$t['status']);
     $specs = [];
     foreach (['en' => 'En', 'derinlik' => 'Dər.', 'hundurluk' => 'Hünd.'] as $k => $l) if ((float)($t[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$t[$k], 1, '.', ''), '0'), '.');
@@ -61,7 +62,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
         <?php if (!empty($t['laminant_rengi'])): ?> · Laminant: <?= axca_h($t['laminant_rengi']) ?><?php endif; ?>
       </div>
       <?php if (trim((string)$t['aciqlama']) !== ''): ?><div class="notes" style="margin-top:8px;max-height:110px;overflow:auto"><?= nl2br(axca_h($t['aciqlama'])) ?></div><?php endif; ?>
-      <?php if ($all || $isStaff): ?><div class="muted" style="font-size:12px;margin-top:6px">Ustalar: <?= axca_h(tk_user_names($users, (string)$t['usta_ids'])) ?></div><?php endif; ?>
+      <div class="muted" style="font-size:12px;margin-top:6px">Kimlərə: <?= axca_h(tk_target_label($users, $rolesAll, (string)$t['usta_ids'], (string)$t['rollar'])) ?><?php if ((int)($t['icraci'] ?? 0) > 0): ?> · İcraçı: <b><?= axca_h($users[(int)$t['icraci']]['login'] ?? '—') ?></b><?= (int)$t['icraci'] === $uid ? ' (siz)' : '' ?><?php endif; ?></div>
       <?php if ($t['status'] === 'gozleyir'): ?>
         <div style="margin-top:8px;font-size:13px;color:#b4500f"><i class="bi bi-hourglass-split"></i> Hələ başlamaq olmaz<?= $wait !== '' ? ': <b>' . axca_h($wait) . '</b> bitməlidir' : '' ?>. Növbə çatanda aktiv olacaq.</div>
       <?php endif; ?>
@@ -70,7 +71,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
       <form method="post" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
         <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
         <?php if ($t['status'] === 'aktiv'): ?><button class="btn" name="act" value="start" type="submit"><i class="bi bi-play-fill"></i> Başla</button><?php endif; ?>
-        <?php if (in_array($t['status'], ['aktiv', 'icrada'], true)): ?><button class="btn green" name="act" value="finish" type="submit" onclick="return confirm('Tapşırıq bitdi?')"><i class="bi bi-check2-circle"></i> Bitir</button><?php endif; ?>
+        <?php if (in_array($t['status'], ['aktiv', 'icrada'], true) && ((int)($t['icraci'] ?? 0) === 0 || (int)$t['icraci'] === $uid || $isStaff)): ?><button class="btn green" name="act" value="finish" type="submit" onclick="return confirm('Tapşırıq bitdi?')"><i class="bi bi-check2-circle"></i> Bitir</button><?php endif; ?>
         <?php if ($t['status'] === 'gozleyir' && $isStaff): ?><button class="btn ghost" name="act" value="force" type="submit"><i class="bi bi-lightning"></i> Sıranı gözləmədən aktiv et</button><?php endif; ?>
       </form>
       <?php endif; ?>
@@ -88,11 +89,11 @@ axca_layout_start('Tapşırıqlar', 'tapshiriq');
 <?php if (!$ready): ?><div class="warn" style="margin-top:12px">Tapşırıq cədvəli yaradıla bilmədi.</div><?php endif; ?>
 
 <h3 style="margin:16px 0 8px">İndi görüləcək işlər (<?= count($groups['work']) ?>)</h3>
-<?php foreach ($groups['work'] as $t) tk_card($t, $users, $isStaff, $all); if (!$groups['work']) echo '<div class="card muted">Hazırda aktiv tapşırıq yoxdur.</div>'; ?>
+<?php foreach ($groups['work'] as $t) tk_card($t, $users, $isStaff, $all, '', $rolesAll, $uid); if (!$groups['work']) echo '<div class="card muted">Hazırda aktiv tapşırıq yoxdur.</div>'; ?>
 
 <h3 style="margin:16px 0 8px">Gələcək işlər: əvvəlcədən baxın (<?= count($groups['wait']) ?>)</h3>
-<?php foreach ($groups['wait'] as $t) tk_card($t, $users, $isStaff, $all, $prevName($t)); if (!$groups['wait']) echo '<div class="card muted">Gözləyən tapşırıq yoxdur.</div>'; ?>
+<?php foreach ($groups['wait'] as $t) tk_card($t, $users, $isStaff, $all, $prevName($t), $rolesAll, $uid); if (!$groups['wait']) echo '<div class="card muted">Gözləyən tapşırıq yoxdur.</div>'; ?>
 
 <h3 style="margin:16px 0 8px">Son 7 gündə bitənlər (<?= count($groups['done']) ?>)</h3>
-<?php foreach ($groups['done'] as $t) tk_card($t, $users, $isStaff, $all); if (!$groups['done']) echo '<div class="card muted">Yoxdur.</div>'; ?>
+<?php foreach ($groups['done'] as $t) tk_card($t, $users, $isStaff, $all, '', $rolesAll, $uid); if (!$groups['done']) echo '<div class="card muted">Yoxdur.</div>'; ?>
 <?php axca_layout_end();

@@ -21,6 +21,7 @@ function tk_ensure(mysqli $c): bool {
         nov VARCHAR(80) NOT NULL DEFAULT '',
         usta_ids VARCHAR(255) NOT NULL DEFAULT '',
         sira INT NOT NULL DEFAULT 0,
+        rollar VARCHAR(255) NOT NULL DEFAULT '',
         son TINYINT(1) NOT NULL DEFAULT 0,
         aktiv TINYINT(1) NOT NULL DEFAULT 1,
         KEY k (kateqoriya_id)
@@ -33,6 +34,8 @@ function tk_ensure(mysqli $c): bool {
         ad VARCHAR(120) NOT NULL,
         nov VARCHAR(80) NOT NULL DEFAULT '',
         usta_ids VARCHAR(255) NOT NULL DEFAULT '',
+        rollar VARCHAR(255) NOT NULL DEFAULT '',
+        icraci INT NULL,
         sira INT NOT NULL DEFAULT 0,
         son TINYINT(1) NOT NULL DEFAULT 0,
         status VARCHAR(12) NOT NULL DEFAULT 'gozleyir',
@@ -42,6 +45,11 @@ function tk_ensure(mysqli $c): bool {
         created_at DATETIME NULL,
         KEY s (sifaris_id), KEY st (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // əvvəlki versiyada yaranmış cədvəllərə yeni sütunları əlavə et
+    foreach ([['kateqoriya_is_emrleri', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'icraci', 'INT NULL']] as [$t, $col, $def]) {
+        $q = $c->query("SHOW COLUMNS FROM `$t` LIKE '$col'");
+        if ($q && $q->num_rows === 0) $c->query("ALTER TABLE `$t` ADD COLUMN `$col` $def");
+    }
     return $ok = (bool)($a && $b);
 }
 
@@ -81,14 +89,70 @@ function tk_user_names(array $users, string $csv): string {
     return $n ? implode(', ', $n) : '—';
 }
 
-function tk_notify(mysqli $c, string $ustaCsv, string $title, string $body): void {
-    if (!d_table($c, 'admin_notifications')) return;
+/** Rol adını müqayisə üçün normallaşdır ("Sex Rəisi " -> "sex rəisi"). */
+function tk_role_norm(string $r): string { return trim(preg_replace('/\s+/u', ' ', mb_strtolower($r, 'UTF-8'))); }
+
+/** ['Sex rəisi','Dizayner'] -> '|sex rəisi|dizayner|'  (LIKE ilə axtarmaq üçün) */
+function tk_roles_pack(array $roles): string {
+    $o = [];
+    foreach ($roles as $r) { $n = tk_role_norm((string)$r); if ($n !== '' && strpos($n, '|') === false) $o[$n] = true; }
+    return $o ? '|' . implode('|', array_keys($o)) . '|' : '';
+}
+function tk_roles_unpack(string $packed): array { return array_values(array_filter(explode('|', $packed), fn($x) => $x !== '')); }
+
+/** Sistemdəki bütün rollar: user_roles_list + istifadəçilərin rolları (+ admin). Qaytarır: [norm => görünən ad] */
+function tk_all_roles(mysqli $c): array {
+    $m = ['admin' => 'admin'];
+    if (d_table($c, 'user_roles_list') && d_col($c, 'user_roles_list', 'rol')) foreach (d_rows($c, 'SELECT rol FROM user_roles_list ORDER BY rol') as $r) $m[tk_role_norm((string)$r['rol'])] = (string)$r['rol'];
+    if (d_table($c, 'users') && d_col($c, 'users', 'rol')) foreach (d_rows($c, "SELECT DISTINCT rol FROM users WHERE rol<>''") as $r) $m[tk_role_norm((string)$r['rol'])] ??= (string)$r['rol'];
+    if (d_table($c, 'user_roles') && d_col($c, 'user_roles', 'rol')) foreach (d_rows($c, "SELECT DISTINCT rol FROM user_roles WHERE rol<>''") as $r) $m[tk_role_norm((string)$r['rol'])] ??= (string)$r['rol'];
+    unset($m['superadmin']);
+    ksort($m);
+    return $m;
+}
+
+/** İstifadəçinin bütün rolları (normallaşmış): əsas rol + əlavə rollar. superadmin həm də admindir. */
+function tk_user_roles(mysqli $c, int $uid): array {
+    $o = [];
+    $u = d_one($c, "SELECT rol FROM users WHERE id=$uid");
+    if ($u && $u['rol'] !== '') $o[tk_role_norm((string)$u['rol'])] = true;
+    if (d_table($c, 'user_roles') && d_col($c, 'user_roles', 'user_id')) foreach (d_rows($c, "SELECT rol FROM user_roles WHERE user_id=$uid") as $r) $o[tk_role_norm((string)$r['rol'])] = true;
+    if (isset($o['superadmin'])) $o['admin'] = true;
+    return array_keys($o);
+}
+
+/** Tapşırığın alıcıları: seçilmiş konkret istifadəçilər + seçilmiş rolu olan hər kəs. Yalnız bazada mövcud olanlar. */
+function tk_recipients(mysqli $c, string $ustaCsv, string $rollarPacked): array {
+    $ids = array_filter(array_map('intval', explode(',', $ustaCsv)));
+    $roles = tk_roles_unpack($rollarPacked);
+    if ($roles) {
+        $in = implode(',', array_map(fn($r) => "'" . $c->real_escape_string($r) . "'", $roles));
+        foreach (d_rows($c, "SELECT id FROM users WHERE LOWER(TRIM(rol)) IN ($in)" . (in_array('admin', $roles, true) ? " OR LOWER(TRIM(rol))='superadmin'" : '')) as $r) $ids[] = (int)$r['id'];
+        if (d_table($c, 'user_roles') && d_col($c, 'user_roles', 'user_id')) foreach (d_rows($c, "SELECT DISTINCT user_id FROM user_roles WHERE LOWER(TRIM(rol)) IN ($in)") as $r) $ids[] = (int)$r['user_id'];
+    }
+    $ids = array_values(array_unique(array_filter($ids)));
+    if (!$ids) return [];
+    return array_map('intval', array_column(d_rows($c, 'SELECT id FROM users WHERE id IN (' . implode(',', $ids) . ')'), 'id'));
+}
+
+/** Kimlərə getdiyini insan dilində yaz: "Sex rəisi, Dizayner + Elnur" */
+function tk_target_label(array $users, array $rolesLabel, string $ustaCsv, string $rollarPacked): string {
+    $parts = [];
+    foreach (tk_roles_unpack($rollarPacked) as $r) $parts[] = $rolesLabel[$r] ?? $r;
+    $names = tk_user_names($users, $ustaCsv);
+    if ($names !== '—') $parts[] = $names;
+    return $parts ? implode(', ', $parts) : 'Təyin olunmayıb';
+}
+
+function tk_notify_ids(mysqli $c, array $userIds, string $title, string $body): void {
+    if (!$userIds || !d_table($c, 'admin_notifications')) return;
     $st = $c->prepare("INSERT INTO admin_notifications (type, title, body, link, to_user_id) VALUES ('task', ?, ?, 'tapshiriqlar.php', ?)");
     if (!$st) return;
-    foreach (array_unique(array_filter(array_map('intval', explode(',', $ustaCsv)))) as $uid) {
-        $st->bind_param('ssi', $title, $body, $uid); $st->execute();
-    }
+    foreach (array_unique($userIds) as $uid) { $uid = (int)$uid; $st->bind_param('ssi', $title, $body, $uid); $st->execute(); }
     $st->close();
+}
+function tk_notify(mysqli $c, string $ustaCsv, string $title, string $body, string $rollar = ''): void {
+    tk_notify_ids($c, tk_recipients($c, $ustaCsv, $rollar), $title, $body);
 }
 
 /**
@@ -105,20 +169,20 @@ function tk_create_for_order(mysqli $c, int $orderId, array $catIds): int {
         if ($all[$id]['tip'] === 'combo') { foreach ($all[$id]['combo'] as $ch) $chains[$ch] = true; $chains[$id] = true; }
         else $chains[$id] = true;
     }
-    $ins = $c->prepare("INSERT INTO sifaris_tapshiriq (sifaris_id, kateqoriya_id, sablon_id, ad, nov, usta_ids, sira, son, status, created_at) VALUES (?,?,?,?,?,?,?,?, 'gozleyir', NOW())");
+    $ins = $c->prepare("INSERT INTO sifaris_tapshiriq (sifaris_id, kateqoriya_id, sablon_id, ad, nov, usta_ids, rollar, sira, son, status, created_at) VALUES (?,?,?,?,?,?,?,?,?, 'gozleyir', NOW())");
     if (!$ins) return 0;
     $n = 0; $finals = [];
     foreach (array_keys($chains) as $cid) {
         foreach (tk_steps($c, $cid) as $s) {
             if ((int)$s['son'] === 1) { $key = $s['nov'] ?: tk_slug($s['ad']); if (!isset($finals[$key])) $finals[$key] = [$cid, $s]; continue; }
             $sid = (int)$s['id']; $sira = (int)$s['sira']; $son = 0;
-            $ins->bind_param('iiisssii', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $sira, $son);
+            $ins->bind_param('iiissssii', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $s['rollar'], $sira, $son);
             if ($ins->execute()) $n++;
         }
     }
     foreach ($finals as [$cid, $s]) {
         $sid = (int)$s['id']; $sira = (int)$s['sira']; $son = 1;
-        $ins->bind_param('iiisssii', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $sira, $son);
+        $ins->bind_param('iiissssii', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $s['rollar'], $sira, $son);
         if ($ins->execute()) $n++;
     }
     $ins->close();
@@ -147,45 +211,74 @@ function tk_advance(mysqli $c, int $orderId, bool $announceWaiting = false): voi
     foreach ($toActivate as $r) {
         $id = (int)$r['id'];
         $c->query("UPDATE sifaris_tapshiriq SET status='aktiv' WHERE id=$id AND status='gozleyir'");
-        tk_notify($c, (string)$r['usta_ids'], 'Yeni tapşırıq: ' . $r['ad'], "Sifariş $code üçün tapşırığın sırası çatdı. Başlaya bilərsiniz.");
+        tk_notify($c, (string)$r['usta_ids'], 'Yeni tapşırıq: ' . $r['ad'], "Sifariş $code üçün tapşırığın sırası çatdı. Başlaya bilərsiniz.", (string)$r['rollar']);
     }
     if ($announceWaiting) {
         $act = array_column($toActivate, 'id');
         foreach ($rows as $r) if (!in_array($r['id'], $act, true) && $r['status'] === 'gozleyir')
-            tk_notify($c, (string)$r['usta_ids'], 'Gələcək tapşırıq: ' . $r['ad'], "Sifariş $code üçün tapşırıq hazırlanıb. Əvvəlki mərhələ bitəndən sonra aktiv olacaq, əvvəlcədən baxa bilərsiniz.");
+            tk_notify($c, (string)$r['usta_ids'], 'Gələcək tapşırıq: ' . $r['ad'], "Sifariş $code üçün tapşırıq hazırlanıb. Əvvəlki mərhələ bitəndən sonra aktiv olacaq, əvvəlcədən baxa bilərsiniz.", (string)$r['rollar']);
     }
 }
 
-function tk_can_act(array $task, int $userId, bool $isStaff): bool {
+/** Staff həmişə bacarır. Digərləri: konkret seçilibsə və ya tapşırığın rollarından birinə sahibdirsə. */
+function tk_can_act(mysqli $c, array $task, int $userId, bool $isStaff): bool {
     if ($isStaff) return true;
-    return in_array($userId, array_map('intval', explode(',', (string)$task['usta_ids'])), true);
+    if (in_array($userId, array_map('intval', explode(',', (string)$task['usta_ids'])), true)) return true;
+    $need = tk_roles_unpack((string)($task['rollar'] ?? ''));
+    return $need && array_intersect($need, tk_user_roles($c, $userId));
 }
 
-/** 'start' | 'finish' | 'force' (admin: sıranı gözləmədən aktiv et). Qaytarır: [ok, mesaj] */
-function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isStaff): array {
+/** SQL şərti: bu istifadəçiyə aid tapşırıqlar (cədvəl alias-ı $a). */
+function tk_visible_sql(mysqli $c, int $userId, string $a = 't'): string {
+    $conds = ["FIND_IN_SET($userId, REPLACE($a.usta_ids,' ',''))"];
+    foreach (tk_user_roles($c, $userId) as $r) $conds[] = "$a.rollar LIKE '%|" . str_replace(['\\', '%', '_', "'"], ['\\\\', '\\%', '\\_', "''"], $c->real_escape_string($r)) . "|%'";
+    return '(' . implode(' OR ', $conds) . ')';
+}
+
+/**
+ * 'start' | 'finish' | 'force' (admin) | 'assign' (admin: kimə getsin). Qaytarır: [ok, mesaj]
+ * start tapşırığı başlayan şəxsə bağlayır ("icraçı"); bitirməyi icraçı və ya admin edə bilər.
+ */
+function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isStaff, array $opt = []): array {
     if (!tk_ensure($c)) return [false, 'Cədvəl yoxdur.'];
     $t = d_one($c, "SELECT * FROM sifaris_tapshiriq WHERE id=$taskId LIMIT 1");
     if (!$t) return [false, 'Tapşırıq tapılmadı.'];
-    if (!tk_can_act($t, $userId, $isStaff)) return [false, 'Bu tapşırıq sizə aid deyil.'];
-    $oid = (int)$t['sifaris_id'];
+    if (!tk_can_act($c, $t, $userId, $isStaff)) return [false, 'Bu tapşırıq sizə aid deyil.'];
+    $oid = (int)$t['sifaris_id']; $icraci = (int)($t['icraci'] ?? 0);
     if ($act === 'start') {
         if ($t['status'] === 'gozleyir') return [false, 'Əvvəlki mərhələ hələ bitməyib, sıra gözləyin.'];
         if ($t['status'] !== 'aktiv') return [false, 'Tapşırıq artıq başlanıb.'];
-        $c->query("UPDATE sifaris_tapshiriq SET status='icrada', baslama=NOW() WHERE id=$taskId AND status='aktiv'");
+        $c->query("UPDATE sifaris_tapshiriq SET status='icrada', baslama=NOW(), icraci=$userId WHERE id=$taskId AND status='aktiv'");
         return [true, 'Tapşırıq başladı: ' . $t['ad']];
     }
     if ($act === 'finish') {
         if ($t['status'] === 'gozleyir') return [false, 'Əvvəlki mərhələ hələ bitməyib.'];
         if ($t['status'] === 'bitdi') return [false, 'Artıq bitib.'];
-        $c->query("UPDATE sifaris_tapshiriq SET status='bitdi', bitme=NOW(), baslama=COALESCE(baslama, NOW()), bitirdi_user=$userId WHERE id=$taskId");
+        if ($icraci > 0 && $icraci !== $userId && !$isStaff) return [false, 'Bu tapşırığı başqası icra edir.'];
+        $c->query("UPDATE sifaris_tapshiriq SET status='bitdi', bitme=NOW(), baslama=COALESCE(baslama, NOW()), icraci=COALESCE(icraci, $userId), bitirdi_user=$userId WHERE id=$taskId");
         tk_advance($c, $oid);
         return [true, 'Tapşırıq bitdi: ' . $t['ad']];
     }
-    if ($act === 'force' && $isStaff) {
+    if (!$isStaff) return [false, 'Əməliyyat tanınmadı.'];
+    if ($act === 'force') {
         if ($t['status'] !== 'gozleyir') return [false, 'Tapşırıq artıq aktivdir.'];
         $c->query("UPDATE sifaris_tapshiriq SET status='aktiv' WHERE id=$taskId");
-        tk_notify($c, (string)$t['usta_ids'], 'Yeni tapşırıq: ' . $t['ad'], 'Admin tapşırığı aktiv etdi. Başlaya bilərsiniz.');
+        tk_notify($c, (string)$t['usta_ids'], 'Yeni tapşırıq: ' . $t['ad'], 'Admin tapşırığı aktiv etdi. Başlaya bilərsiniz.', (string)$t['rollar']);
         return [true, 'Tapşırıq aktiv edildi (sıra gözlənmədən).'];
+    }
+    if ($act === 'assign') {
+        if ($t['status'] === 'bitdi') return [false, 'Bitmiş tapşırığın alıcısı dəyişmir.'];
+        $roles = tk_roles_pack((array)($opt['roles'] ?? []));
+        $users = implode(',', array_values(array_unique(array_filter(array_map('intval', (array)($opt['users'] ?? []))))));
+        $st = $c->prepare('UPDATE sifaris_tapshiriq SET rollar=?, usta_ids=? WHERE id=?');
+        if (!$st) return [false, 'Saxlanmadı.'];
+        $st->bind_param('ssi', $roles, $users, $taskId); $st->execute(); $st->close();
+        if (in_array($t['status'], ['aktiv', 'icrada'], true)) {
+            $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$oid")['sifaris_id'] ?? $oid);
+            $new = array_diff(tk_recipients($c, $users, $roles), tk_recipients($c, (string)$t['usta_ids'], (string)$t['rollar']));
+            tk_notify_ids($c, $new, 'Yeni tapşırıq: ' . $t['ad'], "Sifariş $code üçün tapşırıq sizə yönləndirildi.");
+        }
+        return [true, 'Tapşırığın alıcıları yeniləndi: ' . $t['ad']];
     }
     return [false, 'Əməliyyat tanınmadı.'];
 }

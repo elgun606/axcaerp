@@ -11,6 +11,7 @@ $cat = $cats[$catId] ?? null;
 if (!$cat) { http_response_code(404); axca_layout_start('Kateqoriya tapılmadı', 'kateqoriya'); echo '<div class="card">Kateqoriya tapılmadı. <a href="kateqoriyalar.php">Geri</a></div>'; axca_layout_end(); exit; }
 $ready = tk_ensure($conn);
 $users = tk_users($conn);
+$rolesAll = tk_all_roles($conn);
 $ok = ''; $err = '';
 if (!empty($_SESSION['ie_flash'])) { $ok = (string)$_SESSION['ie_flash']; unset($_SESSION['ie_flash']); }
 function ie_back(int $cid, string $m): void { $_SESSION['ie_flash'] = $m; header('Location: kateqoriya_is_emrleri.php?id=' . $cid); exit; }
@@ -34,13 +35,14 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             if ($ad === '' || mb_strlen($ad) > 120) $err = 'Addımın adını yazın.';
             else {
                 $nov = tk_slug($ad); $uc = implode(',', $ustaIds);
+                $rl = tk_roles_pack((array)($_POST['rollar'] ?? []));
                 if ($sid > 0) {
-                    $st = $conn->prepare('UPDATE kateqoriya_is_emrleri SET ad=?, nov=?, usta_ids=?, son=?, aktiv=? WHERE id=? AND kateqoriya_id=?');
-                    if ($st) { $st->bind_param('sssiiii', $ad, $nov, $uc, $son, $aktiv, $sid, $catId); $st->execute(); $st->close(); }
+                    $st = $conn->prepare('UPDATE kateqoriya_is_emrleri SET ad=?, nov=?, usta_ids=?, rollar=?, son=?, aktiv=? WHERE id=? AND kateqoriya_id=?');
+                    if ($st) { $st->bind_param('ssssiiii', $ad, $nov, $uc, $rl, $son, $aktiv, $sid, $catId); $st->execute(); $st->close(); }
                 } else {
                     $sira = 1; foreach ($steps as $s) if ((int)$s['son'] === $son) $sira = max($sira, (int)$s['sira'] + 1);
-                    $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, sira, son, aktiv) VALUES (?,?,?,?,?,?,?)');
-                    if ($st) { $st->bind_param('isssiii', $catId, $ad, $nov, $uc, $sira, $son, $aktiv); $st->execute(); $st->close(); }
+                    $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, rollar, sira, son, aktiv) VALUES (?,?,?,?,?,?,?,?)');
+                    if ($st) { $st->bind_param('issssiii', $catId, $ad, $nov, $uc, $rl, $sira, $son, $aktiv); $st->execute(); $st->close(); }
                 }
                 ie_back($catId, 'Addım yadda saxlandı: ' . $ad);
             }
@@ -62,11 +64,11 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         } elseif ($do === 'preset') {
             $sc = (string)($_POST['preset'] ?? '');
             if (!$steps && isset($presets[$sc])) {
-                $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, sira, son, aktiv) VALUES (?,?,?,?,?,?,1)');
+                $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, rollar, sira, son, aktiv) VALUES (?,?,?,?,?,?,?,1)');
                 $i = 0; $e = '';
                 foreach (array_merge($presets[$sc], ['Çatdırılma']) as $nm) {
                     $i++; $son = $nm === 'Çatdırılma' ? 1 : 0; $nv = tk_slug($nm); $sr = $son ? 1 : $i;
-                    $st->bind_param('isssii', $catId, $nm, $nv, $e, $sr, $son); $st->execute();
+                    $st->bind_param('issssii', $catId, $nm, $nv, $e, $e, $sr, $son); $st->execute();
                 }
                 $st->close();
                 ie_back($catId, 'Nümunə addımlar əlavə olundu. İndi hər addıma ustaları təyin edin.');
@@ -74,13 +76,13 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         } elseif ($do === 'import') {
             if (!$steps && d_table($conn, 'is_emri_sablon_addimlari') && d_table($conn, 'user_roles_list')) {
                 $old = d_rows($conn, "SELECT r.rol, s.usta FROM is_emri_sablon_addimlari s JOIN user_roles_list r ON r.id=s.is_emri_id WHERE s.sablon_id=$catId ORDER BY s.sira ASC, s.id ASC");
-                $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, sira, son, aktiv) VALUES (?,?,?,?,?,?,1)');
+                $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, rollar, sira, son, aktiv) VALUES (?,?,?,?,?,?,?,1)');
                 $i = 0;
                 foreach ($old as $r) {
                     $i++; $nm = mb_convert_case(mb_strtolower((string)$r['rol'], 'UTF-8'), MB_CASE_TITLE, 'UTF-8'); $nv = tk_slug($nm);
                     $son = (strpos($nv, 'catdir') !== false) ? 1 : 0;
-                    $ua = implode(',', array_filter(array_map('intval', explode(',', (string)$r['usta'])), fn($u) => isset($users[$u])));
-                    $st->bind_param('isssii', $catId, $nm, $nv, $ua, $i, $son); $st->execute();
+                    $ua = ''; $rl = tk_roles_pack([(string)$r['rol']]);
+                    $st->bind_param('issssii', $catId, $nm, $nv, $ua, $rl, $i, $son); $st->execute();
                 }
                 $st->close();
                 ie_back($catId, count($old) . ' addım köhnə şablondan götürüldü.');
@@ -92,9 +94,10 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 $steps = $ready ? tk_steps($conn, $catId, false) : [];
 $editId = (int)($_GET['edit'] ?? 0);
-$e = ['id' => 0, 'ad' => '', 'usta_ids' => '', 'son' => 0, 'aktiv' => 1];
+$e = ['id' => 0, 'ad' => '', 'usta_ids' => '', 'rollar' => '', 'son' => 0, 'aktiv' => 1];
 foreach ($steps as $s) if ((int)$s['id'] === $editId) $e = $s;
 $eU = array_filter(array_map('intval', explode(',', (string)$e['usta_ids'])));
+$eR = tk_roles_unpack((string)($e['rollar'] ?? ''));
 $myScopes = array_values(array_intersect(array_keys($presets), $cat['scopes']));
 $chainSteps = array_values(array_filter($steps, fn($s) => !(int)$s['son'] && (int)$s['aktiv']));
 $finalSteps = array_values(array_filter($steps, fn($s) => (int)$s['son'] && (int)$s['aktiv']));
@@ -111,7 +114,7 @@ axca_layout_start('İş əmrləri: ' . $cat['ad'], 'kateqoriya');
 <?php if (!$ready): ?><div class="warn" style="margin-top:12px;background:#fdecea;color:#7f1d1d;border-color:#f5b5b0">Cədvəllər yaradıla bilmədi (baza icazəsi).</div><?php else: ?>
 
 <section class="card" style="margin-top:12px">
-  <div class="muted" style="font-size:14px;margin-bottom:10px">Bu kateqoriyada sifariş yaranan kimi aşağıdakı iş əmrləri <b>ardıcıl</b> açılır. Yalnız növbəsi çatan əmr aktiv olur, qalanları "gözləyir" qalır, amma ustalar onu əvvəlcədən görür və bildiriş alır. "Son mərhələ" olan əmr (məs. Çatdırılma) sifarişin bütün digər əmrləri bitəndən sonra aktivləşir.</div>
+  <div class="muted" style="font-size:14px;margin-bottom:10px">Bu kateqoriyada sifariş yaranan kimi aşağıdakı iş əmrləri <b>ardıcıl</b> açılır. Yalnız növbəsi çatan əmr aktiv olur, qalanları "gözləyir" qalır, amma seçilmiş rolların sahibləri onu əvvəlcədən görür və bildiriş alır. "Son mərhələ" olan əmr (məs. Çatdırılma) sifarişin bütün digər əmrləri bitəndən sonra aktivləşir.</div>
   <?php if ($chainSteps || $finalSteps): ?>
   <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px">
     <?php foreach (array_merge($chainSteps, $finalSteps) as $i => $s): ?>
@@ -140,12 +143,12 @@ axca_layout_start('İş əmrləri: ' . $cat['ad'], 'kateqoriya');
 <section class="card" style="margin-top:12px">
   <h3 style="margin-top:0">Addımlar</h3>
   <div style="overflow-x:auto"><table class="rt" style="width:100%">
-    <thead><tr><th>№</th><th>İş əmri</th><th>Ustalar</th><th>Növ</th><th></th></tr></thead><tbody>
+    <thead><tr><th>№</th><th>İş əmri</th><th>Kimlərə gedir</th><th>Növ</th><th></th></tr></thead><tbody>
     <?php $i = 0; foreach (array_merge(array_filter($steps, fn($s) => !(int)$s['son']), array_filter($steps, fn($s) => (int)$s['son'])) as $s): $i++; ?>
       <tr style="<?= (int)$s['aktiv'] ? '' : 'opacity:.5' ?>">
         <td data-l="№"><?= $i ?></td>
         <td data-l="İş əmri"><b><?= axca_h($s['ad']) ?></b><?= (int)$s['aktiv'] ? '' : ' <span class="muted">(passiv)</span>' ?></td>
-        <td data-l="Ustalar"><?= axca_h(tk_user_names($users, (string)$s['usta_ids'])) ?></td>
+        <td data-l="Kimlərə"><?= axca_h(tk_target_label($users, $rolesAll, (string)$s['usta_ids'], (string)($s['rollar'] ?? ''))) ?></td>
         <td data-l="Növ"><?= (int)$s['son'] ? '<span class="tag alt">Son mərhələ</span>' : '<span class="tag">Ardıcıl</span>' ?></td>
         <td style="white-space:nowrap">
           <?php foreach (['up' => 'bi-arrow-up', 'down' => 'bi-arrow-down'] as $d => $ic): ?>
@@ -164,10 +167,14 @@ axca_layout_start('İş əmrləri: ' . $cat['ad'], 'kateqoriya');
   <form method="post" action="kateqoriya_is_emrleri.php?id=<?= $catId ?>">
     <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="save"><input type="hidden" name="cid" value="<?= $catId ?>"><input type="hidden" name="sid" value="<?= (int)$e['id'] ?>">
     <label>İş əmrinin adı<input name="ad" value="<?= axca_h($e['ad']) ?>" maxlength="120" required placeholder="Məs: Laminant kəsim"></label>
-    <div class="lbl" style="margin-top:10px">Bu işi görəcək ustalar (bir neçə seçmək olar)</div>
-    <div class="chips"><?php foreach ($users as $uid => $u): ?>
-      <label class="chipcb"><input type="checkbox" name="usta[]" value="<?= $uid ?>" <?= in_array($uid, $eU, true) ? 'checked' : '' ?>><span><?= axca_h($u['login']) ?><?= $u['rol'] !== '' ? ' <small class="muted">(' . axca_h($u['rol']) . ')</small>' : '' ?></span></label>
-    <?php endforeach; if (!$users) echo '<span class="muted">İstifadəçi tapılmadı.</span>'; ?></div>
+    <div class="lbl" style="margin-top:10px">Bu tapşırıq kimlərə getsin? <span class="muted" style="font-weight:400">(rol seçin: həmin rolu olan hər kəs görür və götürə bilər, usta dəyişsə bura toxunmaq lazım deyil)</span></div>
+    <div class="chips"><?php foreach ($rolesAll as $rn => $rl): ?>
+      <label class="chipcb"><input type="checkbox" name="rollar[]" value="<?= axca_h($rl) ?>" <?= in_array($rn, $eR, true) ? 'checked' : '' ?>><span><?= axca_h($rl) ?></span></label>
+    <?php endforeach; if (!$rolesAll) echo '<span class="muted">Rol yoxdur. İstifadəçilər bölməsində rol əlavə edin.</span>'; ?></div>
+    <details style="margin-top:10px"<?= $eU ? ' open' : '' ?>><summary style="cursor:pointer" class="muted">Və ya konkret istifadəçilər (istəyə bağlı)</summary>
+      <div class="chips" style="margin-top:8px"><?php foreach ($users as $uid => $u): ?>
+        <label class="chipcb"><input type="checkbox" name="usta[]" value="<?= $uid ?>" <?= in_array($uid, $eU, true) ? 'checked' : '' ?>><span><?= axca_h($u['login']) ?><?= $u['rol'] !== '' ? ' <small class="muted">(' . axca_h($u['rol']) . ')</small>' : '' ?></span></label>
+      <?php endforeach; if (!$users) echo '<span class="muted">İstifadəçi yoxdur.</span>'; ?></div></details>
     <label class="chipcb" style="margin:12px 0 0"><input type="checkbox" name="son" value="1" <?= (int)$e['son'] ? 'checked' : '' ?>><span>Son mərhələ (sifarişin bütün digər əmrləri bitəndən sonra aktiv olur, məs. Çatdırılma)</span></label>
     <label class="chipcb" style="margin:8px 0 0"><input type="checkbox" name="aktiv" value="1" <?= (int)$e['aktiv'] ? 'checked' : '' ?>><span>Aktiv</span></label>
     <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" type="submit"><i class="bi bi-check2"></i> Yadda saxla</button><?php if ($e['id']): ?><a class="btn ghost" href="kateqoriya_is_emrleri.php?id=<?= $catId ?>">Ləğv et</a><?php endif; ?></div>

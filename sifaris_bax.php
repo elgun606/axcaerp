@@ -60,7 +60,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 't
             $n = tk_create_for_order($conn, $id, $kids0);
             $_SESSION['bax_flash'] = ['task', $n > 0 ? $n . ' iş əmri yaradıldı.' : 'Bu kateqoriyalar üçün iş əmri şablonu yoxdur (Kateqoriyalar bölməsində əlavə edin).'];
         } else {
-            $_SESSION['bax_flash'] = ['task', tk_action($conn, (int)($_POST['tid'] ?? 0), (string)($_POST['act'] ?? ''), (int)($_SESSION['user_id'] ?? 0), true)[1]];
+            $_SESSION['bax_flash'] = ['task', tk_action($conn, (int)($_POST['tid'] ?? 0), (string)($_POST['act'] ?? ''), (int)($_SESSION['user_id'] ?? 0), true, ['roles' => (array)($_POST['rollar'] ?? []), 'users' => (array)($_POST['usta'] ?? [])])[1]];
         }
         header('Location: sifaris_bax.php?id=' . $id); exit;
     }
@@ -115,6 +115,7 @@ $phone = o_phone_intl((string)($o['telefon'] ?? ''));
 $trackUrl = o_track_url($id, $code);
 $tasks = tk_ensure($conn) ? d_rows($conn, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$id ORDER BY son ASC, kateqoriya_id ASC, sira ASC, id ASC") : [];
 $tkUsers = tk_users($conn);
+$tkRoles = tk_all_roles($conn);
 $etaMan = o_eta_get($conn, $id);
 $etaEst = o_eta_estimate($conn, $o);
 $etaPub = o_eta_public($conn, $o);
@@ -275,7 +276,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
       <div class="bar" style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px"><div style="height:100%;width:<?= (int)round($tdone / count($tasks) * 100) ?>%;background:#1f9d55"></div></div>
       <?php foreach ($tasks as $t): $tn++; [$lab, $bgc, $fgc] = tk_status_label((string)$t['status']); ?>
         <div class="kv" style="align-items:center;flex-wrap:wrap">
-          <span style="color:var(--text)"><b><?= $tn ?>. <?= axca_h($t['ad']) ?></b><br><small class="muted"><?= axca_h(tk_user_names($tkUsers, (string)$t['usta_ids'])) ?><?php if ($t['bitme']): ?> · bitdi <?= axca_h(substr((string)$t['bitme'], 0, 16)) ?><?php elseif ($t['baslama']): ?> · başladı <?= axca_h(substr((string)$t['baslama'], 0, 16)) ?><?php endif; ?></small></span>
+          <span style="color:var(--text)"><b><?= $tn ?>. <?= axca_h($t['ad']) ?></b><br><small class="muted"><?= axca_h(tk_target_label($tkUsers, $tkRoles, (string)$t['usta_ids'], (string)$t['rollar'])) ?><?php if ((int)($t['icraci'] ?? 0) > 0): ?> · icraçı: <?= axca_h($tkUsers[(int)$t['icraci']]['login'] ?? '—') ?><?php endif; ?><?php if ($t['bitme']): ?> · bitdi <?= axca_h(substr((string)$t['bitme'], 0, 16)) ?><?php elseif ($t['baslama']): ?> · başladı <?= axca_h(substr((string)$t['baslama'], 0, 16)) ?><?php endif; ?></small></span>
           <b style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><span class="pill" style="background:<?= $bgc ?>;color:<?= $fgc ?>"><?= axca_h($lab) ?></span>
             <?php if ($t['status'] !== 'bitdi'): ?>
             <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
@@ -283,6 +284,13 @@ axca_layout_start('Sifariş ' . $code, 'orders');
               <?php if ($t['status'] !== 'gozleyir'): ?><button class="btn ghost" name="act" value="finish" type="submit" onclick="return confirm('Bitmiş say?')" title="Bitdi"><i class="bi bi-check2"></i></button><?php endif; ?>
             </form><?php endif; ?></b>
         </div>
+        <?php if ($t['status'] !== 'bitdi'): $tR = tk_roles_unpack((string)$t['rollar']); $tU = array_filter(array_map('intval', explode(',', (string)$t['usta_ids']))); ?>
+        <details style="margin:-2px 0 8px"><summary class="muted" style="cursor:pointer;font-size:12px">Kimə getsin? (bu sifariş üçün dəyiş)</summary>
+          <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="assign"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
+            <div class="chips"><?php foreach ($tkRoles as $rn => $rl): ?><label class="chipcb"><input type="checkbox" name="rollar[]" value="<?= axca_h($rl) ?>" <?= in_array($rn, $tR, true) ? 'checked' : '' ?>><span><?= axca_h($rl) ?></span></label><?php endforeach; ?></div>
+            <div class="chips" style="margin-top:6px"><?php foreach ($tkUsers as $uid2 => $u2): ?><label class="chipcb"><input type="checkbox" name="usta[]" value="<?= $uid2 ?>" <?= in_array($uid2, $tU, true) ? 'checked' : '' ?>><span><?= axca_h($u2['login']) ?></span></label><?php endforeach; ?></div>
+            <button class="btn" type="submit" style="margin-top:8px"><i class="bi bi-check2"></i> Saxla</button></form></details>
+        <?php endif; ?>
       <?php endforeach; ?>
     <?php endif; ?>
   </section>

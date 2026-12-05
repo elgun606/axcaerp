@@ -32,7 +32,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $do = (string)($_POST['do'] ?? '');
         $users = []; foreach (d_rows($conn, 'SELECT id, login, rol FROM users') as $r) $users[(int)$r['id']] = $r;
 
-        if ($do === 'save') {
+        if ($do === 'role_add') {
+            $rn = trim(preg_replace('/\s+/u', ' ', (string)($_POST['rol_ad'] ?? '')));
+            $exists = array_key_exists(tk_role_norm($rn), tk_all_roles($conn));
+            if ($rn === '' || mb_strlen($rn) > 50 || strpos($rn, '|') !== false || strpos($rn, ',') !== false) $err = 'Rol adı 1-50 simvol olmalıdır (vergül və | olmaz).';
+            elseif ($exists) $err = 'Bu rol artıq var.';
+            elseif (!d_table($conn, 'user_roles_list')) $err = 'Rol cədvəli tapılmadı.';
+            else { $st = $conn->prepare('INSERT INTO user_roles_list (rol) VALUES (?)'); $st->bind_param('s', $rn); $st->execute(); $st->close(); us_back('Rol əlavə olundu: ' . $rn); }
+        } elseif ($do === 'role_del') {
+            $rn = (string)($_POST['rol_ad'] ?? ''); $nn = tk_role_norm($rn);
+            $esc = $conn->real_escape_string($rn);
+            $held = (int)(d_one($conn, "SELECT COUNT(*) n FROM users WHERE LOWER(TRIM(rol))='" . $conn->real_escape_string($nn) . "'")['n'] ?? 0)
+                  + ($hasUR ? (int)(d_one($conn, "SELECT COUNT(*) n FROM user_roles WHERE LOWER(TRIM(rol))='" . $conn->real_escape_string($nn) . "'")['n'] ?? 0) : 0);
+            if (in_array($nn, ['admin', 'superadmin', 'usta'], true)) $err = 'Sistem rolunu silmək olmaz.';
+            elseif ($held > 0) $err = 'Bu rolu hələ ' . $held . ' istifadəçi daşıyır. Əvvəl onları dəyişin.';
+            else {
+                $conn->query("DELETE FROM user_roles_list WHERE LOWER(TRIM(rol))='" . $conn->real_escape_string($nn) . "'");
+                foreach (['kateqoriya_is_emrleri', 'sifaris_tapshiriq'] as $t) if (d_table($conn, $t)) foreach (d_rows($conn, "SELECT id, rollar FROM $t WHERE rollar LIKE '%|" . $conn->real_escape_string($nn) . "|%'") as $r)
+                    $conn->query("UPDATE $t SET rollar='" . $conn->real_escape_string(tk_roles_pack(array_diff(tk_roles_unpack((string)$r['rollar']), [$nn]))) . "' WHERE id=" . (int)$r['id']);
+                us_back('Rol silindi: ' . $rn . ' (iş əmri şablonlarından da çıxarıldı).');
+            }
+        } elseif ($do === 'save') {
             $id = (int)($_POST['id'] ?? 0);
             $login = trim((string)($_POST['login'] ?? ''));
             $pass = (string)($_POST['sifre'] ?? '');
@@ -100,6 +120,9 @@ $f = ['id' => 0, 'login' => '', 'rol' => 'usta']; $fe = [];
 foreach ($list as $u) if ((int)$u['id'] === $editId) { $f = $u; $fe = $extraBy[$editId] ?? []; }
 if ($err !== '' && ($_POST['do'] ?? '') === 'save') { $f = ['id' => (int)($_POST['id'] ?? 0), 'login' => (string)($_POST['login'] ?? ''), 'rol' => (string)($_POST['rol'] ?? 'usta')]; $fe = (array)($_POST['roles'] ?? []); }
 $showForm = $editId > 0 || $newForm || ($err !== '' && ($_POST['do'] ?? '') === 'save');
+$rolesAll = tk_all_roles($conn);
+$roleCount = [];
+foreach ($list as $u) { foreach (array_unique(array_merge([tk_role_norm((string)$u['rol'])], array_map('tk_role_norm', $extraBy[(int)$u['id']] ?? []))) as $rn) if ($rn !== '') $roleCount[$rn] = ($roleCount[$rn] ?? 0) + 1; }
 $nAdmin = count(array_filter($list, fn($u) => $isAdminRole((string)$u['rol'])));
 
 axca_layout_start('İstifadəçilər', 'users');
@@ -116,6 +139,19 @@ axca_layout_start('İstifadəçilər', 'users');
   <div class="card kpi"><div class="l">Admin</div><div class="v"><?= $nAdmin ?></div></div>
   <div class="card kpi"><div class="l">Usta və digər</div><div class="v"><?= count($list) - $nAdmin ?></div></div>
 </div>
+
+<section class="card" style="margin-top:12px">
+  <h3 style="margin-top:0"><i class="bi bi-diagram-2"></i> Rollar <span class="muted" style="font-weight:400;font-size:13px">(tapşırıqlar rola görə yönlənir: məs. Sex rəisi, Dizayner)</span></h3>
+  <div class="chips" style="margin-bottom:10px">
+  <?php foreach ($rolesAll as $rn => $rl): $cnt = $roleCount[$rn] ?? 0; $sys = in_array($rn, ['admin', 'usta'], true); ?>
+    <span class="chipcb" style="border:1px solid var(--border);border-radius:999px;padding:4px 10px"><?= axca_h($rl) ?> <small class="muted">(<?= (int)$cnt ?>)</small>
+      <?php if (!$sys): ?><form method="post" style="display:inline" onsubmit="return confirm('Rol silinsin: <?= axca_h(addslashes($rl)) ?>?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="role_del"><input type="hidden" name="rol_ad" value="<?= axca_h($rl) ?>"><button type="submit" style="border:0;background:none;color:var(--bad,#c0392b);cursor:pointer;padding:0 0 0 4px" title="Rolu sil">×</button></form><?php endif; ?></span>
+  <?php endforeach; ?>
+  </div>
+  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="role_add">
+    <input name="rol_ad" maxlength="50" placeholder="Yeni rol: məs. Sex rəisi" required style="flex:1;min-width:200px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)">
+    <button class="btn" type="submit"><i class="bi bi-plus-lg"></i> Rol əlavə et</button></form>
+</section>
 
 <?php if ($showForm): ?>
 <section class="card" id="forma" style="margin-top:12px;border-color:var(--s1,#257de0)">
