@@ -47,6 +47,7 @@ jobs:
       - name: Upload files (tar over SSH)
         if: steps.check.outputs.ready == 'true'
         run: |
+          set -o pipefail
           tar czf - \
             --exclude='./.git' --exclude='./.github' \
             --exclude='./config.local.php' --exclude='./config.local.*.php' \
@@ -54,3 +55,10 @@ jobs:
             --exclude='./.gitignore' \
             . | ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" -o BatchMode=yes \
               "$SSH_USER@$SSH_HOST" "mkdir -p '$DEPLOY_PATH' && cd '$DEPLOY_PATH' && tar xzf - --no-same-owner --no-same-permissions"
+
+      - name: Verify deploy
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          OUT=$(ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" -o BatchMode=yes "$SSH_USER@$SSH_HOST" "test -f '$DEPLOY_PATH/login.php' && echo DEPLOY_OK" 2>&1 || true)
+          echo "$OUT"
+          echo "$OUT" | grep -q DEPLOY_OK || { echo "XETA: fayllar serverde tapilmadi (shell girisi aktivdirmi? DEPLOY_PATH duzgundurmu?)"; exit 1; }
