@@ -169,3 +169,10 @@ function st_dur(int $sec): string {
     $h = intdiv($sec, 3600); $m = intdiv($sec % 3600, 60);
     return ($h ? $h . ' saat ' : '') . ($m || !$h ? $m . ' dəq' : '');
 }
+
+/** Tapşırığın hesabat növü ('laminant', 'mdf') və ya '' (hesabat formu yoxdur). nov = addım adının slug-ı. */
+function st_report_type(string $nov): string {
+    if (!str_ends_with($nov, '_hesabat')) return '';
+    $t = substr($nov, 0, -8);
+    return in_array($t, ['laminant', 'mdf'], true) ? $t : '';
+}
