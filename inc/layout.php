@@ -23,6 +23,7 @@ function axca_menu(): array {
         ],
         'İstehsalat (Sex)' => [
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
+            ['stansiya',   'stansiyalar.php', 'İş masaları', 'bi-display'],
             ['bas_usta',   null, 'Baş Usta Paneli',   'bi-person-workspace'],
             ['metal_kes',  null, 'Metal Kəsim',       'bi-scissors'],
             ['metal_cila', null, 'Metal Ön Cila',     'bi-stars'],
@@ -43,6 +44,7 @@ function axca_menu(): array {
         'Maliyyə & HR' => [
             ['maas',       null, 'İşçi Maaşları',     'bi-cash-coin'],
             ['giris',      null, 'Giriş-Çıxış',       'bi-clock-history'],
+            ['is_saat',    'is_saatlari.php', 'İş saatları', 'bi-stopwatch'],
             ['isci_hes',   null, 'İşçi Hesabatı',     'bi-clipboard-data'],
             ['umumi',      null, 'Ümumi Hesabat',     'bi-graph-up-arrow'],
         ],

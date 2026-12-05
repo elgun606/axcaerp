@@ -1,0 +1,153 @@
+<?php
+/**
+ * inc/station_lib.php - iş masaları (stansiyalar): kəsim mişarı, hesabat masası və s.
+ *
+ *  stansiyalar        : masa (ad, monitor üçün gizli token)
+ *  stansiya_isciler   : masanın işçi siyahısı, sıra = üstünlük (1-ci əsas usta, sonrakılar ehtiyat)
+ *  stansiya_teyin     : adminin "indi təyin et" qeydləri (user_id=0 -> avtomatik rejimə qayıt)
+ *
+ * Masaya kim düşür? 1) admin bu gün əl ilə təyin edibsə o; 2) yoxsa siyahıdakı BU GÜN İŞƏ GƏLMİŞ ilk işçi
+ * (davamiyyət: köhnə isci_giris_cixis cədvəli); 3) heç kim yoxdursa boş, monitorda PIN ilə giriş olur.
+ */
+require_once __DIR__ . '/dash_lib.php';
+
+function st_ensure(mysqli $c): bool {
+    static $ok = null;
+    if ($ok !== null) return $ok;
+    $a = $c->query("CREATE TABLE IF NOT EXISTS stansiyalar (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        ad VARCHAR(80) NOT NULL,
+        token VARCHAR(40) NOT NULL,
+        sira INT NOT NULL DEFAULT 0,
+        aktiv TINYINT(1) NOT NULL DEFAULT 1
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $b = $c->query("CREATE TABLE IF NOT EXISTS stansiya_isciler (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        stansiya_id INT NOT NULL,
+        user_id INT NOT NULL,
+        sira INT NOT NULL DEFAULT 0,
+        UNIQUE KEY su (stansiya_id, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $d = $c->query("CREATE TABLE IF NOT EXISTS stansiya_teyin (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        stansiya_id INT NOT NULL,
+        user_id INT NOT NULL DEFAULT 0,
+        tarix DATE NOT NULL,
+        created_by INT NOT NULL DEFAULT 0,
+        created_at DATETIME NULL,
+        KEY st (stansiya_id, tarix)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    return $ok = (bool)($a && $b && $d);
+}
+
+/** [id => sətir] */
+function st_all(mysqli $c, bool $onlyActive = false): array {
+    if (!st_ensure($c)) return [];
+    $m = [];
+    foreach (d_rows($c, 'SELECT * FROM stansiyalar' . ($onlyActive ? ' WHERE aktiv=1' : '') . ' ORDER BY sira ASC, id ASC') as $r) $m[(int)$r['id']] = $r;
+    return $m;
+}
+
+function st_name(mysqli $c, int $sid): string { return st_all($c)[$sid]['ad'] ?? ''; }
+
+/** Masanın işçiləri üstünlük sırası ilə (yalnız bazada hələ mövcud olanlar). */
+function st_members(mysqli $c, int $sid): array {
+    if (!st_ensure($c) || $sid <= 0) return [];
+    return array_map('intval', array_column(d_rows($c, "SELECT m.user_id FROM stansiya_isciler m JOIN users u ON u.id=m.user_id WHERE m.stansiya_id=$sid ORDER BY m.sira ASC, m.id ASC"), 'user_id'));
+}
+
+/** İstifadəçinin üzv olduğu masaların id-ləri. */
+function st_for_user(mysqli $c, int $uid): array {
+    if (!st_ensure($c) || $uid <= 0) return [];
+    return array_map('intval', array_column(d_rows($c, "SELECT stansiya_id FROM stansiya_isciler WHERE user_id=$uid"), 'stansiya_id'));
+}
+
+/** Bu gün işə gəlmiş istifadəçilər: [uid => ilk giriş vaxtı]. */
+function st_present_today(mysqli $c): array {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+    $cache = [];
+    if (!d_table($c, 'isci_giris_cixis') || !d_col($c, 'isci_giris_cixis', 'user_id') || !d_col($c, 'isci_giris_cixis', 'giris_vaxti')) return $cache;
+    foreach (d_rows($c, 'SELECT user_id, MIN(giris_vaxti) AS ilk FROM isci_giris_cixis WHERE giris_vaxti >= CURDATE() AND giris_vaxti < DATE_ADD(CURDATE(), INTERVAL 1 DAY) GROUP BY user_id') as $r) $cache[(int)$r['user_id']] = (string)$r['ilk'];
+    return $cache;
+}
+
+/** @return array{uid:int,src:string} src: manual | auto | none */
+function st_current(mysqli $c, int $sid): array {
+    if (!st_ensure($c) || $sid <= 0) return ['uid' => 0, 'src' => 'none'];
+    $m = d_one($c, "SELECT user_id FROM stansiya_teyin WHERE stansiya_id=$sid AND tarix=CURDATE() ORDER BY id DESC LIMIT 1");
+    if ($m && (int)$m['user_id'] > 0 && d_one($c, 'SELECT id FROM users WHERE id=' . (int)$m['user_id'])) return ['uid' => (int)$m['user_id'], 'src' => 'manual'];
+    $present = st_present_today($c);
+    foreach (st_members($c, $sid) as $uid) if (isset($present[$uid])) return ['uid' => $uid, 'src' => 'auto'];
+    return ['uid' => 0, 'src' => 'none'];
+}
+
+/** Masa tapşırığı üçün bildiriş alacaqlar: cari usta; yoxdursa masanın bütün işçiləri. */
+function st_notify_ids(mysqli $c, int $sid): array {
+    if ($sid <= 0) return [];
+    $cur = st_current($c, $sid);
+    return $cur['uid'] > 0 ? [$cur['uid']] : st_members($c, $sid);
+}
+
+/** Bu istifadəçi bu masada işləyə bilərmi? (siyahıda və ya cari təyin olunmuş) */
+function st_user_ok(mysqli $c, int $sid, int $uid): bool {
+    if ($sid <= 0 || $uid <= 0) return false;
+    return in_array($uid, st_members($c, $sid), true) || st_current($c, $sid)['uid'] === $uid;
+}
+
+/** PIN saxlanan sütunlar (köhnə sistemdən: giris_kodu, device_pin). */
+function st_pin_cols(mysqli $c): array {
+    $cols = [];
+    foreach (['giris_kodu', 'device_pin'] as $x) { $q = $c->query("SHOW COLUMNS FROM `users` LIKE '$x'"); if ($q && $q->num_rows > 0) $cols[] = $x; }
+    return $cols;
+}
+
+function st_pin_of(mysqli $c, int $uid): string {
+    $cols = st_pin_cols($c); if (!$cols || $uid <= 0) return '';
+    $r = d_one($c, 'SELECT ' . implode(', ', array_map(fn($x) => "`$x`", $cols)) . ' FROM users WHERE id=' . $uid);
+    foreach ($cols as $x) if (trim((string)($r[$x] ?? '')) !== '') return trim((string)$r[$x]);
+    return '';
+}
+
+/** PIN-ə görə istifadəçi: yalnız bu masanın işçisi (və ya admin). 0 = tapılmadı. */
+function st_pin_find(mysqli $c, int $sid, string $pin): int {
+    $pin = trim($pin); $cols = st_pin_cols($c);
+    if ($pin === '' || !$cols) return 0;
+    $w = []; foreach ($cols as $x) $w[] = "`$x` = '" . $c->real_escape_string($pin) . "'";
+    foreach (d_rows($c, 'SELECT id' . (d_col($c, 'users', 'rol') ? ', rol' : ", '' AS rol") . ' FROM users WHERE ' . implode(' OR ', $w)) as $r) {
+        $uid = (int)$r['id'];
+        if (in_array(strtolower((string)$r['rol']), ['admin', 'superadmin'], true) || in_array($uid, st_members($c, $sid), true)) return $uid;
+    }
+    return 0;
+}
+
+/** PIN təyin et. Qaytarır: '' (ok) və ya xəta mətni. */
+function st_pin_set(mysqli $c, int $uid, string $pin): string {
+    $pin = trim($pin);
+    $cols = st_pin_cols($c);
+    if (!in_array('giris_kodu', $cols, true)) { $c->query("ALTER TABLE users ADD COLUMN giris_kodu VARCHAR(32) NULL"); $cols = st_pin_cols($c); }
+    if (!in_array('giris_kodu', $cols, true)) return 'PIN sütunu yaradıla bilmədi.';
+    if ($pin !== '') {
+        if (!preg_match('/^[0-9A-Za-z]{3,16}$/', $pin)) return 'PIN 3-16 simvol (rəqəm/hərf) olmalıdır.';
+        $w = []; foreach ($cols as $x) $w[] = "`$x` = '" . $c->real_escape_string($pin) . "'";
+        if (d_one($c, 'SELECT id FROM users WHERE id<>' . $uid . ' AND (' . implode(' OR ', $w) . ') LIMIT 1')) return 'Bu PIN başqa istifadəçidə var.';
+    }
+    $st = $c->prepare('UPDATE users SET giris_kodu=? WHERE id=?');
+    if (!$st) return 'Saxlanmadı.';
+    $v = $pin === '' ? null : $pin; $st->bind_param('si', $v, $uid); $st->execute(); $st->close();
+    return '';
+}
+
+function st_token(): string { return bin2hex(random_bytes(12)); }
+
+function st_url(array $st): string {
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    return ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'axcaerp.com') . '/stansiya.php?s=' . (int)$st['id'] . '&k=' . $st['token'];
+}
+
+/** "3 saat 20 dəq" */
+function st_dur(int $sec): string {
+    if ($sec < 60) return $sec > 0 ? '< 1 dəq' : '0';
+    $h = intdiv($sec, 3600); $m = intdiv($sec % 3600, 60);
+    return ($h ? $h . ' saat ' : '') . ($m || !$h ? $m . ' dəq' : '');
+}

@@ -13,6 +13,7 @@ $ready = tk_ensure($conn);
 $users = tk_users($conn);
 $rolesAll = tk_all_roles($conn);
 $holders = tk_role_holders($conn);
+$stAll = st_all($conn, true);
 $rolesLive = []; $rolesDead = [];
 foreach ($rolesAll as $rn => $rl) { if (($holders[$rn] ?? 0) > 0) $rolesLive[$rn] = $rl; else $rolesDead[$rn] = $rl; }
 $ok = ''; $err = '';
@@ -39,21 +40,23 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             else {
                 $nov = tk_slug($ad); $uc = implode(',', $ustaIds);
                 $rl = tk_roles_pack((array)($_POST['rollar'] ?? []));
+                $stn = (int)($_POST['stansiya'] ?? 0); if (!isset($stAll[$stn])) $stn = 0;
                 if ($sid > 0) {
-                    $st = $conn->prepare('UPDATE kateqoriya_is_emrleri SET ad=?, nov=?, usta_ids=?, rollar=?, son=?, aktiv=? WHERE id=? AND kateqoriya_id=?');
-                    if ($st) { $st->bind_param('ssssiiii', $ad, $nov, $uc, $rl, $son, $aktiv, $sid, $catId); $st->execute(); $st->close(); }
+                    $st = $conn->prepare('UPDATE kateqoriya_is_emrleri SET ad=?, nov=?, usta_ids=?, rollar=?, son=?, aktiv=?, stansiya_id=? WHERE id=? AND kateqoriya_id=?');
+                    if ($st) { $st->bind_param('ssssiiiii', $ad, $nov, $uc, $rl, $son, $aktiv, $stn, $sid, $catId); $st->execute(); $st->close(); }
                 } else {
                     $sira = 1; foreach ($steps as $s) if ((int)$s['son'] === $son) $sira = max($sira, (int)$s['sira'] + 1);
-                    $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, rollar, sira, son, aktiv) VALUES (?,?,?,?,?,?,?,?)');
-                    if ($st) { $st->bind_param('issssiii', $catId, $ad, $nov, $uc, $rl, $sira, $son, $aktiv); $st->execute(); $st->close(); }
+                    $st = $conn->prepare('INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, usta_ids, rollar, sira, son, aktiv, stansiya_id) VALUES (?,?,?,?,?,?,?,?,?)');
+                    if ($st) { $st->bind_param('issssiiii', $catId, $ad, $nov, $uc, $rl, $sira, $son, $aktiv, $stn); $st->execute(); $st->close(); }
                 }
                 ie_back($catId, 'Addım yadda saxlandı: ' . $ad);
             }
         } elseif ($do === 'quick') {
             $sid = (int)($_POST['sid'] ?? 0);
             $rl = tk_roles_pack((array)($_POST['rollar'] ?? []));
-            $st = $conn->prepare('UPDATE kateqoriya_is_emrleri SET rollar=? WHERE id=? AND kateqoriya_id=?');
-            if ($st) { $st->bind_param('sii', $rl, $sid, $catId); $st->execute(); $st->close(); }
+            $stn = (int)($_POST['stansiya'] ?? 0); if (!isset($stAll[$stn])) $stn = 0;
+            $st = $conn->prepare('UPDATE kateqoriya_is_emrleri SET rollar=?, stansiya_id=? WHERE id=? AND kateqoriya_id=?');
+            if ($st) { $st->bind_param('siii', $rl, $stn, $sid, $catId); $st->execute(); $st->close(); }
             ie_back($catId, 'Kimlərə gedəcəyi yeniləndi.');
         } elseif ($do === 'del') {
             $sid = (int)($_POST['sid'] ?? 0);
@@ -103,7 +106,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 $steps = $ready ? tk_steps($conn, $catId, false) : [];
 $editId = (int)($_GET['edit'] ?? 0);
-$e = ['id' => 0, 'ad' => '', 'usta_ids' => '', 'rollar' => '', 'son' => 0, 'aktiv' => 1];
+$e = ['id' => 0, 'ad' => '', 'usta_ids' => '', 'rollar' => '', 'son' => 0, 'aktiv' => 1, 'stansiya_id' => 0];
 foreach ($steps as $s) if ((int)$s['id'] === $editId) $e = $s;
 $eU = array_filter(array_map('intval', explode(',', (string)$e['usta_ids'])));
 $eR = tk_roles_unpack((string)($e['rollar'] ?? ''));
@@ -158,16 +161,19 @@ axca_layout_start('İş əmrləri: ' . $cat['ad'], 'kateqoriya');
         <td data-l="№"><?= $i ?></td>
         <td data-l="İş əmri"><b><?= axca_h($s['ad']) ?></b><?= (int)$s['aktiv'] ? '' : ' <span class="muted">(passiv)</span>' ?></td>
         <td data-l="Kimlərə">
-          <?php $sR = tk_roles_unpack((string)($s['rollar'] ?? '')); $sU = (string)$s['usta_ids']; $none = !$sR && !array_filter(explode(',', $sU)); ?>
+          <?php $sR = tk_roles_unpack((string)($s['rollar'] ?? '')); $sU = (string)$s['usta_ids']; $sStn = (int)($s['stansiya_id'] ?? 0); $none = !$sR && !$sStn && !array_filter(explode(',', $sU)); ?>
           <details>
             <summary style="cursor:pointer;list-style:none">
               <?php if ($none): ?><span class="pill" style="background:#fdecea;color:#7f1d1d">⚠ Kimsə seçilməyib</span>
-              <?php else: foreach ($sR as $rn): $dead = ($holders[$rn] ?? 0) === 0; ?><span class="pill" style="background:<?= $dead ? '#fff4e5;color:#7a4b00' : 'var(--border);color:var(--text)' ?>;margin:1px" <?= $dead ? 'title="Bu rolu heç kim daşımır"' : '' ?>><?= axca_h($rolesAll[$rn] ?? $rn) ?><?= $dead ? ' ⚠' : '' ?></span><?php endforeach;
+              <?php else: if ($sStn) echo '<span class="pill" style="background:#e0efff;color:#1757ac;margin:1px"><i class="bi bi-display"></i> ' . axca_h($stAll[$sStn]['ad'] ?? 'masa silinib') . '</span>';
+                foreach ($sR as $rn): $dead = ($holders[$rn] ?? 0) === 0; ?><span class="pill" style="background:<?= $dead ? '#fff4e5;color:#7a4b00' : 'var(--border);color:var(--text)' ?>;margin:1px" <?= $dead ? 'title="Bu rolu heç kim daşımır"' : '' ?>><?= axca_h($rolesAll[$rn] ?? $rn) ?><?= $dead ? ' ⚠' : '' ?></span><?php endforeach;
                 if (trim($sU, ', ') !== '') echo '<span class="pill" style="background:var(--border);color:var(--text);margin:1px">+ ' . axca_h(tk_user_names($users, $sU)) . '</span>'; endif; ?>
               <small class="muted"> <i class="bi bi-pencil-square"></i></small>
             </summary>
             <form method="post" action="kateqoriya_is_emrleri.php?id=<?= $catId ?>" style="margin-top:8px;min-width:240px">
               <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="quick"><input type="hidden" name="cid" value="<?= $catId ?>"><input type="hidden" name="sid" value="<?= (int)$s['id'] ?>">
+              <?php if ($stAll): ?><div class="lbl" style="margin:0 0 4px">İş masası</div><select class="inp" name="stansiya" style="margin-bottom:8px"><option value="0">Masa yoxdur</option><?php foreach ($stAll as $k => $x): ?><option value="<?= $k ?>" <?= $sStn === $k ? 'selected' : '' ?>><?= axca_h($x['ad']) ?></option><?php endforeach; ?></select><?php endif; ?>
+              <div class="lbl" style="margin:0 0 4px">Və ya rollar</div>
               <div class="chips"><?php foreach ($rolesLive as $rn => $rl): ?><label class="chipcb"><input type="checkbox" name="rollar[]" value="<?= axca_h($rl) ?>" <?= in_array($rn, $sR, true) ? 'checked' : '' ?>><span><?= axca_h($rl) ?> <small class="muted">(<?= (int)$holders[$rn] ?>)</small></span></label><?php endforeach; ?></div>
               <button class="btn" type="submit" style="margin-top:8px;padding:5px 12px"><i class="bi bi-check2"></i> Saxla</button>
             </form>
@@ -190,6 +196,8 @@ axca_layout_start('İş əmrləri: ' . $cat['ad'], 'kateqoriya');
   <form method="post" action="kateqoriya_is_emrleri.php?id=<?= $catId ?>">
     <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="save"><input type="hidden" name="cid" value="<?= $catId ?>"><input type="hidden" name="sid" value="<?= (int)$e['id'] ?>">
     <label style="display:block">İş əmrinin adı<input class="inp" style="width:100%;margin-top:4px" name="ad" value="<?= axca_h($e['ad']) ?>" maxlength="120" required placeholder="Məs: Laminant kəsim"></label>
+    <div class="lbl" style="margin-top:10px">İş masası <span class="muted" style="font-weight:400">(seçilsə, masaya o gün düşən usta avtomatik görür; monitorda açılır. <a href="stansiyalar.php">Masaları idarə et</a>)</span></div>
+    <select class="inp" name="stansiya"><option value="0">Masa yoxdur (yalnız rollar)</option><?php foreach ($stAll as $k => $x): ?><option value="<?= $k ?>" <?= (int)$e['stansiya_id'] === $k ? 'selected' : '' ?>><?= axca_h($x['ad']) ?></option><?php endforeach; ?></select>
     <div class="lbl" style="margin-top:10px">Bu tapşırıq kimlərə getsin? <span class="muted" style="font-weight:400">(rol seçin: həmin rolu olan hər kəs görür və götürə bilər, usta dəyişsə bura toxunmaq lazım deyil)</span></div>
     <div class="chips"><?php foreach ($rolesLive as $rn => $rl): ?>
       <label class="chipcb"><input type="checkbox" name="rollar[]" value="<?= axca_h($rl) ?>" <?= in_array($rn, $eR, true) ? 'checked' : '' ?>><span><?= axca_h($rl) ?> <small class="muted">(<?= (int)$holders[$rn] ?> nəfər)</small></span></label>

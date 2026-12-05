@@ -62,7 +62,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
         <?php if (!empty($t['laminant_rengi'])): ?> · Laminant: <?= axca_h($t['laminant_rengi']) ?><?php endif; ?>
       </div>
       <?php if (trim((string)$t['aciqlama']) !== ''): ?><div class="notes" style="margin-top:8px;max-height:110px;overflow:auto"><?= nl2br(axca_h($t['aciqlama'])) ?></div><?php endif; ?>
-      <div class="muted" style="font-size:12px;margin-top:6px">Kimlərə: <?= axca_h(tk_target_label($users, $rolesAll, (string)$t['usta_ids'], (string)$t['rollar'])) ?><?php if ((int)($t['icraci'] ?? 0) > 0): ?> · İcraçı: <b><?= axca_h($users[(int)$t['icraci']]['login'] ?? '—') ?></b><?= (int)$t['icraci'] === $uid ? ' (siz)' : '' ?><?php endif; ?></div>
+      <div class="muted" style="font-size:12px;margin-top:6px">Kimlərə: <?= axca_h(tk_target_label($users, $rolesAll, (string)$t['usta_ids'], (string)$t['rollar'], (int)($t['stansiya_id'] ?? 0) > 0 ? st_name($GLOBALS['conn'], (int)$t['stansiya_id']) : '')) ?><?php if ((int)($t['icraci'] ?? 0) > 0): ?> · İcraçı: <b><?= axca_h($users[(int)$t['icraci']]['login'] ?? '—') ?></b><?= (int)$t['icraci'] === $uid ? ' (siz)' : '' ?><?php endif; ?></div>
       <?php if ($t['status'] === 'gozleyir'): ?>
         <div style="margin-top:8px;font-size:13px;color:#b4500f"><i class="bi bi-hourglass-split"></i> Hələ başlamaq olmaz<?= $wait !== '' ? ': <b>' . axca_h($wait) . '</b> bitməlidir' : '' ?>. Növbə çatanda aktiv olacaq.</div>
       <?php endif; ?>
