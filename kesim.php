@@ -125,10 +125,11 @@ if ($isPost) {
 /* ---------- siyahı ---------- */
 $rows = d_rows($conn, "SELECT d.id, d.$MC AS material, d.en_mm, d.uzun_mm, d.miqdar, d.kenar_band, d.qeyd, COALESCE(d.status,'pending') AS status
     FROM $TD d JOIN $TB b ON b.id=d.baslik_id WHERE b.sifaris_id=$oid ORDER BY d.id ASC");
-$board = [2800, 2070];
+$board = [2800, 2070]; $savedLay = null;
 if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri')) {
     $hj = d_one($conn, "SELECT h.data_json FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id WHERE h.sifaris_id=$oid AND b.slug IN ($bolSlugs) ORDER BY h.id DESC LIMIT 1");
     $it0 = $hj ? (json_decode((string)$hj['data_json'], true)[0] ?? null) : null;
+    if (is_array($it0) && is_array($it0['xerite']['lovheler'] ?? null)) $savedLay = $it0['xerite'];
     if (is_array($it0) && (int)($it0['lovhe_en'] ?? 0) > 0 && (int)($it0['lovhe_uz'] ?? 0) > 0) $board = [(int)$it0['lovhe_en'], (int)$it0['lovhe_uz']];
 }
 $imgs = d_table($conn, 'sifaris_sekiller') ? array_column(d_rows($conn, "SELECT sekil FROM sifaris_sekiller WHERE sifaris_id=$oid ORDER BY id ASC LIMIT 30"), 'sekil') : [];
@@ -206,7 +207,7 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
 <div id="lb"><img src="" alt=""></div><div id="toast"></div>
 <script>
 (function(){
-var ROWS=<?= json_encode($jsRows, JSON_UNESCAPED_UNICODE) ?>, BW=<?= (int)$board[0] ?>, BH=<?= (int)$board[1] ?>, RO=<?= $readonly ? 'true' : 'false' ?>, TYPE=<?= json_encode($type) ?>;
+var ROWS=<?= json_encode($jsRows, JSON_UNESCAPED_UNICODE) ?>, BW=<?= (int)$board[0] ?>, BH=<?= (int)$board[1] ?>, RO=<?= $readonly ? 'true' : 'false' ?>, SAVED=<?= json_encode($savedLay, JSON_UNESCAPED_UNICODE) ?>, TYPE=<?= json_encode($type) ?>;
 var CSRF=<?= json_encode(axca_csrf()) ?>, T=<?= $tid ?>, S=<?= $sid ?>, K=<?= json_encode($key) ?>, BACK=<?= json_encode($back) ?>;
 if(!ROWS.length)return;
 var filter='',$=function(i){return document.getElementById(i)};
@@ -230,7 +231,14 @@ function render(){
   $('dn').textContent=done;$('tt').textContent=tot;$('pb').style.width=(tot?Math.round(done/tot*100):0)+'%';
   drawMap();
 }
+function savedPack(){
+  if(!SAVED||!SAVED.lovheler)return null;var tot=0,want=0,out=[];
+  ROWS.forEach(function(r){if(r.en<=BW&&r.uz<=BH)want+=r.mq;});
+  SAVED.lovheler.forEach(function(b){var pcs=[];b.forEach(function(q){var r=ROWS[q[0]-1];if(!r)return;tot++;pcs.push({x:q[1],y:q[2],w:q[3],h:q[4],rot:q[5],r:r});});if(pcs.length)out.push({pieces:pcs});});
+  return tot===want&&out.length?out:null;
+}
 function pack(){
+  var sp=savedPack();if(sp)return sp;
   var list=[];ROWS.forEach(function(r){if(r.en>BW||r.uz>BH)return;for(var k=0;k<r.mq&&list.length<2500;k++)list.push({w:r.en,h:r.uz,r:r});});
   list.sort(function(a,b){return b.h-a.h});
   var boards=[],cur=null;function nb(){cur={shelves:[],pieces:[]};boards.push(cur);}
@@ -251,7 +259,7 @@ function drawMap(){
     var W=280,sc=W/BW,H=Math.round(BH*sc),svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+BW+' '+BH+'" style="background:#f8fafc;border:2px solid #94a3b8;border-radius:6px">';
     b.pieces.forEach(function(p){
       svg+='<rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" fill="'+(p.r.done?'#86efac':'#bfdbfe')+'" stroke="#1e3a8a" stroke-width="'+(3/sc/2)+'"/>';
-      if(p.w*sc>16&&p.h*sc>12)svg+='<text x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h/2)+'" font-size="'+Math.min(13/sc,p.w*0.5,p.h*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#0f172a">'+p.r.n+'</text>';});
+      if(p.w*sc>16&&p.h*sc>12)svg+='<text x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h/2)+'" font-size="'+Math.min(13/sc,p.w*0.5,p.h*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#0f172a">'+p.r.n+(p.rot?'↻':'')+'</text>';});
     var f=document.createElement('figure');f.innerHTML='<figcaption><b>Lövhə '+(i+1)+'</b> · '+b.pieces.length+' parça</figcaption>'+svg+'</svg>';box.appendChild(f);
   });
 }
