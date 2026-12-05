@@ -37,7 +37,19 @@ function st_ensure(mysqli $c): bool {
         created_at DATETIME NULL,
         KEY st (stansiya_id, tarix)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $c->query("CREATE TABLE IF NOT EXISTS stansiya_ayar (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255) NOT NULL DEFAULT '') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     return $ok = (bool)($a && $b && $d);
+}
+
+/** Müvəqqəti test rejimi: davamiyyət yoxlanmır, siyahıdakı ilk işçi "işdədir" sayılır. */
+function st_test_mode(mysqli $c): bool {
+    static $v = null;
+    if ($v === null) { st_ensure($c); $r = d_one($c, "SELECT v FROM stansiya_ayar WHERE k='test_rejim'"); $v = $r && $r['v'] === '1'; }
+    return $v;
+}
+function st_set_test(mysqli $c, bool $on): void {
+    st_ensure($c); $x = $on ? '1' : '0';
+    $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('test_rejim', '$x') ON DUPLICATE KEY UPDATE v='$x'");
 }
 
 /** [id => sətir] */
@@ -72,13 +84,15 @@ function st_present_today(mysqli $c): array {
     return $cache;
 }
 
-/** @return array{uid:int,src:string} src: manual | auto | none */
+/** @return array{uid:int,src:string} src: manual | auto | test | none */
 function st_current(mysqli $c, int $sid): array {
     if (!st_ensure($c) || $sid <= 0) return ['uid' => 0, 'src' => 'none'];
     $m = d_one($c, "SELECT user_id FROM stansiya_teyin WHERE stansiya_id=$sid AND tarix=CURDATE() ORDER BY id DESC LIMIT 1");
     if ($m && (int)$m['user_id'] > 0 && d_one($c, 'SELECT id FROM users WHERE id=' . (int)$m['user_id'])) return ['uid' => (int)$m['user_id'], 'src' => 'manual'];
+    $mem = st_members($c, $sid);
+    if (st_test_mode($c)) return $mem ? ['uid' => $mem[0], 'src' => 'test'] : ['uid' => 0, 'src' => 'none'];
     $present = st_present_today($c);
-    foreach (st_members($c, $sid) as $uid) if (isset($present[$uid])) return ['uid' => $uid, 'src' => 'auto'];
+    foreach ($mem as $uid) if (isset($present[$uid])) return ['uid' => $uid, 'src' => 'auto'];
     return ['uid' => 0, 'src' => 'none'];
 }
 

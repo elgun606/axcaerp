@@ -14,6 +14,7 @@ function stn_back(bool $ok, string $m, int $open = 0): void { $_SESSION['stn_fla
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) stn_back(false, 'Sessiya xətası, səhifəni yeniləyin.');
     $do = (string)($_POST['do'] ?? ''); $sid = (int)($_POST['sid'] ?? 0);
+    if ($do === 'test') { $on = !empty($_POST['on']); st_set_test($conn, $on); stn_back(true, $on ? 'TEST rejimi açıldı: hər masada siyahıdakı ilk işçi işdə sayılır.' : 'TEST rejimi söndürüldü: yenə davamiyyətə görə.'); }
     $all = st_all($conn);
     if ($do === 'add') {
         $ad = trim(preg_replace('/\s+/u', ' ', (string)($_POST['ad'] ?? '')));
@@ -75,6 +76,15 @@ axca_layout_start('İş masaları', 'stansiya');
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0">İş masaları</h1><a class="btn ghost" href="is_saatlari.php"><i class="bi bi-clock-history"></i> İş saatları</a></div>
 <div class="muted" style="margin:6px 0 12px;font-size:14px">Hər iş masasının (kəsim mişarı, hesabat masası...) üstündə monitor qoyulur. Masaya <b>bu gün işə gəlmiş</b> siyahıdakı ilk işçi avtomatik təyin olunur. Gəlməyibsə növbəti işçiyə keçir. İstəsəniz "İndi təyin et" ilə dərhal özünüz seçə bilərsiniz.</div>
 <?php if ($flash): ?><div class="warn" style="background:<?= $flash[0] ? '#e8f7ee;color:#116b35;border-color:#9ad3b0' : '#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($flash[1]) ?></div><?php endif; ?>
+<?php $tm = st_test_mode($conn); ?>
+<div class="card" style="margin-bottom:12px;<?= $tm ? 'border-color:#f2a600;background:#fff8e6;color:#5c4400' : '' ?>">
+  <form method="post" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="test"><input type="hidden" name="on" value="<?= $tm ? '' : '1' ?>">
+    <b><i class="bi bi-wrench-adjustable"></i> Test rejimi: <?= $tm ? 'AÇIQDIR' : 'söndürülüb' ?></b>
+    <span style="font-size:13px"><?= $tm ? 'Davamiyyət yoxlanmır, hər masada siyahıdakı ilk işçi işdə sayılır. Sistem işləyəndən sonra söndürün.' : 'Davamiyyət cihazı qoşulmayıbsa, sistemi yoxlamaq üçün açın: siyahıdakı ilk işçi işdə sayılacaq.' ?></span>
+    <button class="btn <?= $tm ? '' : 'ghost' ?>" type="submit" style="margin-left:auto"><?= $tm ? 'Testi söndür' : 'Testi aç' ?></button>
+  </form>
+</div>
 <?php if (!$hasAtt): ?><div class="warn">Davamiyyət cədvəli (isci_giris_cixis) bazada tapılmadı: avtomatik təyin işləməyəcək, yalnız "İndi təyin et" və PIN ilə giriş mümkündür.</div><?php endif; ?>
 <?php if (!$ready): ?><div class="warn" style="background:#fdecea;color:#7f1d1d">Cədvəllər yaradıla bilmədi.</div><?php else: ?>
 
@@ -90,7 +100,7 @@ axca_layout_start('İş masaları', 'stansiya');
 
 <?php foreach ($stations as $sid => $st):
     $mem = st_members($conn, $sid); $cur = st_current($conn, $sid);
-    $srcL = ['manual' => 'admin təyin edib', 'auto' => 'bu gün işə gəlib', 'none' => ''][$cur['src']];
+    $srcL = ['manual' => 'admin təyin edib', 'auto' => 'bu gün işə gəlib', 'test' => 'test rejimi', 'none' => ''][$cur['src']];
     $isOpen = $open === $sid || count($stations) === 1;
     $url = st_url($st);
     $busy = (int)(d_one($conn, "SELECT COUNT(*) AS n FROM sifaris_tapshiriq WHERE stansiya_id=$sid AND status IN ('aktiv','icrada')")['n'] ?? 0);
