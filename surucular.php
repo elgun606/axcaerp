@@ -16,16 +16,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $masin = mb_substr(trim((string)($_POST['masin'] ?? '')), 0, 80);
         $tip = ($_POST['haqq_tip'] ?? '') === 'faiz' ? 'faiz' : 'sabit';
         $val = max(0, o_float($_POST['haqq_deyer'] ?? 0));
+        $uid = (int)($_POST['user_id'] ?? 0) ?: null;
         $aktiv = isset($_POST['aktiv']) ? 1 : 0;
         $qeyd = mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 255);
         if ($ad === '') $flash = [false, 'Ad yazılmalıdır.'];
         elseif ($id > 0) {
-            $st = $conn->prepare('UPDATE surucular SET ad=?, telefon=?, masin=?, haqq_tip=?, haqq_deyer=?, aktiv=?, qeyd=? WHERE id=?');
-            $st->bind_param('ssssdisi', $ad, $tel, $masin, $tip, $val, $aktiv, $qeyd, $id); $st->execute(); $st->close();
+            $st = $conn->prepare('UPDATE surucular SET ad=?, telefon=?, masin=?, haqq_tip=?, haqq_deyer=?, aktiv=?, qeyd=?, user_id=? WHERE id=?');
+            $st->bind_param('ssssdisii', $ad, $tel, $masin, $tip, $val, $aktiv, $qeyd, $uid, $id); $st->execute(); $st->close();
             $flash = [true, 'Sürücü yeniləndi.'];
         } else {
-            $st = $conn->prepare('INSERT INTO surucular (ad, telefon, masin, haqq_tip, haqq_deyer, aktiv, qeyd, created_at) VALUES (?,?,?,?,?,1,?,NOW())');
-            $st->bind_param('ssssds', $ad, $tel, $masin, $tip, $val, $qeyd); $st->execute(); $st->close();
+            $st = $conn->prepare('INSERT INTO surucular (ad, telefon, masin, haqq_tip, haqq_deyer, aktiv, qeyd, user_id, created_at) VALUES (?,?,?,?,?,1,?,?,NOW())');
+            $st->bind_param('ssssdsi', $ad, $tel, $masin, $tip, $val, $qeyd, $uid); $st->execute(); $st->close();
             $flash = [true, 'Sürücü əlavə olundu.'];
         }
     }
@@ -71,10 +72,11 @@ axca_layout_start('Sürücülər', 'surucu');
     <div><label class="muted">Maşın / nömrə</label><input class="inp" style="width:100%" name="masin" value="<?= axca_h($e['masin'] ?? '') ?>"></div>
     <div><label class="muted">Haqq növü</label><select class="inp" style="width:100%" name="haqq_tip"><option value="sabit" <?= ($e['haqq_tip'] ?? 'sabit') === 'sabit' ? 'selected' : '' ?>>Hər çatdırılmaya sabit məbləğ (₼)</option><option value="faiz" <?= ($e['haqq_tip'] ?? '') === 'faiz' ? 'selected' : '' ?>>Sifariş məbləğinin faizi (%)</option></select></div>
     <div><label class="muted">Haqq dəyəri (₼ və ya %)</label><input class="inp" style="width:100%" type="number" step="0.01" min="0" name="haqq_deyer" value="<?= axca_h((string)($e['haqq_deyer'] ?? '0')) ?>"></div>
+    <div><label class="muted">Sistem istifadəçisi (masada girən şəxs)</label><select class="inp" style="width:100%" name="user_id"><option value="0">— bağlanmayıb —</option><?php foreach (tk_users($conn) as $uid2 => $u2): ?><option value="<?= (int)$uid2 ?>" <?= (int)($e['user_id'] ?? 0) === (int)$uid2 ? 'selected' : '' ?>><?= axca_h($u2['login']) ?></option><?php endforeach; ?></select></div>
     <div><label class="muted">Qeyd</label><input class="inp" style="width:100%" name="qeyd" value="<?= axca_h($e['qeyd'] ?? '') ?>"></div>
   </div>
   <?php if ($e): ?><label style="display:block;margin-top:10px"><input type="checkbox" name="aktiv" <?= (int)$e['aktiv'] ? 'checked' : '' ?>> Aktivdir (təhvil siyahısında görünür)</label><?php endif; ?>
   <div style="margin-top:12px;display:flex;gap:8px"><button class="btn" type="submit"><i class="bi bi-check2"></i> Yadda saxla</button><?php if ($e): ?><a class="btn ghost" href="surucular.php">Ləğv et</a><?php endif; ?></div>
-  <div class="muted" style="font-size:12px;margin-top:8px">Haqq təhvil zamanı avtomatik təklif olunur, çatdırılanda hər sifariş üçün dəyişə bilərsiniz.</div>
+  <div class="muted" style="font-size:12px;margin-top:8px">Çatdırılma masasında giriş edən istifadəçi özü sürücü sayılır (ilk dəfə girəndə adı ilə avtomatik yaranır, haqqını burada qoyursunuz). Haqq təhvil zamanı avtomatik təklif olunur, çatdırılanda hər sifariş üçün dəyişə bilərsiniz.</div>
 </form>
 <?php axca_layout_end();

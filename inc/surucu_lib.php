@@ -49,6 +49,8 @@ function sc_ensure(mysqli $c): bool {
             KEY s (surucu_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     ] as $sql) { if (!$c->query($sql)) $all = false; }
+    $q = $c->query("SHOW COLUMNS FROM surucular LIKE 'user_id'");
+    if ($q && $q->num_rows === 0) $c->query('ALTER TABLE surucular ADD COLUMN user_id INT NULL, ADD KEY u (user_id)');
     tk_ensure($c);
     return $ok = $all;
 }
@@ -67,6 +69,18 @@ function sc_types(): array {
         'bonus'   => ['Bonus',                   -1, false, 'Əlavə mükafat'],
         'duz_az'  => ['Düzəliş (− borc)',        -1, false, 'Səhvi düzəltmək: sürücünün borcu azalır'],
     ];
+}
+
+/** İstifadəçiyə bağlı sürücü. Yoxdursa istifadəçinin adı ilə avtomatik yaradılır (haqqı sonra sürücülər səhifəsində qoyulur). */
+function sc_driver_for_user(mysqli $c, int $uid, string $login = ''): int {
+    sc_ensure($c);
+    if ($uid <= 0) return 0;
+    $r = d_one($c, "SELECT id, aktiv FROM surucular WHERE user_id=$uid ORDER BY aktiv DESC, id ASC LIMIT 1");
+    if ($r) return (int)$r['aktiv'] ? (int)$r['id'] : 0;
+    if ($login === '') $login = (string)(d_one($c, "SELECT login FROM users WHERE id=$uid")['login'] ?? ('İstifadəçi ' . $uid));
+    $st = $c->prepare("INSERT INTO surucular (ad, user_id, created_at) VALUES (?,?,NOW())");
+    $st->bind_param('si', $login, $uid); $st->execute(); $id = (int)$st->insert_id; $st->close();
+    return $id;
 }
 
 function sc_drivers(mysqli $c, bool $onlyActive = false): array {

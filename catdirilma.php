@@ -30,6 +30,8 @@ if ($key !== '') {
     $isStaff = true; $actor = (int)$_SESSION['user_id']; $by = (string)($_SESSION['login'] ?? '');
 }
 
+// masada daxil olan şəxs özü sürücüdür (monitor: PIN ilə girən usta; admin: öz hesabı varsa)
+$meDrv = $kiosk ? sc_driver_for_user($conn, $actor, $by) : (int)(d_one($conn, "SELECT id FROM surucular WHERE user_id=$actor AND aktiv=1 LIMIT 1")['id'] ?? 0);
 $tab = in_array(($_GET['tab'] ?? $_POST['tab'] ?? ''), ['hazir', 'hazirlanir', 'yolda', 'catdi'], true) ? (string)($_GET['tab'] ?? $_POST['tab']) : 'hazir';
 $q = trim((string)($_GET['q'] ?? ''));
 $today = date('Y-m-d');
@@ -49,7 +51,7 @@ if ($isPost) {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $res = [false, 'Sessiya yenilənib, səhifəni yeniləyin.'];
     elseif ($actor <= 0) $res = [false, 'Masada usta yoxdur. Əvvəl monitorda PIN ilə daxil olun.'];
     elseif ($do === 'tehvil') {
-        [$n, $m] = sc_handover($conn, (array)($_POST['ids'] ?? []), (int)($_POST['surucu'] ?? 0), (string)($_POST['tarix'] ?? $today), $actor, $by);
+        [$n, $m] = sc_handover($conn, (array)($_POST['ids'] ?? []), ($kiosk ? $meDrv : ((int)($_POST['surucu'] ?? 0) ?: $meDrv)), (string)($_POST['tarix'] ?? $today), $actor, $by);
         $res = [$n > 0, $m]; if ($n > 0) $tab = 'yolda';
     } elseif ($do === 'catdi') {
         $res = sc_deliver($conn, (int)($_POST['lid'] ?? 0), o_float($_POST['got'] ?? 0), o_float($_POST['fee'] ?? 0), $actor, $by);
@@ -105,11 +107,11 @@ if ($prep) {
 
 // 3) yolda
 $road = d_rows($conn, "SELECT l.*, l.id AS lid, d.ad AS surucu, $sel FROM catdirilma_setir l JOIN sifarisler s ON s.id=l.sifaris_id JOIN surucular d ON d.id=l.surucu_id $join
-    WHERE l.status='yolda'$del$srch ORDER BY d.ad, l.tehvil_vaxti DESC, l.id DESC LIMIT 300");
+    WHERE l.status='yolda'" . ($kiosk ? ' AND l.surucu_id=' . (int)$meDrv : '') . "$del$srch ORDER BY d.ad, l.tehvil_vaxti DESC, l.id DESC LIMIT 300");
 
 // 4) çatdırıldı
 $done = d_rows($conn, "SELECT l.*, l.id AS lid, d.ad AS surucu, $sel FROM catdirilma_setir l JOIN sifarisler s ON s.id=l.sifaris_id JOIN surucular d ON d.id=l.surucu_id $join
-    WHERE l.status='catdi' AND DATE(l.bitme_vaxti) BETWEEN '" . $conn->real_escape_string($from) . "' AND '" . $conn->real_escape_string($to) . "'$del$srch ORDER BY l.bitme_vaxti DESC LIMIT 500");
+    WHERE l.status='catdi'" . ($kiosk ? ' AND l.surucu_id=' . (int)$meDrv : '') . " AND DATE(l.bitme_vaxti) BETWEEN '" . $conn->real_escape_string($from) . "' AND '" . $conn->real_escape_string($to) . "'$del$srch ORDER BY l.bitme_vaxti DESC LIMIT 500");
 
 $ids = array_merge(array_column($ready, 'id'), array_column($road, 'id'));
 $money = sc_order_money($conn, $ids);
@@ -197,10 +199,11 @@ if ($kiosk) {
     <?php endforeach; ?>
     <div class="handbar">
       <b id="selN">0 seçildi</b>
-      <select class="inp" name="surucu" required><option value="">Sürücü seçin…</option><?php foreach ($drivers as $d): ?><option value="<?= (int)$d['id'] ?>"><?= axca_h($d['ad']) ?></option><?php endforeach; ?></select>
+      <?php if ($kiosk): ?><span class="muted">Təhvil alan: <b><?= axca_h($by) ?></b></span>
+      <?php else: ?><select class="inp" name="surucu" required><option value="">Sürücü seçin…</option><?php foreach ($drivers as $d): ?><option value="<?= (int)$d['id'] ?>" <?= (int)$d['id'] === $meDrv ? 'selected' : '' ?>><?= axca_h($d['ad']) ?></option><?php endforeach; ?></select><?php endif; ?>
       <input class="inp" type="date" name="tarix" value="<?= $today ?>" title="Reys günü">
-      <button class="btn big" type="submit" id="hb" disabled><i class="bi bi-truck"></i> Sürücüyə təhvil ver</button>
-      <?php if (!$drivers): ?><span class="msg-err">Sürücü yoxdur. <?php if (!$kiosk): ?><a href="surucular.php">Sürücü əlavə edin</a><?php endif; ?></span><?php endif; ?>
+      <button class="btn big" type="submit" id="hb" disabled><i class="bi bi-truck"></i> <?= $kiosk ? "Hazır məhsulu təhvil al" : "Sürücüyə təhvil ver" ?></button>
+      <?php if (!$kiosk && !$drivers): ?><span class="msg-err">Sürücü yoxdur. <?php if (!$kiosk): ?><a href="surucular.php">Sürücü əlavə edin</a><?php endif; ?></span><?php endif; ?>
     </div>
   </form>
   <?php endif; ?>
