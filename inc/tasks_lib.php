@@ -54,6 +54,8 @@ function tk_ensure(mysqli $c): bool {
         if ($q && $q->num_rows === 0) $c->query("ALTER TABLE `$t` ADD COLUMN `$col` $def");
     }
     st_ensure($c);
+    // şablonda sonradan masa seçilibsə, hələ bitməmiş mövcud tapşırıqlar da həmin masaya düşsün
+    if ($a && $b) $c->query("UPDATE sifaris_tapshiriq t JOIN kateqoriya_is_emrleri k ON k.id=t.sablon_id SET t.stansiya_id=k.stansiya_id WHERE t.status<>'bitdi' AND k.stansiya_id>0 AND t.stansiya_id<>k.stansiya_id");
     return $ok = (bool)($a && $b);
 }
 
