@@ -118,6 +118,7 @@ if (trim((string)($o['unvan'] ?? '')) !== '') $sec[] = ['addr', 'Ünvan', 'Ünva
 if ($stTitle !== '') $sec[] = ['status', 'Status', 'Status: ' . $stTitle, false];
 $sec[] = ['date', 'Qəbul tarixi', 'Qəbul tarixi: ' . substr((string)($o['tarix'] ?? ''), 0, 10), false];
 $pay = 'Ümumi məbləğ: ' . $fmt($total) . "\n" . ($paid > 0 ? 'Ödənilib: ' . $fmt($paid) . "\n" : '') . 'Qalıq: ' . $fmt($left);
+if ($etaMan) $sec[] = ['eta', 'Təxmini hazır olma', 'Təxmini hazır olma tarixi: ' . o_az_date($etaMan['date']) . ($etaMan['note'] !== '' ? "\n" . $etaMan['note'] : ''), true];
 $sec[] = ['pay', 'Məbləğ və ödəniş', $pay, true];
 $sec[] = ['track', 'İzləmə linki', "Sifarişinizin gedişatını buradan izləyə bilərsiniz:\n" . $trackUrl, true];
 $greet = 'Salam' . (!empty($o['musteri_adi']) ? ' ' . $o['musteri_adi'] : '') . "!\n\nSifarişiniz qəbul edildi.";
@@ -152,19 +153,14 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   </form>
 </section>
 <section class="card" id="notify" style="margin-top:12px<?= !empty($_GET['yeni']) ? ';border-color:#25d366' : '' ?>">
-  <h3 style="margin-top:0"><i class="bi bi-send"></i> Müştəriyə bildiriş</h3>
+ <details<?= !empty($_GET['yeni']) ? ' open' : '' ?>>
+  <summary style="cursor:pointer;font-weight:700;font-size:16px;list-style:none;display:flex;align-items:center;gap:8px"><i class="bi bi-send"></i> Müştəriyə bildiriş (WhatsApp / SMS) <i class="bi bi-chevron-down" style="margin-left:auto"></i></summary>
+  <div style="margin-top:12px"></div>
   <div class="lbl">Mesaja nələr daxil olsun</div>
   <div id="nSecs" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 12px">
     <?php foreach ($sec as $sc): ?>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="<?= axca_h($sc[0]) ?>" <?= $sc[3] ? 'checked' : '' ?>> <?= axca_h($sc[1]) ?></label>
     <?php endforeach; ?>
-  </div>
-  <div class="lbl">Təxmini hazır olma tarixi (təqvimdən seçin, istəyə bağlı)</div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 12px">
-    <input type="date" id="nEta" class="inp" min="<?= date('Y-m-d') ?>" value="<?= axca_h($etaMan['date'] ?? '') ?>">
-    <?php if ($etaSug): ?><button type="button" class="btn ghost" id="nEtaSug" data-d="<?= axca_h($etaSug) ?>">Təklif: <?= axca_h(o_az_date($etaSug)) ?></button><?php endif; ?>
-    <button type="button" class="btn ghost" id="nEtaClr">Təmizlə</button>
-    <span style="font-size:12px;color:var(--text2)">Boş qalsa, mesaja tarix əlavə olunmur.</span>
   </div>
   <div class="lbl">Əlavə mətn (istəyə bağlı)</div>
   <input type="text" id="nExtra" class="inp" style="width:100%" placeholder="Məs: Hazır olma tarixi 20 dekabr, çatdırılma pulsuzdur">
@@ -179,12 +175,12 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <a class="btn ghost" href="<?= axca_h($trackUrl) ?>" target="_blank" rel="noopener"><i class="bi bi-eye"></i> Müştəri səhifəsi</a>
   </div>
   <div style="font-size:12px;color:var(--text2);margin-top:8px">Qeyd qutularını dəyişəndə mesaj yenidən qurulur. Əl ilə yazdığınız dəyişikliklər düymələrə dərhal keçir. WhatsApp açılmırsa "SMS kimi göndər" eyni mesajı telefonun mesaj tətbiqində açır.</div>
+ </details>
 </section>
 <script>
 (function(){
   var greet = <?= json_encode($greet, JSON_UNESCAPED_UNICODE) ?>;
   var secs = <?= json_encode(array_map(fn($x) => ['k' => $x[0], 't' => $x[2]], $sec), JSON_UNESCAPED_UNICODE) ?>;
-  var eta = document.getElementById('nEta'), ay = ['yanvar','fevral','mart','aprel','may','iyun','iyul','avqust','sentyabr','oktyabr','noyabr','dekabr'];
   var ta = document.getElementById('nMsg'), ex = document.getElementById('nExtra'), ph = document.getElementById('nPhone');
   var wa = document.getElementById('waBtn'), sm = document.getElementById('smsBtn');
   function intl(v){ var p=(v||'').replace(/\D/g,''); if(!p) return ''; if(p.indexOf('994')===0) return p; if(p.length===10 && p[0]==='0') return '994'+p.slice(1); if(p.length===9) return '994'+p; return p; }
@@ -192,7 +188,6 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     var on = {}; document.querySelectorAll('#nSecs input').forEach(function(c){ on[c.dataset.k]=c.checked; });
     var parts=[greet], body=[], track='';
     secs.forEach(function(s){ if(!on[s.k]) return; if(s.k==='track') track=s.t; else body.push(s.t); });
-    if(eta.value){ var p=eta.value.split('-'); body.push('Təxmini hazır olma tarixi: '+parseInt(p[2],10)+' '+ay[parseInt(p[1],10)-1]+' '+p[0]); }
     if(body.length) parts.push(body.join('\n'));
     if(ex.value.trim()) parts.push(ex.value.trim());
     if(track) parts.push(track);
@@ -205,9 +200,6 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     sm.href = n ? 'sms:+'+n+'?&body='+t : '#';
   }
   document.querySelectorAll('#nSecs input').forEach(function(c){ c.addEventListener('change', build); });
-  eta.addEventListener('change', build);
-  var sg=document.getElementById('nEtaSug'); if(sg) sg.onclick=function(){ eta.value=sg.dataset.d; build(); };
-  document.getElementById('nEtaClr').onclick=function(){ eta.value=''; build(); };
   ex.addEventListener('input', build); ta.addEventListener('input', links); ph.addEventListener('input', links);
   document.getElementById('cpBtn').onclick = function(){
     var b=this, m=ta.value; (navigator.clipboard ? navigator.clipboard.writeText(m) : Promise.reject()).then(function(){ b.textContent='Kopyalandı ✓'; }, function(){ prompt('Mesajı kopyalayın:', m); });
@@ -218,7 +210,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 <?php endif; ?>
 })();
 </script>
-<?php if (!empty($_GET['eta'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Təxmini hazır olma tarixi yadda saxlandı. Mesaja əlavə etmək üçün bildiriş bölməsindəki təqvimdən tarixi seçin.</div><?php endif; ?>
+<?php if (!empty($_GET['eta'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Təxmini hazır olma tarixi yadda saxlandı. Müştəriyə bildiriş mesajına da əlavə olunur.</div><?php endif; ?>
 <?php if (!empty($_GET['odenis'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Ödəniş əlavə olundu.</div><?php endif; ?>
 <?php if ($flashErr): ?><div class="warn" style="margin-top:12px;background:#fdecea;color:#7f1d1d;border-color:#f5b5b0"><?= axca_h($flashErr) ?></div><?php endif; ?>
 

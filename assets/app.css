@@ -173,3 +173,4 @@ input.mini{max-width:260px}
 .thumbs.big img{width:140px;height:140px}
 .inp{padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
 #nSecs input{accent-color:var(--accent,#257de0)}
+#notify summary::-webkit-details-marker{display:none}#notify details[open] summary .bi-chevron-down{transform:rotate(180deg)}
