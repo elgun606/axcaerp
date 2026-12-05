@@ -5,8 +5,9 @@
  */
 function axca_role_home(string $rol): string {
     static $map = [
-        // modullar elave olunduqca bura yazilir, meselen:
-        // 'admin' => 'admin.php',
+        'admin'      => 'admin.php',
+        'superadmin' => 'admin.php',
+        // yeni modullar elave olunduqca bura yazilir
     ];
     return $map[$rol] ?? 'profil.php';
 }
