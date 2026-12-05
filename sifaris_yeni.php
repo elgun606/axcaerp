@@ -218,6 +218,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
 
         if ($newId > 0) {
+            $ht = trim((string)($_POST['hazir_tarix'] ?? ''));
+            if ($ht !== '') o_eta_set($conn, $newId, $ht, '', (string)($_SESSION['login'] ?? ''));
             if (d_table($conn, 'admin_notifications')) {
                 $code2 = (string)(d_one($conn, "SELECT sifaris_id FROM sifarisler WHERE id=$newId")['sifaris_id'] ?? $newId);
                 $body = "Müştəri: " . ($musteri ?: '-') . "\nTelefon: $telefon\nNöv: " . ($type === 'ready' ? 'Hazır məhsul' : 'Xüsusi istehsal') . "\nAd: $title" . ($avans > 0 ? "\nAvans: " . number_format($avans, 2, '.', '') . ' AZN' : '');
@@ -369,6 +371,8 @@ axca_layout_start('Yeni sifariş', 'orders');
   <section class="card">
     <h3><span class="num">4</span> Qeyd</h3>
     <textarea name="aciqlama" rows="4" placeholder="Əlavə qeydlər, istəklər…"><?= $v('aciqlama') ?></textarea>
+    <label class="lbl" style="display:block;margin-top:12px">Təxmini hazır olma tarixi <span style="color:var(--text2);font-weight:400">(boş qalsa, keçmiş oxşar işlərə görə avtomatik hesablanır)</span></label>
+    <input type="date" name="hazir_tarix" value="<?= $v('hazir_tarix') ?>" min="<?= date('Y-m-d') ?>" class="inp">
   </section>
 </div>
 

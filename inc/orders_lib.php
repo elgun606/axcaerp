@@ -283,3 +283,111 @@ function o_phone_intl(string $raw): string {
     if (strlen($p) === 9) return '994' . $p;
     return $p;
 }
+
+/* ================= Təxmini hazır olma tarixi ================= */
+
+/** Əl ilə yazılan tarix üçün ayrıca cədvəl (köhnə cədvəllərə toxunmur). */
+function o_eta_ensure(mysqli $c): bool {
+    static $ok = null;
+    if ($ok !== null) return $ok;
+    $q = $c->query("SHOW TABLES LIKE 'sifaris_eta'");
+    if ($q && $q->num_rows > 0) return $ok = true;
+    $r = $c->query("CREATE TABLE IF NOT EXISTS sifaris_eta (
+        sifaris_id INT NOT NULL PRIMARY KEY,
+        hazir_tarix DATE NULL,
+        qeyd VARCHAR(255) NULL,
+        updated_by VARCHAR(80) NULL,
+        updated_at DATETIME NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    return $ok = (bool)$r;
+}
+
+/** Əl ilə qoyulmuş tarix: ['date'=>'Y-m-d','note'=>..., 'by'=>...] və ya [] */
+function o_eta_get(mysqli $c, int $id): array {
+    if (!o_eta_ensure($c)) return [];
+    $r = d_one($c, "SELECT hazir_tarix, qeyd, updated_by, updated_at FROM sifaris_eta WHERE sifaris_id=$id LIMIT 1");
+    if (!$r || empty($r['hazir_tarix'])) return [];
+    return ['date' => (string)$r['hazir_tarix'], 'note' => (string)($r['qeyd'] ?? ''), 'by' => (string)($r['updated_by'] ?? ''), 'at' => (string)($r['updated_at'] ?? '')];
+}
+
+/** Tarixi yaz; $date boşdursa silir. */
+function o_eta_set(mysqli $c, int $id, string $date, string $note, string $by): bool {
+    if (!o_eta_ensure($c)) return false;
+    if ($date === '') return (bool)$c->query("DELETE FROM sifaris_eta WHERE sifaris_id=$id");
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) return false;
+    $note = mb_substr($note, 0, 255); $by = mb_substr($by, 0, 80);
+    $st = $c->prepare('INSERT INTO sifaris_eta (sifaris_id, hazir_tarix, qeyd, updated_by, updated_at) VALUES (?,?,?,?,NOW())
+                       ON DUPLICATE KEY UPDATE hazir_tarix=VALUES(hazir_tarix), qeyd=VALUES(qeyd), updated_by=VALUES(updated_by), updated_at=NOW()');
+    if (!$st) return false;
+    $st->bind_param('isss', $id, $date, $note, $by);
+    $ok = $st->execute(); $st->close();
+    return $ok;
+}
+
+/**
+ * Keçmiş oxşar işlərə görə təxmin: oxşar sifarişlərin qəbuldan tamamlanmaya qədər keçən günləri.
+ * Qaytarır: ['days'=>median,'lo'=>25%,'hi'=>75%,'n'=>say,'basis'=>'same'|'shared'|'all'] və ya [].
+ */
+function o_eta_estimate(mysqli $c, array $o): array {
+    $oid = (int)($o['id'] ?? 0);
+    if (($o['order_type'] ?? '') === 'ready') return [];
+    if (!d_table($c, 'is_emri') || !d_table($c, 'is_emri_detallar') || !d_col($c, 'is_emri_detallar', 'tamamlama_tarixi')) return [];
+    $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+    $kat = trim((string)($o['kateqoriya_id'] ?? ''));
+    $ids = array_values(array_filter(array_map('intval', explode(',', $kat))));
+    $base = "s.id <> $oid$del AND s.tarix >= DATE_SUB(NOW(), INTERVAL 3 YEAR) AND (s.order_type='custom' OR s.order_type IS NULL OR s.order_type='')";
+    $levels = [];
+    if ($kat !== '') $levels['same'] = $base . " AND s.kateqoriya_id = '" . $c->real_escape_string($kat) . "'";
+    if ($ids) {
+        $or = [];
+        foreach ($ids as $i) $or[] = "FIND_IN_SET($i, REPLACE(s.kateqoriya_id,' ',''))";
+        $levels['shared'] = $base . ' AND (' . implode(' OR ', $or) . ')';
+    }
+    $levels['all'] = $base;
+    foreach ($levels as $basis => $where) {
+        $rows = d_rows($c, "SELECT s.tarix AS t, f.fin FROM sifarisler s
+            JOIN (SELECT e.sifaris_id, MAX(d.tamamlama_tarixi) AS fin FROM is_emri e JOIN is_emri_detallar d ON d.is_emri_id=e.id
+                  WHERE d.tamamlama_tarixi IS NOT NULL GROUP BY e.sifaris_id) f ON f.sifaris_id = s.id
+            WHERE $where ORDER BY s.id DESC LIMIT 80");
+        $days = [];
+        foreach ($rows as $r) {
+            $a = strtotime((string)$r['t']); $b = strtotime((string)$r['fin']);
+            if (!$a || !$b || $b < $a) continue;
+            $d = (int)ceil(($b - $a) / 86400);
+            if ($d >= 1 && $d <= 150) $days[] = $d;
+        }
+        if (count($days) >= 3) {
+            sort($days);
+            $q = function (float $p) use ($days) { $i = (int)round($p * (count($days) - 1)); return $days[$i]; };
+            return ['days' => $q(0.5), 'lo' => $q(0.25), 'hi' => max($q(0.75), $q(0.5)), 'n' => count($days), 'basis' => $basis];
+        }
+    }
+    return [];
+}
+
+/** Müştəriyə göstəriləcək nəticə: ['type'=>'manual'|'auto', 'from'=>Y-m-d, 'to'=>Y-m-d, ...] və ya [] */
+function o_eta_public(mysqli $c, array $o): array {
+    $id = (int)($o['id'] ?? 0);
+    $m = o_eta_get($c, $id);
+    if ($m) return ['type' => 'manual', 'from' => $m['date'], 'to' => $m['date'], 'note' => $m['note']];
+    $e = o_eta_estimate($c, $o);
+    if (!$e) return [];
+    $start = strtotime((string)($o['tarix'] ?? 'now')) ?: time();
+    $from = $start + $e['lo'] * 86400; $to = $start + $e['hi'] * 86400;
+    $today = strtotime(date('Y-m-d'));
+    if ($to < $today) { $shift = $today + 86400 - $to; $from += $shift; $to += $shift; } // gecikibsə: sabahdan etibarən
+    elseif ($from < $today) $from = $today;
+    return ['type' => 'auto', 'from' => date('Y-m-d', $from), 'to' => date('Y-m-d', $to), 'n' => $e['n'], 'days' => $e['days']];
+}
+
+function o_az_date(string $ymd): string {
+    $ay = ['', 'yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avqust', 'sentyabr', 'oktyabr', 'noyabr', 'dekabr'];
+    $t = strtotime($ymd); if (!$t) return '';
+    return (int)date('j', $t) . ' ' . $ay[(int)date('n', $t)] . ' ' . date('Y', $t);
+}
+function o_az_range(string $a, string $b): string {
+    if ($a === $b) return o_az_date($a);
+    $ta = strtotime($a); $tb = strtotime($b);
+    if (date('Y-m', $ta) === date('Y-m', $tb)) return (int)date('j', $ta) . '–' . o_az_date($b);
+    return o_az_date($a) . ' – ' . o_az_date($b);
+}

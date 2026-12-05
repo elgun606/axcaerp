@@ -116,7 +116,9 @@ if ($o) {
     $slug = strtolower((string)($o['status_slug'] ?? ''));
     $adminTitle = $stMap[$slug]['title'] ?? '';
     $pct = $nst ? (int)round($done / $nst * 100) : 0;
-    $data = compact('stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
+    $eta = ($statusKey === 'done') ? [] : o_eta_public($conn, $o);
+    $etaNote = ($eta && $eta['type'] === 'manual') ? (string)$eta['note'] : '';
+    $data = compact('eta', 'etaNote', 'stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
 }
 function iz_money(float $v): string { return number_format($v, 2, ',', ' ') . ' ₼'; }
 function iz_num($v): string { return rtrim(rtrim(number_format((float)$v, 1, '.', ''), '0'), '.'); }
@@ -177,6 +179,13 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <?php endif; ?>
     <?php if (iz_dt($last) !== ''): ?><div><small>Son yenilənmə: <?= ih(iz_dt($last)) ?></small></div><?php endif; ?>
   </div>
+
+  <?php if ($eta): ?><div class="c" style="text-align:center">
+    <h2>Təxmini hazır olma tarixi</h2>
+    <div style="font-size:22px;font-weight:800"><?= ih(o_az_range($eta['from'], $eta['to'])) ?></div>
+    <div style="color:var(--t2);font-size:13px;margin-top:4px"><?= $eta['type'] === 'auto' ? 'Oxşar işlərin orta icra müddətinə əsasən hesablanıb. Dəqiq tarix dəyişə bilər.' : 'Tarix dəyişərsə sizə bildirəcəyik.' ?></div>
+    <?php if ($etaNote !== ''): ?><div class="notes" style="text-align:left"><?= ih($etaNote) ?></div><?php endif; ?>
+  </div><?php endif; ?>
 
   <div class="c"><h2>Sifariş məlumatı</h2>
     <div class="kv"><span>Məhsul</span><b><?= ih($prod !== '' ? $prod : '—') ?><?= $miq > 1 ? ' × ' . (int)$miq : '' ?></b></div>

@@ -47,6 +47,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'p
     }
 }
 
+/* ---------- təxmini hazır olma tarixi ---------- */
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'eta') {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) $flashErr = 'Sessiya xətası, səhifəni yeniləyin.';
+    else {
+        $d = trim((string)($_POST['hazir_tarix'] ?? ''));
+        if (isset($_POST['clear'])) $d = '';
+        if (o_eta_set($conn, $id, $d, (string)($_POST['eta_qeyd'] ?? ''), (string)($_SESSION['login'] ?? ''))) { header('Location: sifaris_bax.php?id=' . $id . '&eta=1'); exit; }
+        $flashErr = 'Tarix saxlanmadı (tarix formatı və ya cədvəl xətası).';
+    }
+}
+
 /* ---------- məlumatlar ---------- */
 $stMap = o_status_map($conn);
 $prodName = '';
@@ -83,6 +94,11 @@ if (d_table($conn, 'sifaris_hesabat_bolmeleri') && d_table($conn, 'hesabat_bolme
 $code = (string)($o['sifaris_id'] ?? $id);
 $phone = o_phone_intl((string)($o['telefon'] ?? ''));
 $trackUrl = o_track_url($id, $code);
+$etaMan = o_eta_get($conn, $id);
+$etaEst = o_eta_estimate($conn, $o);
+$etaPub = o_eta_public($conn, $o);
+$etaSug = '';
+if ($etaEst) $etaSug = date('Y-m-d', max(strtotime(date('Y-m-d')) + 86400, (strtotime((string)($o['tarix'] ?? 'now')) ?: time()) + $etaEst['days'] * 86400));
 $specs = [];
 foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $k => $lab) if ((float)($o[$k] ?? 0) > 0) $specs[] = $lab . ': ' . rtrim(rtrim(number_format((float)$o[$k], 1, '.', ''), '0'), '.') . ' sm';
 
@@ -102,6 +118,7 @@ if (trim((string)($o['unvan'] ?? '')) !== '') $sec[] = ['addr', 'Ünvan', 'Ünva
 if ($stTitle !== '') $sec[] = ['status', 'Status', 'Status: ' . $stTitle, false];
 $sec[] = ['date', 'Qəbul tarixi', 'Qəbul tarixi: ' . substr((string)($o['tarix'] ?? ''), 0, 10), false];
 $pay = 'Ümumi məbləğ: ' . $fmt($total) . "\n" . ($paid > 0 ? 'Ödənilib: ' . $fmt($paid) . "\n" : '') . 'Qalıq: ' . $fmt($left);
+if ($etaPub) $sec[] = ['eta', 'Təxmini hazır olma', 'Təxmini hazır olma tarixi: ' . o_az_range($etaPub['from'], $etaPub['to']), true];
 $sec[] = ['pay', 'Məbləğ və ödəniş', $pay, true];
 $sec[] = ['track', 'İzləmə linki', "Sifarişinizin gedişatını buradan izləyə bilərsiniz:\n" . $trackUrl, true];
 $greet = 'Salam' . (!empty($o['musteri_adi']) ? ' ' . $o['musteri_adi'] : '') . "!\n\nSifarişiniz qəbul edildi.";
@@ -118,6 +135,23 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 </div>
 
 <?php if (!empty($_GET['yeni'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Sifariş yaradıldı. Kod: <b><?= axca_h($code) ?></b></div><?php endif; ?>
+<section class="card" style="margin-top:12px">
+  <h3 style="margin-top:0"><i class="bi bi-calendar-check"></i> Təxmini hazır olma tarixi</h3>
+  <div style="font-size:14px;margin-bottom:10px">
+    <?php if ($etaMan): ?>Müştəriyə göstərilir: <b><?= axca_h(o_az_date($etaMan['date'])) ?></b> <span style="color:var(--text2)">(əl ilə<?= $etaMan['by'] !== '' ? ', ' . axca_h($etaMan['by']) : '' ?>)</span>
+    <?php elseif ($etaPub): ?>Müştəriyə göstərilir: <b><?= axca_h(o_az_range($etaPub['from'], $etaPub['to'])) ?></b> <span style="color:var(--text2)">(avtomatik, <?= (int)$etaPub['n'] ?> oxşar işə əsasən)</span>
+    <?php else: ?><span style="color:var(--text2)">Tarix yoxdur. Oxşar iş tapılmadı, əl ilə yazın.</span><?php endif; ?>
+  </div>
+  <?php if ($etaEst): ?><div class="notes" style="margin-bottom:10px">Keçmiş oxşar işlər (<?= (int)$etaEst['n'] ?> ədəd<?= $etaEst['basis'] === 'same' ? ', eyni kateqoriya' : ($etaEst['basis'] === 'shared' ? ', ortaq kateqoriya' : ', bütün xüsusi işlər') ?>) orta hesabla <b><?= (int)$etaEst['days'] ?> günə</b> hazır olub (adətən <?= (int)$etaEst['lo'] ?>–<?= (int)$etaEst['hi'] ?> gün). Təklif: <b><?= axca_h(o_az_date($etaSug)) ?></b></div><?php endif; ?>
+  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="eta">
+    <div><div class="lbl">Tarix</div><input type="date" name="hazir_tarix" id="etaDate" class="inp" value="<?= axca_h($etaMan['date'] ?? '') ?>"></div>
+    <div style="flex:1;min-width:180px"><div class="lbl">Müştəri üçün qeyd (istəyə bağlı)</div><input type="text" name="eta_qeyd" class="inp" style="width:100%" maxlength="255" value="<?= axca_h($etaMan['note'] ?? '') ?>" placeholder="Məs: material gec gələrsə 2 gün uzana bilər"></div>
+    <button class="btn" type="submit"><i class="bi bi-check2"></i> Saxla</button>
+    <?php if ($etaSug): ?><button class="btn ghost" type="button" onclick="document.getElementById('etaDate').value='<?= axca_h($etaSug) ?>'">Təklifi qoy</button><?php endif; ?>
+    <?php if ($etaMan): ?><button class="btn ghost" type="submit" name="clear" value="1">Sil (avtomatik olsun)</button><?php endif; ?>
+  </form>
+</section>
 <section class="card" id="notify" style="margin-top:12px<?= !empty($_GET['yeni']) ? ';border-color:#25d366' : '' ?>">
   <h3 style="margin-top:0"><i class="bi bi-send"></i> Müştəriyə bildiriş</h3>
   <div class="lbl">Mesaja nələr daxil olsun</div>
@@ -173,6 +207,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 <?php endif; ?>
 })();
 </script>
+<?php if (!empty($_GET['eta'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Təxmini hazır olma tarixi yadda saxlandı. Bildiriş mesajına əlavə etmək üçün aşağıdan "Təxmini hazır olma" qutusunu işarələyin.</div><?php endif; ?>
 <?php if (!empty($_GET['odenis'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Ödəniş əlavə olundu.</div><?php endif; ?>
 <?php if ($flashErr): ?><div class="warn" style="margin-top:12px;background:#fdecea;color:#7f1d1d;border-color:#f5b5b0"><?= axca_h($flashErr) ?></div><?php endif; ?>
 
