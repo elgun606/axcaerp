@@ -55,7 +55,11 @@ function tk_ensure(mysqli $c): bool {
     }
     st_ensure($c);
     // şablonda sonradan masa seçilibsə, hələ bitməmiş mövcud tapşırıqlar da həmin masaya düşsün
-    if ($a && $b) $c->query("UPDATE sifaris_tapshiriq t JOIN kateqoriya_is_emrleri k ON k.id=t.sablon_id SET t.stansiya_id=k.stansiya_id WHERE t.status<>'bitdi' AND k.stansiya_id>0 AND t.stansiya_id<>k.stansiya_id");
+    if ($a && $b) {
+        // şablon silinib yenidən yaradılıbsa (id dəyişib), eyni kateqoriya + eyni ad (slug) ilə tap
+        $c->query("UPDATE sifaris_tapshiriq t JOIN kateqoriya_is_emrleri k ON k.kateqoriya_id=t.kateqoriya_id AND k.nov=t.nov AND k.nov<>'' AND k.son=t.son SET t.stansiya_id=k.stansiya_id WHERE t.status<>'bitdi' AND k.stansiya_id>0 AND t.stansiya_id<>k.stansiya_id");
+        $c->query("UPDATE sifaris_tapshiriq t JOIN kateqoriya_is_emrleri k ON k.id=t.sablon_id SET t.stansiya_id=k.stansiya_id WHERE t.status<>'bitdi' AND k.stansiya_id>0 AND t.stansiya_id<>k.stansiya_id");
+    }
     return $ok = (bool)($a && $b);
 }
 
