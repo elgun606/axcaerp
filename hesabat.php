@@ -264,7 +264,7 @@ document.querySelectorAll('[data-b]').forEach(function(c){c.onclick=function(){v
 
 /* ---------- lövhə üzərində bölmə: rəf alqoritmi + əl ilə sürüşdürmə ---------- */
 var LAY={boards:[],manual:false,bad:[]};
-function cfg(){return {bw:+$('lw').value||2800,bh:+$('lh').value||2070,kerf:Math.max(0,+$('kerf').value||0),trim:Math.max(0,+$('trim').value||0),yon:$('yon').value,rot:$('rot').checked&&!$('tex').checked,tex:$('tex').checked?$('texdir').value:''};}
+function cfg(){return {bw:+$('lw').value||2800,bh:+$('lh').value||2070,kerf:Math.max(0,+$('kerf').value||0),trim:Math.max(0,+$('trim').value||0),yon:$('yon').value,rot:$('rot').checked,tex:$('tex').checked?$('texdir').value:''};}
 function fitsB(w,h,c){return w<=c.bw-2*c.trim&&h<=c.bh-2*c.trim;}
 function pieceList(c){
   var list=[],bad=[];
@@ -436,7 +436,6 @@ $('boards').addEventListener('dblclick',function(e){
 });
 function relayout(){syncLayout(true);drawMap();$('sL').textContent=LAY.boards.length;save();}
 $('relay').onclick=function(){if(LAY.manual&&!confirm('Əl ilə edilən düzəlişlər silinsin və avtomatik yerləşdirilsin?'))return;relayout();};
-$('tex').addEventListener('change',function(){$('rot').disabled=$('tex').checked;if($('tex').checked)$('rot').checked=false;});
 ['tex','texdir'].forEach(function(id){$(id).addEventListener('change',function(){drawMap();save();});});
 ['kerf','trim','yon','rot'].forEach(function(id){$(id).onchange=function(){if(LAY.manual&&!confirm('Əl ilə düzəlişlər silinib avtomatik yenidən yerləşdirilsin?')){return;}relayout();};});
 
@@ -493,7 +492,7 @@ $('send').onclick=function(){
   try{localStorage.removeItem(KEY)}catch(e){}
   $('f').submit();
 };
-try{var d=JSON.parse(localStorage.getItem(KEY)||'null');if(d&&d.rows&&d.rows.length){rows=d.rows;if(d.mat&&+d.mat)$('mat').value=d.mat;if(d.lw)$('lw').value=d.lw;if(d.lh)$('lh').value=d.lh;if(d.kerf!==undefined)$('kerf').value=d.kerf;if(d.trim!==undefined)$('trim').value=d.trim;if(d.yon)$('yon').value=d.yon;$('rot').checked=!!d.rot;$('tex').checked=!!d.tex;if(d.texdir)$('texdir').value=d.texdir;$('rot').disabled=$('tex').checked;if(d.lay&&d.lay.length){LAY.boards=d.lay;LAY.manual=true;}$('qeyd').value=d.q||'';$('vmsg').textContent='Yarımçıq qaralama bərpa olundu ('+rows.length+' sıra).';}}catch(e){}
+try{var d=JSON.parse(localStorage.getItem(KEY)||'null');if(d&&d.rows&&d.rows.length){rows=d.rows;if(d.mat&&+d.mat)$('mat').value=d.mat;if(d.lw)$('lw').value=d.lw;if(d.lh)$('lh').value=d.lh;if(d.kerf!==undefined)$('kerf').value=d.kerf;if(d.trim!==undefined)$('trim').value=d.trim;if(d.yon)$('yon').value=d.yon;$('rot').checked=!!d.rot;$('tex').checked=!!d.tex;if(d.texdir)$('texdir').value=d.texdir;if(d.lay&&d.lay.length){LAY.boards=d.lay;LAY.manual=true;}$('qeyd').value=d.q||'';$('vmsg').textContent='Yarımçıq qaralama bərpa olundu ('+rows.length+' sıra).';}}catch(e){}
 paintBand();refresh();$('en').focus();
 })();
 </script>
