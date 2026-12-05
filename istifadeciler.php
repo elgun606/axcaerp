@@ -16,6 +16,13 @@ $ok = ''; $err = '';
 if (!empty($_SESSION['us_flash'])) { $ok = (string)$_SESSION['us_flash']; unset($_SESSION['us_flash']); }
 function us_back(string $m): void { $_SESSION['us_flash'] = $m; header('Location: istifadeciler.php'); exit; }
 
+/** Rolu user_roles_list-dən və iş əmri şablonlarından çıxar (müqayisə PHP-də, İ/I fərqi olmasın). */
+function us_role_delete(mysqli $c, string $nn): void {
+    if (d_table($c, 'user_roles_list')) foreach (d_rows($c, 'SELECT id, rol FROM user_roles_list') as $r) if (tk_role_norm((string)$r['rol']) === $nn) $c->query('DELETE FROM user_roles_list WHERE id=' . (int)$r['id']);
+    foreach (['kateqoriya_is_emrleri', 'sifaris_tapshiriq'] as $t) if (d_table($c, $t)) foreach (d_rows($c, "SELECT id, rollar FROM $t WHERE rollar LIKE '%|" . $c->real_escape_string($nn) . "|%'") as $r)
+        $c->query("UPDATE $t SET rollar='" . $c->real_escape_string(tk_roles_pack(array_diff(tk_roles_unpack((string)$r['rollar']), [$nn]))) . "' WHERE id=" . (int)$r['id']);
+}
+
 function us_forget(mysqli $c, int $uid): void {
     foreach (['kateqoriya_is_emrleri', 'sifaris_tapshiriq'] as $t) {
         if (!d_table($c, $t)) continue;
@@ -42,32 +49,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         } elseif ($do === 'role_del_bulk') {
             $names = array_values(array_unique(array_map('strval', (array)($_POST['rol_names'] ?? []))));
             $done = 0;
+            $hold = tk_role_holders($conn);
             foreach ($names as $rn) {
                 $nn = tk_role_norm($rn);
-                if ($nn === '' || in_array($nn, ['admin', 'superadmin', 'usta'], true)) continue;
-                $en = $conn->real_escape_string($nn);
-                $held = (int)(d_one($conn, "SELECT COUNT(*) n FROM users WHERE LOWER(TRIM(rol))='$en'")['n'] ?? 0)
-                      + ($hasUR ? (int)(d_one($conn, "SELECT COUNT(*) n FROM user_roles WHERE LOWER(TRIM(rol))='$en'")['n'] ?? 0) : 0);
-                if ($held > 0) continue;
-                $conn->query("DELETE FROM user_roles_list WHERE LOWER(TRIM(rol))='$en'");
-                foreach (['kateqoriya_is_emrleri', 'sifaris_tapshiriq'] as $t) if (d_table($conn, $t)) foreach (d_rows($conn, "SELECT id, rollar FROM $t WHERE rollar LIKE '%|$en|%'") as $r)
-                    $conn->query("UPDATE $t SET rollar='" . $conn->real_escape_string(tk_roles_pack(array_diff(tk_roles_unpack((string)$r['rollar']), [$nn]))) . "' WHERE id=" . (int)$r['id']);
-                $done++;
+                if ($nn === '' || in_array($nn, ['admin', 'superadmin', 'usta'], true) || ($hold[$nn] ?? 0) > 0) continue;
+                us_role_delete($conn, $nn); $done++;
             }
             us_back($done > 0 ? $done . ' istifadəsiz rol silindi.' : 'Silinəcək istifadəsiz rol tapılmadı.');
         } elseif ($do === 'role_del') {
             $rn = (string)($_POST['rol_ad'] ?? ''); $nn = tk_role_norm($rn);
-            $esc = $conn->real_escape_string($rn);
-            $held = (int)(d_one($conn, "SELECT COUNT(*) n FROM users WHERE LOWER(TRIM(rol))='" . $conn->real_escape_string($nn) . "'")['n'] ?? 0)
-                  + ($hasUR ? (int)(d_one($conn, "SELECT COUNT(*) n FROM user_roles WHERE LOWER(TRIM(rol))='" . $conn->real_escape_string($nn) . "'")['n'] ?? 0) : 0);
+            $held = tk_role_holders($conn)[$nn] ?? 0;
             if (in_array($nn, ['admin', 'superadmin', 'usta'], true)) $err = 'Sistem rolunu silmək olmaz.';
             elseif ($held > 0) $err = 'Bu rolu hələ ' . $held . ' istifadəçi daşıyır. Əvvəl onları dəyişin.';
-            else {
-                $conn->query("DELETE FROM user_roles_list WHERE LOWER(TRIM(rol))='" . $conn->real_escape_string($nn) . "'");
-                foreach (['kateqoriya_is_emrleri', 'sifaris_tapshiriq'] as $t) if (d_table($conn, $t)) foreach (d_rows($conn, "SELECT id, rollar FROM $t WHERE rollar LIKE '%|" . $conn->real_escape_string($nn) . "|%'") as $r)
-                    $conn->query("UPDATE $t SET rollar='" . $conn->real_escape_string(tk_roles_pack(array_diff(tk_roles_unpack((string)$r['rollar']), [$nn]))) . "' WHERE id=" . (int)$r['id']);
-                us_back('Rol silindi: ' . $rn . ' (iş əmri şablonlarından da çıxarıldı).');
-            }
+            else { us_role_delete($conn, $nn); us_back('Rol silindi: ' . $rn . ' (iş əmri şablonlarından da çıxarıldı).'); }
         } elseif ($do === 'save') {
             $id = (int)($_POST['id'] ?? 0);
             $login = trim((string)($_POST['login'] ?? ''));

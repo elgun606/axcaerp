@@ -90,7 +90,11 @@ function tk_user_names(array $users, string $csv): string {
 }
 
 /** Rol adını müqayisə üçün normallaşdır ("Sex Rəisi " -> "sex rəisi"). */
-function tk_role_norm(string $r): string { return trim(preg_replace('/\s+/u', ' ', mb_strtolower($r, 'UTF-8'))); }
+function tk_role_norm(string $r): string {
+    // Azərbaycan hərfləri: İ/I/ı hamısı "i" sayılır (LAMİNANT = Laminant = LAMINANT), birləşən nöqtə atılır
+    $r = str_replace(["\u{0307}", 'İ', 'I', 'ı'], ['', 'i', 'i', 'i'], $r);
+    return trim(preg_replace('/\s+/u', ' ', mb_strtolower($r, 'UTF-8')));
+}
 
 /** ['Sex rəisi','Dizayner'] -> '|sex rəisi|dizayner|'  (LIKE ilə axtarmaq üçün) */
 function tk_roles_pack(array $roles): string {
@@ -126,9 +130,9 @@ function tk_recipients(mysqli $c, string $ustaCsv, string $rollarPacked): array 
     $ids = array_filter(array_map('intval', explode(',', $ustaCsv)));
     $roles = tk_roles_unpack($rollarPacked);
     if ($roles) {
-        $in = implode(',', array_map(fn($r) => "'" . $c->real_escape_string($r) . "'", $roles));
-        foreach (d_rows($c, "SELECT id FROM users WHERE LOWER(TRIM(rol)) IN ($in)" . (in_array('admin', $roles, true) ? " OR LOWER(TRIM(rol))='superadmin'" : '')) as $r) $ids[] = (int)$r['id'];
-        if (d_table($c, 'user_roles') && d_col($c, 'user_roles', 'user_id')) foreach (d_rows($c, "SELECT DISTINCT user_id FROM user_roles WHERE LOWER(TRIM(rol)) IN ($in)") as $r) $ids[] = (int)$r['user_id'];
+        if (in_array('admin', $roles, true)) $roles[] = 'superadmin';
+        foreach (d_rows($c, 'SELECT id, rol FROM users') as $r) if (in_array(tk_role_norm((string)$r['rol']), $roles, true)) $ids[] = (int)$r['id'];
+        if (d_table($c, 'user_roles') && d_col($c, 'user_roles', 'user_id')) foreach (d_rows($c, 'SELECT user_id, rol FROM user_roles') as $r) if (in_array(tk_role_norm((string)$r['rol']), $roles, true)) $ids[] = (int)$r['user_id'];
     }
     $ids = array_values(array_unique(array_filter($ids)));
     if (!$ids) return [];
