@@ -177,11 +177,44 @@ function st_report_type(string $nov): string {
     return in_array($t, ['laminant', 'mdf'], true) ? $t : '';
 }
 
+/**
+ * Boyaxana mərhələsi (addımın adının slug-ına görə). Qaytarır və ya null:
+ * key, mat (mdf|metal), kind (cila|boya), label, no, total, color, icon, hint, next_old / prev_old (köhnə sifariş statusu, yalnız MDF)
+ * MDF: 1 ön cila → 2 astar (ön boya) → 3 son cila → 4 son boya. Metal: 1 ön cila → 2 son cila → 3 boya.
+ */
+function st_paint_stage(string $nov): ?array {
+    static $defs = [
+        'mdf_on_cila'    => ['mdf', 'cila', 'MDF ön cila', 1, '#7c3aed', 'bi-stars', 'Səthi zımparalayıb hamarlayın. Bitəndə iş astar boyaya keçir.', 'mdf_astar_boya', ''],
+        'mdf_astar'      => ['mdf', 'boya', 'MDF astar (ön boya)', 2, '#d97706', 'bi-palette', 'Astar boyanı vurun, qurumağa buraxın. Bitəndə iş son cilaya keçir.', 'mdf_son_cila', 'mdf_on_cila'],
+        'mdf_son_cila'   => ['mdf', 'cila', 'MDF son cila', 3, '#2563eb', 'bi-stars', 'Astarın üzərini incə cilalayın. Bitəndə iş son boyaya keçir.', 'mdf_son_boya', 'mdf_astar_boya'],
+        'mdf_son_boya'   => ['mdf', 'boya', 'MDF son boya', 4, '#dc2626', 'bi-palette-fill', 'Sifarişdəki rəngdə son boyanı vurun. Bitəndə iş son yığıma keçir.', 'mdf_son_yigim', 'mdf_son_cila'],
+        'metal_on_cila'  => ['metal', 'cila', 'Metal ön cila', 1, '#64748b', 'bi-stars', 'Metal detalları ilk cilalayın. Bitəndə növbəti mərhələ açılır.', '', ''],
+        'metal_son_cila' => ['metal', 'cila', 'Metal son cila', 2, '#0891b2', 'bi-stars', 'Qaynaqdan sonra metalı son cilalayın.', '', ''],
+        'metal_boya'     => ['metal', 'boya', 'Metal boya', 3, '#b45309', 'bi-palette-fill', 'Sifarişdəki rəngdə metalı boyayın.', '', ''],
+    ];
+    $key = null;
+    if (str_starts_with($nov, 'mdf_')) {
+        if (str_contains($nov, 'son_boya')) $key = 'mdf_son_boya';
+        elseif (str_contains($nov, 'son_cila')) $key = 'mdf_son_cila';
+        elseif (str_contains($nov, 'on_cila')) $key = 'mdf_on_cila';
+        elseif (str_contains($nov, 'astar') || str_contains($nov, 'on_boya') || str_contains($nov, 'boya')) $key = 'mdf_astar';
+    } elseif (str_starts_with($nov, 'metal_')) {
+        if (str_contains($nov, 'son_cila')) $key = 'metal_son_cila';
+        elseif (str_contains($nov, 'on_cila')) $key = 'metal_on_cila';
+        elseif (str_contains($nov, 'boya')) $key = 'metal_boya';
+    }
+    if ($key === null) return null;
+    $d = $defs[$key]; $total = count(array_filter($defs, fn($x) => $x[0] === $d[0]));
+    $all = []; foreach ($defs as $k => $x) if ($x[0] === $d[0]) $all[$k] = ['label' => $x[2], 'no' => $x[3], 'color' => $x[4]];
+    return ['key' => $key, 'mat' => $d[0], 'kind' => $d[1], 'label' => $d[2], 'no' => $d[3], 'total' => $total, 'color' => $d[4], 'icon' => $d[5], 'hint' => $d[6], 'next_old' => $d[7], 'prev_old' => $d[8], 'all' => $all];
+}
+
 /** Tapşırığın xüsusi ekranı: [fayl, düymə yazısı, "ekransız bitir" yazısı] və ya null. */
 function st_task_screen(string $nov): ?array {
     if (st_report_type($nov) !== '') return ['hesabat.php', 'Hesabatı doldur', 'Hesabatsız bitir'];
     if (str_ends_with($nov, '_kesim') && in_array(substr($nov, 0, -6), ['laminant', 'mdf'], true)) return ['kesim.php', 'Kəsim siyahısını aç', 'Kəsimi əl ilə bitir'];
     if (str_ends_with($nov, '_pvs') && in_array(substr($nov, 0, -4), ['laminant', 'mdf'], true)) return ['pvs.php', 'PVS siyahısını aç', 'PVS-i əl ilə bitir'];
+    if (st_paint_stage($nov) !== null) return ['boya.php', 'Mərhələni aç', 'Əl ilə bitir'];
     if (str_contains($nov, 'catdirilma')) return ['catdirilma.php', 'Çatdırılma masasını aç', 'Əl ilə bitir'];
     if (str_ends_with($nov, '_yigim')) return ['yigim.php', 'Yığım təlimatını aç', 'Yığımı əl ilə bitir'];
     return null;

@@ -142,8 +142,10 @@ h4{margin:6px 0 0;color:#94a3b8;font-weight:600;font-size:16px;text-transform:up
     $specs = []; foreach (['en' => 'En', 'derinlik' => 'Dər.', 'hundurluk' => 'Hünd.'] as $k => $l) if ((float)($t[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$t[$k], 1, '.', ''), '0'), '.');
     $col = array_filter([trim((string)($t['metal_rengi'] ?? '')), trim((string)($t['laminant_rengi'] ?? ''))]);
   ?>
-  <div class="task <?= $run ? 'run' : 'go' ?>">
+  <?php $ps = st_paint_stage((string)$t['nov']); ?>
+  <div class="task <?= $run ? 'run' : 'go' ?>"<?= $ps ? ' style="border-left:12px solid ' . axca_h($ps['color']) . '"' : '' ?>>
     <div class="row"><h2><?= axca_h($t['ad']) ?></h2>
+      <?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><i class="bi <?= axca_h($ps['icon']) ?>"></i> <?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?>
       <span class="pill" style="background:<?= $run ? '#1d4f9a' : '#7a3a10' ?>"><?= $run ? 'İcrada' : 'Sırası çatıb' ?></span>
       <span style="margin-left:auto;font-size:22px">Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
     <div class="meta">
@@ -166,7 +168,8 @@ h4{margin:6px 0 0;color:#94a3b8;font-weight:600;font-size:16px;text-transform:up
 
   <?php if ($next): ?><h4>Növbəti işlər (<?= count($next) ?>)</h4>
   <?php foreach ($next as $t): ?>
-    <div class="task next"><div class="row"><h3><?= axca_h($t['ad']) ?></h3><span class="pill" style="background:#334155">Gözləyir</span>
+    <?php $ps = st_paint_stage((string)$t['nov']); ?>
+    <div class="task next"<?= $ps ? ' style="border-left:12px solid ' . axca_h($ps['color']) . '"' : '' ?>><div class="row"><h3><?= axca_h($t['ad']) ?></h3><?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?><span class="pill" style="background:#334155">Gözləyir</span>
       <span style="margin-left:auto">Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
       <div class="meta" style="font-size:15px"><?= axca_h($t['pname']) ?> · əvvəlki mərhələ bitəndən sonra aktiv olacaq</div></div>
   <?php endforeach; endif; ?>
