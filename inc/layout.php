@@ -1,32 +1,111 @@
 <?php
-/** Ortaq səhifə çərçivəsi: yuxarı menyu. Yeni modul əlavə olunanda $AXCA_NAV-a bir sətir əlavə edin. */
+/**
+ * Ortaq səhifə çərçivəsi (köhnə AXCA yan menyusu).
+ * Yeni modul hazır olanda $href dəyərini yazın: null olan bəndlər "tezliklə" kimi görünür.
+ */
 function axca_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
-function axca_layout_start(string $title, string $active = ''): void {
-    $nav = [
-        'dashboard' => ['admin.php',  'Dashboard'],
-        'profil'    => ['profil.php', 'Profil'],
+/** [kateqoriya => [[açar, href|null, ad, ikon], ...]] */
+function axca_menu(): array {
+    return [
+        'Əsas' => [
+            ['dashboard',  'admin.php', 'Dashboard',        'bi-speedometer2'],
+            ['izle',       null,        'Sifariş İzlə',     'bi-eye'],
+            ['tg',         null,        'Telegram Bot',     'bi-telegram'],
+        ],
+        'İdarəetmə' => [
+            ['orders',     null, 'Sifarişlər',        'bi-cart'],
+            ['sales',      null, 'Satışlar',          'bi-bag'],
+            ['xerc',       null, 'Xərclər',          'bi-wallet2'],
+            ['workflow',   null, 'Status/Workflow',   'bi-diagram-3'],
+            ['isiq',       null, 'İşıq Pulunu Hesabla','bi-lightbulb'],
+        ],
+        'İstehsalat (Sex)' => [
+            ['bas_usta',   null, 'Baş Usta Paneli',   'bi-person-workspace'],
+            ['metal_kes',  null, 'Metal Kəsim',       'bi-scissors'],
+            ['metal_cila', null, 'Metal Ön Cila',     'bi-stars'],
+            ['qaynaq',     null, 'Metal Qaynaq',      'bi-fire'],
+            ['ucila',      null, 'Universal Cila',    'bi-gem'],
+            ['boya',       null, 'Boya Paneli',       'bi-palette-fill'],
+            ['lam_kesim',  null, 'Laminant Kəsim',    'bi-bounding-box'],
+            ['lam_pvs',    null, 'Laminant Pvs',      'bi-layers-half'],
+            ['yigim',      null, 'Yığım Panel',       'bi-tools'],
+        ],
+        'Anbar & Material' => [
+            ['anbarlar',   null, 'Anbarlar',          'bi-box-seam'],
+            ['materiallar',null, 'Materiallar',       'bi-layers'],
+            ['products',   null, 'Hazır Məhsullar',   'bi-handbag'],
+            ['transfer',   null, 'Köçürmələr',        'bi-arrow-left-right'],
+            ['geri',       null, 'Geri Qaytarma',     'bi-arrow-counterclockwise'],
+        ],
+        'Maliyyə & HR' => [
+            ['maas',       null, 'İşçi Maaşları',     'bi-cash-coin'],
+            ['giris',      null, 'Giriş-Çıxış',       'bi-clock-history'],
+            ['isci_hes',   null, 'İşçi Hesabatı',     'bi-clipboard-data'],
+            ['umumi',      null, 'Ümumi Hesabat',     'bi-graph-up-arrow'],
+        ],
+        'Ayarlar' => [
+            ['kateqoriya', null, 'Kateqoriyalar',     'bi-tags'],
+            ['sablon',     null, 'Şablonlar',         'bi-file-code'],
+            ['terminal',   null, 'Terminal Kodları',  'bi-qr-code'],
+        ],
     ];
-    $login = (string)($_SESSION['login'] ?? '');
+}
+
+function axca_layout_start(string $title, string $active = ''): void {
+    $login = (string)($_SESSION['login'] ?? 'Admin');
     ?><!DOCTYPE html>
 <html lang="az"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f172a">
 <title><?= axca_h($title) ?> · AXCA</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 <link rel="stylesheet" href="assets/app.css">
 </head><body>
-<div class="topbar">
-  <span class="brand">AXCA</span>
-  <?php foreach ($nav as $k => [$href, $label]): ?>
-    <a href="<?= axca_h($href) ?>" class="<?= $k === $active ? 'active' : '' ?>"><?= axca_h($label) ?></a>
+<div class="sidebar-overlay" id="overlay"></div>
+<div class="sidebar" id="sidebar">
+  <div class="sidebar-header"><i class="bi bi-grid-1x2-fill"></i> AXCA ERP</div>
+  <?php foreach (axca_menu() as $cat => $items): ?>
+    <div class="nav-category"><?= axca_h($cat) ?></div>
+    <?php foreach ($items as [$key, $href, $label, $icon]): ?>
+      <?php if ($href): ?>
+        <a href="<?= axca_h($href) ?>" class="<?= $key === $active ? 'active' : '' ?>"><i class="bi <?= axca_h($icon) ?>"></i> <?= axca_h($label) ?></a>
+      <?php else: ?>
+        <span class="soon"><i class="bi <?= axca_h($icon) ?>"></i> <?= axca_h($label) ?> <em>tezliklə</em></span>
+      <?php endif; ?>
+    <?php endforeach; ?>
   <?php endforeach; ?>
-  <span class="sp"></span>
-  <span style="font-size:13px;color:#cdd6e6"><?= axca_h($login) ?></span>
-  <a href="logout.php">Çıxış</a>
 </div>
-<div class="wrap">
+<div class="main">
+  <div class="topbar">
+    <button class="menu-toggle" id="menuBtn" aria-label="Menyu"><i class="bi bi-list"></i></button>
+    <h5>İdarəetmə Paneli</h5>
+    <div class="user-profile" id="userBtn">
+      <div class="t"><small>Xoş gəldiniz,</small><b><?= axca_h($login) ?></b></div>
+      <div class="av"><i class="bi bi-person"></i></div>
+    </div>
+    <div class="user-dropdown" id="userDrop">
+      <a href="profil.php"><i class="bi bi-person-gear"></i> Profil</a>
+      <a href="parol_deyis.php"><i class="bi bi-key"></i> Şifrəni dəyiş</a>
+      <a href="logout.php" class="danger"><i class="bi bi-box-arrow-right"></i> Çıxış</a>
+    </div>
+  </div>
 <?php
 }
 
 function axca_layout_end(): void {
-    echo "</div></body></html>";
+    ?>
+</div>
+<script>
+(function(){
+  var sb=document.getElementById('sidebar'), ov=document.getElementById('overlay');
+  document.getElementById('menuBtn').addEventListener('click',function(){sb.classList.add('active');ov.classList.add('active');});
+  ov.addEventListener('click',function(){sb.classList.remove('active');ov.classList.remove('active');});
+  var ub=document.getElementById('userBtn'), ud=document.getElementById('userDrop');
+  ub.addEventListener('click',function(e){e.stopPropagation();ud.style.display=ud.style.display==='block'?'none':'block';});
+  document.addEventListener('click',function(){ud.style.display='none';});
+})();
+</script>
+</body></html>
+<?php
 }

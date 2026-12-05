@@ -269,6 +269,27 @@ if ($stockTotal !== null) kpi('Anbarda say', d_int($stockTotal), 'bütün anbarl
   </div>
 </div>
 
+<div class="section-t">Sürətli keçid</div>
+<div class="card-grid">
+<?php
+$quick = [
+  [null, 'bg-blue-light',   'bi-cart',        'Sifarişlər',    'Bütün sifarişləri idarə et, yenilərini əlavə et.'],
+  [null, 'bg-green-light',  'bi-eye',         'Sifariş İzlə',  'Müştərilər üçün sifarişin hazırkı vəziyyəti.'],
+  [null, 'bg-purple-light', 'bi-speedometer2','Baş Usta',      'İstehsalat prosesinə ümumi nəzarət.'],
+  [null, 'bg-orange-light', 'bi-palette',     'Boya Paneli',   'Metal, MDF və Taxta boya işlərinin idarəsi.'],
+  [null, 'bg-slate-light',  'bi-cash-stack',  'İşçi Maaş',     'Günlük və aylıq maaş hesablamaları.'],
+  [null, 'bg-red-light',    'bi-graph-up',    'Ümumi Hesabat', 'Şirkətin ümumi gəlir və istehsal statistikası.'],
+];
+foreach ($quick as [$href, $bgc, $ic, $ttl, $desc]):
+    $tag = $href ? 'a' : 'div'; ?>
+  <<?= $tag ?> class="d-card <?= $href ? '' : 'off' ?>"<?= $href ? ' href="' . axca_h($href) . '"' : '' ?>>
+    <?php if (!$href): ?><span class="badge">tezliklə</span><?php endif; ?>
+    <div class="icon-box <?= axca_h($bgc) ?>"><i class="bi <?= axca_h($ic) ?>"></i></div>
+    <div><h5><?= axca_h($ttl) ?></h5><p><?= axca_h($desc) ?></p></div>
+  </<?= $tag ?>>
+<?php endforeach; ?>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
 (function(){
