@@ -12,6 +12,8 @@ axca_guard_session();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/status_lib.php';
+
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
 $sid = (int)($_GET['s'] ?? ($_POST['s'] ?? 0)); $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
@@ -46,36 +48,19 @@ if ($key !== '') {
 $oid = (int)$task['sifaris_id'];
 
 /**
- * Köhnə yığım panelindəki kimi sifariş statusu:
- *  laminant yığım      -> laminant_yigim / çatdırılmaya hazır
- *  MDF ön yığım        -> mdf_on_cila (cilaya göndər)
- *  MDF son yığım       -> çatdırılmaya hazır (mdf_catdirilmaya_hazir)
+ * Yığım bitdi -> sifariş statusu:
+ *  laminant yığım -> laminant_catdirilmaya_hazir | MDF ön yığım -> mdf_on_cila | MDF son yığım -> mdf_catdirilmaya_hazir
  */
 function yg_old_status(mysqli $c, int $oid, string $prefix): void {
-    if (!d_col($c, 'sifarisler', 'status_slug')) return;
-    if ($prefix === 'laminant') { $cands = ['laminant_yigim', 'laminant_catdirilmaya_hazir', 'catdirilmaya_hazir', 'catdirilma_hazir']; $fallback = 'laminant_yigim'; }
-    elseif ($prefix === 'mdf_son') { $cands = ['mdf_catdirilmaya_hazir', 'catdirilmaya_hazir', 'catdirilma_hazir']; $fallback = 'mdf_catdirilmaya_hazir'; }
-    elseif ($prefix === 'mdf_on' || $prefix === 'mdf') { $cands = ['mdf_on_cila', 'mdf_on_cile']; $fallback = 'mdf_on_cila'; }
+    if ($prefix === 'laminant') $slug = 'laminant_catdirilmaya_hazir';
+    elseif ($prefix === 'mdf_son') $slug = 'mdf_catdirilmaya_hazir';
+    elseif ($prefix === 'mdf_on' || $prefix === 'mdf') $slug = 'mdf_on_cila';
     else return;
-    $row = [];
-    if (d_table($c, 'order_statuses')) {
-        $in = "'" . implode("','", array_map([$c, 'real_escape_string'], $cands)) . "'";
-        $row = d_one($c, "SELECT id, slug FROM order_statuses WHERE slug IN ($in) ORDER BY FIELD(slug,$in) LIMIT 1");
-    }
-    $slug = (string)($row['slug'] ?? $fallback);
-    if (!$row && d_table($c, 'order_statuses') && d_col($c, 'order_statuses', 'slug')) {
-        // status cədvəldə yoxdursa, adı ilə yaradılır ki, sifariş siyahısında düzgün görünsün
-        $lab = $slug === 'mdf_catdirilmaya_hazir' ? 'MDF çatdırılmaya hazır' : $slug;
-        $cols = ['slug']; $vals = ["'" . $c->real_escape_string($slug) . "'"];
-        foreach (['title', 'ad', 'name'] as $lc) if (d_col($c, 'order_statuses', $lc)) { $cols[] = $lc; $vals[] = "'" . $c->real_escape_string($lab) . "'"; break; }
-        if ($c->query('INSERT INTO order_statuses (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', $vals) . ')') && $c->insert_id > 0) $row = ['id' => $c->insert_id, 'slug' => $slug];
-    }
-    $set = "status_slug='" . $c->real_escape_string($slug) . "'";
-    if ($row && d_col($c, 'sifarisler', 'status_id')) $set .= ', status_id=' . (int)$row['id'];
-    if (d_col($c, 'sifarisler', 'status_updated_at')) $set .= ', status_updated_at=NOW()';
-    foreach (['yigim_bitme'] as $col) if (d_col($c, 'sifarisler', $col)) $set .= ", `$col`=NOW()";
-    if (d_col($c, 'sifarisler', 'catdirilma_status') && $prefix !== 'mdf_on' && $prefix !== 'mdf') $set .= ", catdirilma_status='hazir'";
-    $c->query("UPDATE sifarisler SET $set WHERE id=$oid");
+    ss_set($c, $oid, $slug);
+    $set = [];
+    if (d_col($c, 'sifarisler', 'yigim_bitme')) $set[] = 'yigim_bitme=NOW()';
+    if ($slug !== 'mdf_on_cila' && d_col($c, 'sifarisler', 'catdirilma_status')) $set[] = "catdirilma_status='hazir'";
+    if ($set) $c->query('UPDATE sifarisler SET ' . implode(', ', $set) . " WHERE id=$oid");
 }
 
 if ($isPost) {

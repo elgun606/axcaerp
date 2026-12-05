@@ -4,6 +4,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
+require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/cat_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 
@@ -146,6 +147,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                             $scopes = array_slice(cat_scopes_for($conn, [(int)$katStr]), 0, 1);
                         }
                         wf_init_order_statuses($conn, $newId, $scopes);
+                        ss_init_order($conn, $newId, $scopes);
                         if (!d_table($conn, 'sifaris_ready_progress')) {
                             $conn->query('CREATE TABLE IF NOT EXISTS sifaris_ready_progress (order_id INT PRIMARY KEY, metal_done TINYINT(1) NOT NULL DEFAULT 0, laminant_done TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
                         }
@@ -203,6 +205,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     o_save_images($conn, $newId, 'membran_texture_file', 1);
                     o_save_images($conn, $newId, 'cnc_texture_file', 1);
                     wf_init_order_statuses($conn, $newId, $catScopes);
+                    ss_init_order($conn, $newId, $catScopes);
                     tk_create_for_order($conn, $newId, $ids);
 
                     $ak = array_filter(array_map('intval', (array)($_POST['aksesuar_material_id'] ?? [])), fn($v) => $v > 0);

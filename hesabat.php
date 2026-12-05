@@ -13,6 +13,7 @@ axca_guard_session();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/status_lib.php';
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
 $sid = (int)($_GET['s'] ?? ($_POST['s'] ?? 0)); $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
@@ -79,12 +80,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $ins->close();
             }
             if ($err === '') {
-                // köhnə sistemdəki sifariş statusu (varsa) yenilənsin
-                $sl = $type . '_hesabat';
-                if (d_table($conn, 'order_statuses') && d_col($conn, 'sifarisler', 'status_slug')) {
-                    $os = d_one($conn, "SELECT id, slug FROM order_statuses WHERE slug='" . $conn->real_escape_string($sl) . "' LIMIT 1");
-                    if ($os) $conn->query("UPDATE sifarisler SET status_slug='" . $conn->real_escape_string($os['slug']) . "'" . (d_col($conn, 'sifarisler', 'status_id') ? ', status_id=' . (int)$os['id'] : '') . " WHERE id=$oid");
-                }
+                // sifariş statusu: hesabat verildi -> növbəti mərhələ tələb olunur (kəsim)
+                ss_set($conn, (int)$task['sifaris_id'], $type . '_kesim');
                 if ($task['status'] === 'aktiv') tk_action($conn, $tid, 'start', $actor, true);
                 $n = array_sum(array_column($items, 'miqdar'));
                 [$ok2, $msg2] = tk_action($conn, $tid, 'finish', $actor, true);

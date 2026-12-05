@@ -13,6 +13,8 @@ axca_guard_session();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/status_lib.php';
+
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
 $sid = (int)($_GET['s'] ?? ($_POST['s'] ?? 0)); $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
@@ -87,14 +89,8 @@ if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri') && d_col
 
 /* ---------- köhnə sifariş statusu (varsa) ---------- */
 function ks_old_status(mysqli $c, int $oid, string $type): void {
-    if (!d_table($c, 'order_statuses') || !d_col($c, 'sifarisler', 'status_slug')) return;
-    $row = null;
-    if ($type === 'mdf') $row = d_one($c, "SELECT id, slug FROM order_statuses WHERE slug IN ('mdf_on_yigim','mdf_kesim') ORDER BY FIELD(slug,'mdf_on_yigim','mdf_kesim') LIMIT 1");
-    else {
-        if (d_table($c, 'order_status_rules')) $row = d_one($c, "SELECT ts.id, ts.slug FROM order_status_rules r JOIN order_statuses ts ON ts.id=r.to_status_id WHERE r.trigger_key='laminant_kesim' AND r.active=1 ORDER BY r.id DESC LIMIT 1");
-        if (!$row || stripos((string)$row['slug'], 'yigim') !== false) $row = d_one($c, "SELECT id, slug FROM order_statuses WHERE slug IN ('laminant_pvs','laminant_pvs_teleb_olunur','laminant_pvs_gozlenilir','pvs') ORDER BY FIELD(slug,'laminant_pvs','laminant_pvs_teleb_olunur','laminant_pvs_gozlenilir','pvs') LIMIT 1");
-    }
-    if ($row) $c->query("UPDATE sifarisler SET status_slug='" . $c->real_escape_string((string)$row['slug']) . "'" . (d_col($c, 'sifarisler', 'status_id') ? ', status_id=' . (int)$row['id'] : '') . " WHERE id=$oid");
+    // kəsim bitdi -> növbəti mərhələ tələb olunur: laminant: kənar band (PVS), MDF: ön yığım
+    ss_set($c, $oid, $type === 'mdf' ? 'mdf_on_yigim' : 'laminant_pvs');
 }
 
 /* ---------- "Kəsildi" / "Geri al" (ajax) ---------- */

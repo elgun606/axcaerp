@@ -18,7 +18,7 @@ function axca_menu(): array {
             ['orders',     'sifarisler.php', 'Sifarişlər',        'bi-cart'],
             ['sales',      null, 'Satışlar',          'bi-bag'],
             ['xerc',       null, 'Xərclər',          'bi-wallet2'],
-            ['workflow',   null, 'Status/Workflow',   'bi-diagram-3'],
+            ['statuslar',  'statuslar.php', 'Sifariş statusları', 'bi-diagram-3'],
             ['isiq',       null, 'İşıq Pulunu Hesabla','bi-lightbulb'],
         ],
         'İstehsalat (Sex)' => [

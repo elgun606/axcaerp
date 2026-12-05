@@ -1,0 +1,159 @@
+<?php
+/**
+ * inc/status_lib.php - sifariş statuslarının vahid qaydası.
+ *
+ * Qayda: sifarişin statusu HƏMİŞƏ "indi nə tələb olunur" deməkdir.
+ *   yeni sifariş      -> Hesabat tələb olunur
+ *   hesabat verildi   -> Kəsim tələb olunur   ("hesabat verildi" statusu istifadə olunmur)
+ *   kəsim bitdi       -> (laminant) Kənar band tələb olunur / (MDF) Ön yığım tələb olunur
+ *   ...
+ *   son yığım bitdi   -> Çatdırılmaya hazır
+ * Slug-lar köhnə sistemlə eynidir (orders.php filtrləri işləməyə davam edir); çatışmayanlar avtomatik yaradılır.
+ */
+require_once __DIR__ . '/dash_lib.php';
+require_once __DIR__ . '/station_lib.php';
+
+/** slug => [başlıq, scope, nov(iş əmri addımı)] sıra ilə */
+function ss_chain(): array {
+    return [
+        'laminant' => [
+            'laminant_hesabat_teleb'      => ['Laminant hesabat tələb olunur', 'laminant', 'laminant_hesabat'],
+            'laminant_kesim'              => ['Laminant kəsim tələb olunur', 'laminant', 'laminant_kesim'],
+            'laminant_pvs'                => ['Laminant kənar band (PVS) tələb olunur', 'laminant', 'laminant_pvs'],
+            'laminant_yigim'              => ['Laminant yığım tələb olunur', 'laminant', 'laminant_yigim'],
+            'laminant_catdirilmaya_hazir' => ['Laminant çatdırılmaya hazır', 'laminant', ''],
+        ],
+        'mdf' => [
+            'mdf_hesabat_teleb'      => ['MDF hesabat tələb olunur', 'mdf', 'mdf_hesabat'],
+            'mdf_kesim'              => ['MDF kəsim tələb olunur', 'mdf', 'mdf_kesim'],
+            'mdf_on_yigim'           => ['MDF ön yığım (karkas) tələb olunur', 'mdf', 'mdf_on_yigim'],
+            'mdf_on_cila'            => ['MDF ön cila tələb olunur', 'mdf', 'mdf_on_cila'],
+            'mdf_astar_boya'         => ['MDF astar (ön boya) tələb olunur', 'mdf', 'mdf_astar_boya'],
+            'mdf_son_cila'           => ['MDF son cila tələb olunur', 'mdf', 'mdf_son_cila'],
+            'mdf_son_boya'           => ['MDF son boya tələb olunur', 'mdf', 'mdf_son_boya'],
+            'mdf_son_yigim'          => ['MDF son yığım tələb olunur', 'mdf', 'mdf_son_yigim'],
+            'mdf_catdirilmaya_hazir' => ['MDF çatdırılmaya hazır', 'mdf', ''],
+        ],
+        'metal' => [
+            'metal_hesabat_teleb' => ['Metal hesabat tələb olunur', 'metal', 'metal_hesabat'],
+        ],
+    ];
+}
+
+/** Köhnə bazada eyni mənalı alternativ slug-lar */
+function ss_aliases(string $slug): array {
+    return ['laminant_pvs' => ['pvs', 'laminant_pvs_teleb_olunur', 'laminant_pvs_gozlenilir']][$slug] ?? [];
+}
+
+function ss_def(string $slug): ?array {
+    foreach (ss_chain() as $grp) if (isset($grp[$slug])) return $grp[$slug];
+    return null;
+}
+
+/** Statusu slug ilə tap; yoxdursa (və qaydada varsa) yarat. Qaytarır ['id'=>, 'slug'=>] və ya []. */
+function ss_get(mysqli $c, string $slug, bool $create = true): array {
+    if (!d_table($c, 'order_statuses') || !d_col($c, 'order_statuses', 'slug')) return [];
+    $e = $c->real_escape_string($slug);
+    $in = "'" . implode("','", array_map([$c, 'real_escape_string'], array_merge([$slug], ss_aliases($slug)))) . "'";
+    $r = d_one($c, "SELECT id, slug FROM order_statuses WHERE slug IN ($in) ORDER BY FIELD(slug,$in) LIMIT 1");
+    if ($r) return ['id' => (int)$r['id'], 'slug' => (string)$r['slug']];
+    $def = ss_def($slug);
+    if (!$create || !$def) return [];
+    $cols = ['slug']; $vals = ["'$e'"];
+    foreach (['title', 'ad', 'name'] as $tc) if (d_col($c, 'order_statuses', $tc)) { $cols[] = $tc; $vals[] = "'" . $c->real_escape_string($def[0]) . "'"; break; }
+    if (d_col($c, 'order_statuses', 'scope')) { $cols[] = 'scope'; $vals[] = "'" . $c->real_escape_string($def[1]) . "'"; }
+    if (d_col($c, 'order_statuses', 'active')) { $cols[] = 'active'; $vals[] = '1'; }
+    if (d_col($c, 'order_statuses', 'bg')) { $cols[] = 'bg'; $vals[] = "'#6c757d'"; }
+    if (!$c->query('INSERT INTO order_statuses (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', $vals) . ')') || $c->insert_id <= 0) return [];
+    return ['id' => (int)$c->insert_id, 'slug' => $slug];
+}
+
+/** Sifarişin statusunu yaz (status_slug, status_id, status_updated_at). */
+function ss_set(mysqli $c, int $oid, string $slug): bool {
+    if ($oid <= 0 || $slug === '' || !d_col($c, 'sifarisler', 'status_slug')) return false;
+    $row = ss_get($c, $slug, true);
+    $set = "status_slug='" . $c->real_escape_string($slug) . "'";
+    if ($row && d_col($c, 'sifarisler', 'status_id')) $set .= ', status_id=' . (int)$row['id'];
+    if (d_col($c, 'sifarisler', 'status_updated_at')) $set .= ', status_updated_at=NOW()';
+    return (bool)$c->query("UPDATE sifarisler SET $set WHERE id=$oid");
+}
+
+/** Yeni sifariş: ilk status "<scope> hesabat tələb olunur". */
+function ss_init_order(mysqli $c, int $oid, array $scopes): void {
+    foreach ($scopes as $s) {
+        $b = function_exists('wf_base_scope') ? wf_base_scope((string)$s) : (string)$s;
+        if (in_array($b, ['laminant', 'mdf', 'metal'], true)) { ss_set($c, $oid, $b . '_hesabat_teleb'); return; }
+    }
+}
+
+/**
+ * Standart adları tətbiq et: mövcud statusların başlığı "… tələb olunur" formasına salınır, çatışanlar yaradılır.
+ * Qaytarır: [yenilənən say, yaradılan say]
+ */
+function ss_normalize(mysqli $c): array {
+    if (!d_table($c, 'order_statuses')) return [0, 0];
+    $tc = d_pick($c, 'order_statuses', ['title', 'ad', 'name']);
+    $upd = 0; $new = 0;
+    foreach (ss_chain() as $grp) foreach ($grp as $slug => $def) {
+        $had = ss_get($c, $slug, false);
+        if (!$had) { if (ss_get($c, $slug, true)) $new++; continue; }
+        if ($tc !== '') { $c->query("UPDATE order_statuses SET `$tc`='" . $c->real_escape_string($def[0]) . "'" . (d_col($c, 'order_statuses', 'active') ? ', active=1' : '') . ' WHERE id=' . (int)$had['id'] . " AND `$tc`<>'" . $c->real_escape_string($def[0]) . "'"); $upd += max(0, $c->affected_rows); }
+    }
+    return [$upd, $new];
+}
+
+/** İş əmri addımı (nov) -> "bu addım tələb olunur" statusu */
+function ss_slug_for_nov(string $nov): string {
+    if (str_ends_with($nov, '_hesabat')) { $t = substr($nov, 0, -8); return in_array($t, ['laminant', 'mdf', 'metal'], true) ? $t . '_hesabat_teleb' : ''; }
+    if ($nov === 'laminant_kesim' || $nov === 'mdf_kesim') return $nov;
+    if ($nov === 'laminant_pvs') return 'laminant_pvs';
+    if ($nov === 'laminant_yigim') return 'laminant_yigim';
+    if ($nov === 'mdf_yigim' || $nov === 'mdf_on_yigim') return 'mdf_on_yigim';
+    if ($nov === 'mdf_son_yigim') return 'mdf_son_yigim';
+    if (function_exists('st_paint_stage') && ($p = st_paint_stage($nov)) && $p['mat'] === 'mdf')
+        return ['mdf_on_cila' => 'mdf_on_cila', 'mdf_astar' => 'mdf_astar_boya', 'mdf_son_cila' => 'mdf_son_cila', 'mdf_son_boya' => 'mdf_son_boya'][$p['key']] ?? '';
+    return '';
+}
+
+/**
+ * Hər sifarişin iş əmrlərinə görə olmalı statusu hesabla. Qaytarır: [oid => [kod, köhnə slug, yeni slug]] (yalnız fərqlənənlər).
+ * Yalnız çatdırılmamış və iş əmri olan sifarişlər.
+ */
+function ss_expected(mysqli $c): array {
+    if (!d_table($c, 'sifaris_tapshiriq') || !d_col($c, 'sifarisler', 'status_slug')) return [];
+    $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+    $rows = d_rows($c, "SELECT t.sifaris_id, t.nov, t.status, t.sira, t.son, t.id, s.status_slug, " . (d_col($c, 'sifarisler', 'sifaris_id') ? 's.sifaris_id' : 's.id') . " AS kod
+        FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id=t.sifaris_id WHERE 1=1$del ORDER BY t.sifaris_id, t.son, t.sira, t.id");
+    $by = [];
+    foreach ($rows as $r) $by[(int)$r['sifaris_id']][] = $r;
+    $out = [];
+    foreach ($by as $oid => $ts) {
+        $cur = (string)$ts[0]['status_slug'];
+        if (preg_match('/catdirildi|kuryer_qebul/', $cur)) continue; // çatdırılma gedişatı: toxunma
+        $want = '';
+        foreach ($ts as $t) {
+            if ((int)$t['son'] === 1 || $t['status'] === 'bitdi') continue;
+            if (in_array($t['status'], ['aktiv', 'icrada'], true)) { $want = ss_slug_for_nov((string)$t['nov']); if ($want !== '') break; }
+        }
+        if ($want === '') {
+            $open = array_filter($ts, fn($t) => (int)$t['son'] !== 1 && $t['status'] !== 'bitdi');
+            $fin = array_filter($ts, fn($t) => (int)$t['son'] === 1);
+            if (!$open && $fin && !array_filter($fin, fn($t) => $t['status'] === 'bitdi')) {
+                // bütün istehsal addımları bitib, çatdırılma gözləyir
+                $isMdf = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'mdf_'));
+                $isLam = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'laminant_'));
+                $want = $isMdf && !$isLam ? 'mdf_catdirilmaya_hazir' : ($isLam && !$isMdf ? 'laminant_catdirilmaya_hazir' : '');
+            }
+        }
+        if ($want !== '' && $want !== $cur && !in_array($cur, ss_aliases($want), true)) $out[$oid] = [(string)$ts[0]['kod'], $cur, $want];
+    }
+    return $out;
+}
+
+/** Standart adları bir dəfə avtomatik tətbiq et (sonra statuslar.php-dən əl ilə təkrarlamaq olar). */
+function ss_auto_once(mysqli $c): void {
+    if (!function_exists('st_ensure') || !st_ensure($c)) return;
+    if (d_one($c, "SELECT v FROM stansiya_ayar WHERE k='status_norm_v1'")) return;
+    ss_normalize($c);
+    $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('status_norm_v1', '1') ON DUPLICATE KEY UPDATE v='1'");
+}

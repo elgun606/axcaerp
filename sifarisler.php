@@ -4,8 +4,10 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
+require_once __DIR__ . '/inc/status_lib.php';
 
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
+ss_auto_once($conn);
 
 $PER = 25;
 $q       = trim((string)($_GET['q'] ?? ''));

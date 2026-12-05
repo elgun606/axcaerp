@@ -11,6 +11,8 @@ axca_guard_session();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/status_lib.php';
+
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
 $sid = (int)($_GET['s'] ?? ($_POST['s'] ?? 0)); $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
@@ -46,12 +48,8 @@ $oid = (int)$task['sifaris_id'];
 
 /** Köhnə sifariş statusunu yaz (yalnız MDF zənciri; status cədvəldə varsa id-si ilə). */
 function by_old_status(mysqli $c, int $oid, string $slug): void {
-    if ($slug === '' || !d_col($c, 'sifarisler', 'status_slug')) return;
-    $row = d_table($c, 'order_statuses') ? d_one($c, "SELECT id FROM order_statuses WHERE slug='" . $c->real_escape_string($slug) . "' LIMIT 1") : [];
-    $set = "status_slug='" . $c->real_escape_string($slug) . "'";
-    if ($row && d_col($c, 'sifarisler', 'status_id')) $set .= ', status_id=' . (int)$row['id'];
-    if (d_col($c, 'sifarisler', 'status_updated_at')) $set .= ', status_updated_at=NOW()';
-    $c->query("UPDATE sifarisler SET $set WHERE id=$oid");
+    if ($slug === '') return;
+    ss_set($c, $oid, $slug === 'mdf_son_yigim' ? 'mdf_son_yigim' : $slug);
 }
 
 /** Metal: köhnə detal statusları (is_emri_detallar) */
