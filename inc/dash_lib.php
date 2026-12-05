@@ -144,8 +144,11 @@ function d_cfg(mysqli $c): array {
     // Sifarişlər
     $cfg['ord'] = d_col($c, 'sifarisler', 'tarix');
     $cfg['ordDel'] = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+    // Sifariş məbləği = qiymet × miqdar (köhnə hesabatlarla eyni). "satis" sütunu avansdır.
     $cfg['amt'] = d_col($c, 'sifarisler', 'qiymet')
-        ? "CAST(REPLACE(REPLACE(s.qiymet,' ',''),',','.') AS DECIMAL(14,2))" : '0';
+        ? "(CAST(REPLACE(REPLACE(s.qiymet,' ',''),',','.') AS DECIMAL(14,2))"
+          . (d_col($c, 'sifarisler', 'miqdar') ? " * GREATEST(COALESCE(s.miqdar,1),1)" : '') . ")" : '0';
+    $cfg['adv'] = d_col($c, 'sifarisler', 'satis') ? "COALESCE(s.satis,0)" : '0';
     $cfg['status'] = d_col($c, 'sifarisler', 'status_slug');
     if (!$cfg['ord']) $cfg['missing'][] = 'sifarisler';
 
@@ -182,11 +185,20 @@ function d_sum_orders(mysqli $c, array $cfg, string $f, string $t): array {
 }
 
 function d_sum_income(mysqli $c, array $cfg, string $f, string $t): float {
-    if (!$cfg['pay']) return 0.0;
-    $dt = $cfg['payDt']; $am = $cfg['payAmt'];
-    $r = d_one($c, "SELECT COALESCE(SUM(CAST(`$am` AS DECIMAL(14,2))),0) AS v
-                    FROM satis_odenisleri WHERE DATE(`$dt`) BETWEEN '$f' AND '$t'{$cfg['payDel']}");
-    return (float)($r['v'] ?? 0);
+    $sum = 0.0;
+    if ($cfg['pay']) {
+        $dt = $cfg['payDt']; $am = $cfg['payAmt'];
+        $r = d_one($c, "SELECT COALESCE(SUM(CAST(`$am` AS DECIMAL(14,2))),0) AS v
+                        FROM satis_odenisleri WHERE DATE(`$dt`) BETWEEN '$f' AND '$t'{$cfg['payDel']}");
+        $sum += (float)($r['v'] ?? 0);
+    }
+    // sifariş yaradılarkən alınan avans (sifarisler.satis) - sifariş tarixi ilə
+    if ($cfg['ord'] && $cfg['adv'] !== '0') {
+        $r = d_one($c, "SELECT COALESCE(SUM({$cfg['adv']}),0) AS v FROM sifarisler s
+                        WHERE DATE(s.tarix) BETWEEN '$f' AND '$t'{$cfg['ordDel']}");
+        $sum += (float)($r['v'] ?? 0);
+    }
+    return $sum;
 }
 
 function d_sum_expense(mysqli $c, array $cfg, string $f, string $t): float {

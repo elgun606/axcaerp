@@ -37,13 +37,13 @@ if ($cfg['ord'] && $cfg['pay'] && d_col($conn, 'satis_odenisleri', 'satis_type')
              LEFT JOIN (SELECT satis_id AS sid, SUM(CAST(`$am` AS DECIMAL(14,2))) AS paid
                         FROM satis_odenisleri WHERE satis_type='sifaris'{$cfg['payDel']} GROUP BY satis_id) p ON p.sid = s.id
              WHERE 1{$cfg['ordDel']}";
-    $r = d_one($conn, "SELECT COALESCE(SUM(GREATEST({$cfg['amt']} - COALESCE(p.paid,0), 0)),0) AS v $base");
+    $r = d_one($conn, "SELECT COALESCE(SUM(GREATEST({$cfg['amt']} - ({$cfg['adv']} + COALESCE(p.paid,0)), 0)),0) AS v $base");
     $debt = (float)($r['v'] ?? 0);
     $debtors = d_rows($conn, "SELECT s.id, s.tarix, s.unvan, s.telefon,
-                                     {$cfg['amt']} AS amt, COALESCE(p.paid,0) AS paid,
-                                     GREATEST({$cfg['amt']} - COALESCE(p.paid,0), 0) AS borc
+                                     {$cfg['amt']} AS amt, ({$cfg['adv']} + COALESCE(p.paid,0)) AS paid,
+                                     GREATEST({$cfg['amt']} - ({$cfg['adv']} + COALESCE(p.paid,0)), 0) AS borc
                               $base
-                              AND ({$cfg['amt']} - COALESCE(p.paid,0)) > 0
+                              AND ({$cfg['amt']} - ({$cfg['adv']} + COALESCE(p.paid,0))) > 0
                               ORDER BY borc DESC LIMIT 8");
 }
 
@@ -79,6 +79,12 @@ if ($cfg['pay']) {
     $dt = $cfg['payDt']; $am = $cfg['payAmt'];
     $incMap = d_map($conn, "SELECT DATE_FORMAT(`$dt`,'$fmt') AS k, COALESCE(SUM(CAST(`$am` AS DECIMAL(14,2))),0) AS v
                             FROM satis_odenisleri WHERE DATE(`$dt`) BETWEEN '$from' AND '$to'{$cfg['payDel']} GROUP BY k");
+}
+if ($cfg['ord'] && $cfg['adv'] !== '0') {
+    foreach (d_map($conn, "SELECT DATE_FORMAT(s.tarix,'$fmt') AS k, COALESCE(SUM({$cfg['adv']}),0) AS v
+                           FROM sifarisler s WHERE DATE(s.tarix) BETWEEN '$from' AND '$to'{$cfg['ordDel']} GROUP BY k") as $k => $val) {
+        $incMap[$k] = ($incMap[$k] ?? 0) + $val;
+    }
 }
 if ($cfg['xerc']) {
     $expMap = d_map($conn, "SELECT DATE_FORMAT(tarix,'$fmt') AS k, COALESCE(SUM(CAST(mebleg AS DECIMAL(14,2))),0) AS v
@@ -125,6 +131,12 @@ if ($cfg['pay']) {
     $dt = $cfg['payDt']; $am = $cfg['payAmt'];
     $mInc = d_map($conn, "SELECT DATE_FORMAT(`$dt`,'%Y-%m') AS k, COALESCE(SUM(CAST(`$am` AS DECIMAL(14,2))),0) AS v
                           FROM satis_odenisleri WHERE DATE(`$dt`) BETWEEN '$m0' AND '$m1'{$cfg['payDel']} GROUP BY k");
+}
+if ($cfg['ord'] && $cfg['adv'] !== '0') {
+    foreach (d_map($conn, "SELECT DATE_FORMAT(s.tarix,'%Y-%m') AS k, COALESCE(SUM({$cfg['adv']}),0) AS v
+                           FROM sifarisler s WHERE DATE(s.tarix) BETWEEN '$m0' AND '$m1'{$cfg['ordDel']} GROUP BY k") as $k => $val) {
+        $mInc[$k] = ($mInc[$k] ?? 0) + $val;
+    }
 }
 if ($cfg['xerc']) {
     $mExp = d_map($conn, "SELECT DATE_FORMAT(tarix,'%Y-%m') AS k, COALESCE(SUM(CAST(mebleg AS DECIMAL(14,2))),0) AS v
@@ -246,7 +258,7 @@ if ($stockTotal !== null) kpi('Anbarda say', d_int($stockTotal), 'bütün anbarl
           $bg = (string)($o['st_bg'] ?? ''); $okbg = preg_match('/^#[0-9a-fA-F]{6}$/', $bg) === 1;
           $stTxt = (string)($o['st_title'] ?: ($o['status_slug'] ?? '')); ?>
         <tr>
-          <td><?= axca_h($o['id']) ?></td>
+          <td><a href="sifaris_bax.php?id=<?= (int)$o['id'] ?>"><?= axca_h($o['id']) ?></a></td>
           <td><?= axca_h($o['tarix']) ?></td>
           <td><?= axca_h($o['unvan']) ?></td>
           <td><?= axca_h($o['telefon']) ?></td>
@@ -262,7 +274,7 @@ if ($stockTotal !== null) kpi('Anbarda say', d_int($stockTotal), 'bütün anbarl
     <div class="scroll"><table>
       <tr><th>№</th><th>Ünvan</th><th class="n">Qalıq</th></tr>
       <?php foreach ($debtors as $o): ?>
-        <tr><td><?= axca_h($o['id']) ?></td><td><?= axca_h($o['unvan']) ?></td><td class="n"><?= axca_h(d_money((float)$o['borc'])) ?></td></tr>
+        <tr><td><a href="sifaris_bax.php?id=<?= (int)$o['id'] ?>"><?= axca_h($o['id']) ?></a></td><td><?= axca_h($o['unvan']) ?></td><td class="n"><?= axca_h(d_money((float)$o['borc'])) ?></td></tr>
       <?php endforeach; ?>
     </table></div>
     <?php else: ?><div class="empty">Açıq borc yoxdur.</div><?php endif; ?>
@@ -273,7 +285,7 @@ if ($stockTotal !== null) kpi('Anbarda say', d_int($stockTotal), 'bütün anbarl
 <div class="card-grid">
 <?php
 $quick = [
-  [null, 'bg-blue-light',   'bi-cart',        'Sifarişlər',    'Bütün sifarişləri idarə et, yenilərini əlavə et.'],
+  ['sifarisler.php', 'bg-blue-light',   'bi-cart',        'Sifarişlər',    'Bütün sifarişləri idarə et, yenilərini əlavə et.'],
   [null, 'bg-green-light',  'bi-eye',         'Sifariş İzlə',  'Müştərilər üçün sifarişin hazırkı vəziyyəti.'],
   [null, 'bg-purple-light', 'bi-speedometer2','Baş Usta',      'İstehsalat prosesinə ümumi nəzarət.'],
   [null, 'bg-orange-light', 'bi-palette',     'Boya Paneli',   'Metal, MDF və Taxta boya işlərinin idarəsi.'],

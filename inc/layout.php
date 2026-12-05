@@ -14,7 +14,7 @@ function axca_menu(): array {
             ['tg',         null,        'Telegram Bot',     'bi-telegram'],
         ],
         'İdarəetmə' => [
-            ['orders',     null, 'Sifarişlər',        'bi-cart'],
+            ['orders',     'sifarisler.php', 'Sifarişlər',        'bi-cart'],
             ['sales',      null, 'Satışlar',          'bi-bag'],
             ['xerc',       null, 'Xərclər',          'bi-wallet2'],
             ['workflow',   null, 'Status/Workflow',   'bi-diagram-3'],
