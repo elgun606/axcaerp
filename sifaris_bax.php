@@ -14,6 +14,9 @@ $payDt = d_pick($conn, 'satis_odenisleri', ['pay_dt', 'tarix', 'created_at']);
 $payAm = d_pick($conn, 'satis_odenisleri', ['mebleg', 'amount']);
 $payDel = d_col($conn, 'satis_odenisleri', 'deleted_at') ? ' AND deleted_at IS NULL' : '';
 
+$flashOk = null;
+if (!empty($_SESSION['bax_flash'])) { $flashOk = $_SESSION['bax_flash']; unset($_SESSION['bax_flash']); }
+
 /* ---------- ödəniş əlavə et ---------- */
 $flash = ''; $flashErr = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'pay') {
@@ -40,7 +43,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'p
             $st = $conn->prepare('INSERT INTO satis_odenisleri (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', $qs) . ')');
             if ($st) {
                 $st->bind_param($types, ...$bind);
-                if ($st->execute()) { $st->close(); header('Location: sifaris_bax.php?id=' . $id . '&odenis=1'); exit; }
+                if ($st->execute()) { $st->close(); $_SESSION['bax_flash'] = ['pay', 'Ödəniş əlavə olundu: ' . d_money($amt) . '.']; header('Location: sifaris_bax.php?id=' . $id); exit; }
                 $flashErr = 'Xəta: ' . $st->error; $st->close();
             } else $flashErr = 'Xəta: ' . $conn->error;
         }
@@ -53,7 +56,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'e
     else {
         $d = trim((string)($_POST['hazir_tarix'] ?? ''));
         if (isset($_POST['clear'])) $d = '';
-        if (o_eta_set($conn, $id, $d, (string)($_POST['eta_qeyd'] ?? ''), (string)($_SESSION['login'] ?? ''))) { header('Location: sifaris_bax.php?id=' . $id . '&eta=1'); exit; }
+        if (o_eta_set($conn, $id, $d, (string)($_POST['eta_qeyd'] ?? ''), (string)($_SESSION['login'] ?? ''))) { $_SESSION['bax_flash'] = ['eta', $d === '' ? 'Təxmini hazır olma tarixi silindi.' : 'Təxmini hazır olma tarixi yadda saxlandı.']; header('Location: sifaris_bax.php?id=' . $id); exit; }
         $flashErr = 'Tarix saxlanmadı (tarix formatı və ya cədvəl xətası).';
     }
 }
@@ -137,13 +140,14 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 <?php if (!empty($_GET['yeni'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Sifariş yaradıldı. Kod: <b><?= axca_h($code) ?></b></div><?php endif; ?>
 <section class="card" style="margin-top:12px">
   <h3 style="margin-top:0"><i class="bi bi-calendar-check"></i> Təxmini hazır olma tarixi</h3>
+  <?php if ($flashOk && $flashOk[0] === 'eta'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
   <div style="font-size:14px;margin-bottom:10px">
     <?php if ($etaMan): ?>Müştəriyə göstərilir: <b><?= axca_h(o_az_date($etaMan['date'])) ?></b> <span style="color:var(--text2)">(əl ilə<?= $etaMan['by'] !== '' ? ', ' . axca_h($etaMan['by']) : '' ?>)</span>
     <?php elseif ($etaPub): ?>Müştəriyə göstərilir: <b><?= axca_h(o_az_range($etaPub['from'], $etaPub['to'])) ?></b> <span style="color:var(--text2)">(avtomatik, <?= (int)$etaPub['n'] ?> oxşar işə əsasən)</span>
     <?php else: ?><span style="color:var(--text2)">Tarix yoxdur. Oxşar iş tapılmadı, əl ilə yazın.</span><?php endif; ?>
   </div>
   <?php if ($etaEst): ?><div class="notes" style="margin-bottom:10px">Keçmiş oxşar işlər (<?= (int)$etaEst['n'] ?> ədəd<?= $etaEst['basis'] === 'same' ? ', eyni kateqoriya' : ($etaEst['basis'] === 'shared' ? ', ortaq kateqoriya' : ', bütün xüsusi işlər') ?>) orta hesabla <b><?= (int)$etaEst['days'] ?> günə</b> hazır olub (adətən <?= (int)$etaEst['lo'] ?>–<?= (int)$etaEst['hi'] ?> gün). Təklif: <b><?= axca_h(o_az_date($etaSug)) ?></b></div><?php endif; ?>
-  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+  <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
     <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="eta">
     <div><div class="lbl">Tarix</div><input type="date" name="hazir_tarix" id="etaDate" class="inp" value="<?= axca_h($etaMan['date'] ?? '') ?>"></div>
     <div style="flex:1;min-width:180px"><div class="lbl">Müştəri üçün qeyd (istəyə bağlı)</div><input type="text" name="eta_qeyd" class="inp" style="width:100%" maxlength="255" value="<?= axca_h($etaMan['note'] ?? '') ?>" placeholder="Məs: material gec gələrsə 2 gün uzana bilər"></div>
@@ -210,8 +214,6 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 <?php endif; ?>
 })();
 </script>
-<?php if (!empty($_GET['eta'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Təxmini hazır olma tarixi yadda saxlandı. Müştəriyə bildiriş mesajına da əlavə olunur.</div><?php endif; ?>
-<?php if (!empty($_GET['odenis'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Ödəniş əlavə olundu.</div><?php endif; ?>
 <?php if ($flashErr): ?><div class="warn" style="margin-top:12px;background:#fdecea;color:#7f1d1d;border-color:#f5b5b0"><?= axca_h($flashErr) ?></div><?php endif; ?>
 
 <div class="orderwrap">
@@ -257,6 +259,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 
 <aside class="oside"><div class="card sticky">
   <h3>Ödəniş</h3>
+  <?php if ($flashOk && $flashOk[0] === 'pay'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
   <div class="sumrow"><span>Məbləğ</span><b><?= axca_h(d_money($total)) ?></b></div>
   <div class="sumrow"><span>Avans</span><b><?= axca_h(d_money($adv)) ?></b></div>
   <?php foreach ($pays as $p): ?>
@@ -265,7 +268,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <div class="sumrow big"><span>Qalıq</span><b style="color:var(<?= $left > 0.009 ? '--bad' : '--good' ?>)"><?= $left > 0.009 ? axca_h(d_money($left)) : '✓ ödənilib' ?></b></div>
 
   <?php if ($payOk): ?>
-  <form method="post" style="margin-top:12px">
+  <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:12px">
     <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="pay">
     <div class="lbl" style="margin-top:6px">Ödəniş əlavə et</div>
     <label>Məbləğ (AZN)<input type="number" step="0.01" name="mebleg" value="<?= $left > 0 ? axca_h(number_format($left, 2, '.', '')) : '' ?>" required></label>
