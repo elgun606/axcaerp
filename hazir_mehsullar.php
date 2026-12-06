@@ -70,9 +70,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         } elseif ($a === 'del') {
             $tot = (int)(d_one($conn, "SELECT COALESCE(SUM(say),0) n FROM product_stock WHERE product_id=$pid")['n'] ?? 0);
             $ord = d_table($conn, 'sifarisler') && d_col($conn, 'sifarisler', 'product_id') ? (int)(d_one($conn, "SELECT COUNT(*) n FROM sifarisler WHERE product_id=$pid")['n'] ?? 0) : 0;
-            if ($tot > 0) $r = [false, 'Anbarda ' . $tot . ' ədəd var. Əvvəl qalığı sıfırlayın.'];
+            $rvd = (int)(d_one($conn, "SELECT COALESCE(SUM(qty),0) n FROM product_reservations WHERE product_id=$pid AND state='reserved'")['n'] ?? 0);
+            if ($rvd > 0) $r = [false, 'Bu məhsul üçün sifarişlərdə ' . $rvd . ' ədəd rezerv var, silinə bilməz.'];
             elseif ($ord > 0) $r = [false, 'Bu məhsul ' . $ord . ' sifarişdə istifadə olunub, silinə bilməz.'];
-            else { $conn->query("DELETE FROM product_stock WHERE product_id=$pid"); $conn->query("DELETE FROM product_history WHERE product_id=$pid"); $conn->query("DELETE FROM products WHERE id=$pid"); $r = [true, 'Məhsul silindi.']; }
+            else { $conn->query("DELETE FROM product_stock WHERE product_id=$pid"); $conn->query("DELETE FROM product_history WHERE product_id=$pid"); $conn->query("DELETE FROM products WHERE id=$pid"); $r = [true, 'Məhsul silindi' . ($tot > 0 ? ' (anbardakı ' . $tot . ' ədəd qalıq da silindi).' : '.')]; }
         }
     }
     $_SESSION['hz_flash'] = $r; $_SESSION['hz_where'] = strpos((string)($_POST['act'] ?? ''), 'anbar_') === 0 ? 'anbarlar' : ''; header('Location: hazir_mehsullar.php' . (($_GET['kat'] ?? '') !== '' ? '?kat=' . (int)$_GET['kat'] : '') . ($_SESSION['hz_where'] !== '' ? '#anbarlar' : '')); exit;
@@ -142,7 +143,7 @@ axca_layout_start('Hazır məhsullar', 'products');
     <input class="inp" name="metal_rengi" value="<?= axca_h((string)($p['metal_rengi'] ?? '')) ?>" placeholder="Metal rəngi"><input class="inp" name="laminant_rengi" value="<?= axca_h((string)($p['laminant_rengi'] ?? '')) ?>" placeholder="Laminant rəngi">
     <button class="btn" type="submit" style="grid-column:1/3">Saxla</button></form></details>
   <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><a href="hazir_mehsullar.php?h=<?= $id ?>">📜 Tarixçə</a>
-  <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($p['ad'])) ?>» silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="del"><input type="hidden" name="pid" value="<?= $id ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div></details></td></tr>
+  <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($p['ad'])) ?>» silinsin?<?= (int)$p['ph'] > 0 ? ' Anbardakı ' . (int)$p['ph'] . ' ədəd qalıq da silinəcək.' : '' ?>')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="del"><input type="hidden" name="pid" value="<?= $id ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div></details></td></tr>
 <?php endforeach; if (!$rows): ?><tr><td colspan="<?= 9 + count($ans) ?>" class="muted" style="padding:16px">Hazır məhsul tapılmadı.</td></tr><?php endif; ?></tbody></table></div></section>
 
 <style>.fgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#555}.fgrid .inp,.fgrid select{width:100%;box-sizing:border-box}</style>
