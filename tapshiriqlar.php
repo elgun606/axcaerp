@@ -2,6 +2,7 @@
 require_once __DIR__ . '/inc/auth_guard.php';
 axca_require_login();
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 
@@ -22,11 +23,12 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $users = tk_users($conn);
 $where = $all ? '1=1' : tk_visible_sql($conn, $uid, 't');
 $rolesAll = tk_all_roles($conn);
-$rows = $ready ? d_rows($conn, "SELECT t.*, s.sifaris_id AS kod, s.musteri_adi, s.aciqlama, s.en, s.derinlik, s.hundurluk, s.metal_rengi, s.laminant_rengi,
+if (function_exists('o_prio_ensure')) o_prio_ensure($conn);
+$rows = $ready ? d_rows($conn, "SELECT t.*, s.prioritet AS prio, s.sifaris_id AS kod, s.musteri_adi, s.aciqlama, s.en, s.derinlik, s.hundurluk, s.metal_rengi, s.laminant_rengi,
         COALESCE(NULLIF(s.custom_product_name,''), '') AS pname
     FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id=t.sifaris_id
     WHERE $where AND (t.status<>'bitdi' OR t.bitme >= DATE_SUB(NOW(), INTERVAL 7 DAY))
-    ORDER BY FIELD(t.status,'icrada','aktiv','gozleyir','bitdi'), t.sifaris_id DESC, t.son ASC, t.sira ASC LIMIT 300") : [];
+    ORDER BY FIELD(t.status,'icrada','aktiv','gozleyir','bitdi'), s.prioritet DESC, t.sifaris_id DESC, t.son ASC, t.sira ASC LIMIT 300") : [];
 
 /* gözləyən tapşırığın nəyi gözlədiyini tap */
 $prevName = function (array $t) use ($conn): string {
@@ -53,7 +55,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <b style="font-size:16px"><?= axca_h($t['ad']) ?></b>
         <span class="pill" style="background:<?= $bg ?>;color:<?= $fg ?>"><?= axca_h($lab) ?></span>
-        <span class="muted" style="margin-left:auto">Sifariş <?= $isStaff ? '<a href="sifaris_bax.php?id=' . (int)$t['sifaris_id'] . '">' . axca_h($t['kod']) . '</a>' : axca_h($t['kod']) ?></span>
+        <span class="muted" style="margin-left:auto"><?= (int)($t['prio'] ?? 0) === 1 ? '<span class="pill" style="background:#c0392b;color:#fff">🔥 TƏCİLİ</span> ' : '' ?>Sifariş <?= $isStaff ? '<a href="sifaris_bax.php?id=' . (int)$t['sifaris_id'] . '">' . axca_h($t['kod']) . '</a>' : axca_h($t['kod']) ?></span>
       </div>
       <div style="margin-top:6px;font-size:14px">
         <?= axca_h($t['pname'] !== '' ? $t['pname'] : '—') ?>

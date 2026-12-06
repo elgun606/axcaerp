@@ -6,9 +6,11 @@ require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/kenar_lib.php';
 
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
 ss_auto_once($conn);
+o_prio_ensure($conn);
 
 /* ---- silmə (yalnız admin): tək və ya seçilmiş sifarişlər ---- */
 $canDel = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
@@ -89,6 +91,20 @@ foreach ($act as $id => $last) {
     $days = (int)floor((time() - strtotime($last)) / 86400);
     if ($days >= $STUCK_DAYS) $stuck[$id] = $days;
 }
+/* kənar sifarişlər: təchizatçı gec təsdiqləyir / gec hazırlayır */
+$knLate = [];
+if (d_table($conn, 'kenar_is')) {
+    $knN = kn_type_names();
+    foreach (d_rows($conn, "SELECT k.sifaris_id AS oid, k.tip, k.status, k.tedarukcu, k.created_at, k.tesdiq_at, k.hazir_at FROM kenar_is k JOIN sifarisler s ON s.id = k.sifaris_id WHERE k.status IN ('gonderildi','tesdiq','apar','hazir')$del") as $r) {
+        $base = $r['status'] === 'gonderildi' ? $r['created_at'] : ($r['status'] === 'hazir' ? $r['hazir_at'] : $r['tesdiq_at']);
+        if (!$base) continue;
+        $days = (int)floor((time() - strtotime((string)$base)) / 86400);
+        $lim = $r['status'] === 'gonderildi' ? 2 : 3;
+        if ($days < $lim) continue;
+        $what = $r['status'] === 'gonderildi' ? 'təsdiqləmir' : ($r['status'] === 'hazir' ? 'götürülmür (hazırdır)' : 'hazır etmir');
+        $knLate[(int)$r['oid']][] = ($knN[$r['tip']] ?? 'Kənar') . ': təchizatçı' . ($r['tedarukcu'] !== '' ? ' (' . $r['tedarukcu'] . ')' : '') . ' ' . $days . ' gündür ' . $what;
+    }
+}
 asort($overdue); arsort($overdue); arsort($stuck);
 $fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun'], true) ? (string)$_GET['f'] : '';
 
@@ -121,7 +137,7 @@ $sel = "s.id, s.tarix, s.telefon, s.unvan,
         " . ($hasKat ? 's.kateqoriya_id' : "''") . " AS kats,
         " . (d_col($conn, 'sifarisler', 'miqdar') ? 's.miqdar' : '1') . " AS miqdar,
         COALESCE(NULLIF(" . ($hasCustom ? 's.custom_product_name' : "''") . ",''), " . ($hasProd ? 'p.ad' : "''") . ", '') AS ad,
-        $total AS tot, $paidExpr AS paid";
+        $total AS tot, $paidExpr AS paid, s.prioritet AS prio";
 $inner = "SELECT $sel FROM sifarisler s " . ($hasProd ? 'LEFT JOIN products p ON p.id = s.product_id ' : '') . "$payJoin WHERE $w";
 $outerW = $debtOnly ? 'WHERE t.tot - t.paid > 0.009' : '';
 
@@ -131,7 +147,7 @@ $cnt = (int)($sum['c'] ?? 0);
 $pages = max(1, (int)ceil($cnt / $PER));
 if ($page > $pages) $page = $pages;
 $off = ($page - 1) * $PER;
-$rows = d_rows($conn, "SELECT t.* FROM ($inner) t $outerW ORDER BY t.id DESC LIMIT $PER OFFSET $off");
+$rows = d_rows($conn, "SELECT t.* FROM ($inner) t $outerW ORDER BY t.prio DESC, t.id DESC LIMIT $PER OFFSET $off");
 
 $stMap = o_status_map($conn);
 $openSteps = ss_open_steps($conn, array_column($rows, 'id'));
@@ -141,7 +157,7 @@ if (d_table($conn, 'kateqoriyalar')) foreach (d_rows($conn, 'SELECT id, ad FROM 
 /* aktiv sifarişlərin status say-ı və "diqqət tələb edir" siyahısı */
 $stCnt = [];
 if ($act && $hasStatus) foreach (d_rows($conn, "SELECT LOWER(s.status_slug) AS sl, COUNT(*) AS c FROM sifarisler s WHERE 1=1$del AND s.id IN (" . implode(',', array_keys($act)) . ") GROUP BY LOWER(s.status_slug) ORDER BY c DESC") as $r) if ($r['sl'] !== '') $stCnt[$r['sl']] = (int)$r['c'];
-$attIds = array_slice(array_unique(array_merge(array_keys($overdue), array_keys($stuck))), 0, 8);
+$attIds = array_slice(array_unique(array_merge(array_keys($overdue), array_keys($knLate), array_keys($stuck))), 0, 10);
 $attRows = [];
 if ($attIds) {
     foreach (d_rows($conn, "SELECT s.id, " . ($hasCode ? 's.sifaris_id' : 'CAST(s.id AS CHAR)') . " AS kod, " . ($hasMusteri ? 's.musteri_adi' : "''") . " AS musteri FROM sifarisler s WHERE s.id IN (" . implode(',', array_map('intval', $attIds)) . ")") as $r) $attRows[(int)$r['id']] = $r;
@@ -185,6 +201,7 @@ axca_layout_start('Sifarişlər', 'orders');
         $why = [];
         if (isset($overdue[$id])) $why[] = 'hazır olma tarixi ' . $overdue[$id] . ' gün keçib';
         if (isset($stuck[$id])) $why[] = $stuck[$id] . ' gündür heç bir addım atılmayıb';
+        foreach ($knLate[$id] ?? [] as $kl) $why[] = $kl;
         $os = $attSteps[$id] ?? []; ?>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <a href="sifaris_bax.php?id=<?= (int)$id ?>"><b><?= axca_h($r['kod']) ?></b></a>
@@ -262,7 +279,7 @@ axca_layout_start('Sifarişlər', 'orders');
         $url = 'sifaris_bax.php?id=' . (int)$o['id']; ?>
       <tr class="clickable" onclick="location.href='<?= axca_h($url) ?>'">
         <?php if ($canDel): ?><td onclick="event.stopPropagation()"><input type="checkbox" class="chk" value="<?= (int)$o['id'] ?>"></td><?php endif; ?>
-        <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a></td>
+        <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a><?php if ((int)$o['prio'] === 1): ?><br><span class="pill" style="background:#c0392b;color:#fff">🔥 Təcili</span><?php endif; ?></td>
         <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
           <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>

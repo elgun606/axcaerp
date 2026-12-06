@@ -7,6 +7,7 @@
 require_once __DIR__ . '/inc/auth_guard.php';
 axca_guard_session();
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 
@@ -59,11 +60,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 $flash = $_SESSION['st_flash'] ?? null; unset($_SESSION['st_flash']);
 
-$rows = d_rows($conn, "SELECT t.*, s.sifaris_id AS kod, s.aciqlama, s.en, s.derinlik, s.hundurluk, s.metal_rengi, s.laminant_rengi,
+if (function_exists('o_prio_ensure')) o_prio_ensure($conn);
+$rows = d_rows($conn, "SELECT t.*, s.prioritet AS prio, s.sifaris_id AS kod, s.aciqlama, s.en, s.derinlik, s.hundurluk, s.metal_rengi, s.laminant_rengi,
         COALESCE(NULLIF(s.custom_product_name,''), '') AS pname
     FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id=t.sifaris_id
     WHERE t.stansiya_id=$sid AND t.status IN ('icrada','aktiv','gozleyir')
-    ORDER BY FIELD(t.status,'icrada','aktiv','gozleyir'), t.sifaris_id ASC, t.sira ASC LIMIT 60");
+    ORDER BY FIELD(t.status,'icrada','aktiv','gozleyir'), s.prioritet DESC, t.sifaris_id ASC, t.sira ASC LIMIT 60");
 $work = array_values(array_filter($rows, fn($r) => $r['status'] !== 'gozleyir'));
 $next = array_values(array_filter($rows, fn($r) => $r['status'] === 'gozleyir'));
 
@@ -148,7 +150,7 @@ h4{margin:6px 0 0;color:#94a3b8;font-weight:600;font-size:16px;text-transform:up
     <div class="row"><h2><?= axca_h($t['ad']) ?></h2>
       <?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><i class="bi <?= axca_h($ps['icon']) ?>"></i> <?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?>
       <span class="pill" style="background:<?= $run ? '#1d4f9a' : '#7a3a10' ?>"><?= $run ? 'İcrada' : 'Sırası çatıb' ?></span>
-      <span style="margin-left:auto;font-size:22px">Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
+      <span style="margin-left:auto;font-size:22px"><?= (int)($t['prio'] ?? 0) === 1 ? '<span class="pill" style="background:#c0392b;color:#fff">🔥 TƏCİLİ</span> ' : '' ?>Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
     <div class="meta">
       <?= axca_h($t['pname'] !== '' ? $t['pname'] : '') ?>
       <?= $specs ? ' · ' . axca_h(implode(', ', $specs)) . ' sm' : '' ?>
@@ -171,7 +173,7 @@ h4{margin:6px 0 0;color:#94a3b8;font-weight:600;font-size:16px;text-transform:up
   <?php foreach ($next as $t): ?>
     <?php $ps = st_paint_stage((string)$t['nov']); ?>
     <div class="task next"<?= $ps ? ' style="border-left:12px solid ' . axca_h($ps['color']) . '"' : '' ?>><div class="row"><h3><?= axca_h($t['ad']) ?></h3><?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?><span class="pill" style="background:#334155">Gözləyir</span>
-      <span style="margin-left:auto">Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
+      <span style="margin-left:auto"><?= (int)($t['prio'] ?? 0) === 1 ? '<span class="pill" style="background:#c0392b;color:#fff">🔥 TƏCİLİ</span> ' : '' ?>Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
       <div class="meta" style="font-size:15px"><?= axca_h($t['pname']) ?> · əvvəlki mərhələ bitəndən sonra aktiv olacaq</div></div>
   <?php endforeach; endif; ?>
 </div>

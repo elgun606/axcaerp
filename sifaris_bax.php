@@ -12,6 +12,12 @@ $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
 if (!$o) { http_response_code(404); axca_layout_start('Sifariş tapılmadı', 'orders'); echo '<div class="card">Sifariş tapılmadı. <a href="sifarisler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
 
+o_prio_ensure($conn);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'prio' && axca_csrf_ok($_POST['csrf'] ?? '')) {
+    $conn->query('UPDATE sifarisler SET prioritet=' . ((int)($_POST['v'] ?? 0) ? 1 : 0) . " WHERE id=$id");
+    $_SESSION['bax_flash'] = ['prio', ((int)($_POST['v'] ?? 0) ? 'Sifariş təcili işarələndi.' : 'Təcili işarəsi götürüldü.')];
+    header('Location: sifaris_bax.php?id=' . $id); exit;
+}
 $payOk = d_table($conn, 'satis_odenisleri') && d_col($conn, 'satis_odenisleri', 'satis_type') && d_col($conn, 'satis_odenisleri', 'satis_id');
 $payDt = d_pick($conn, 'satis_odenisleri', ['pay_dt', 'tarix', 'created_at']);
 $payAm = d_pick($conn, 'satis_odenisleri', ['mebleg', 'amount']);
@@ -161,6 +167,8 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <a class="btn ghost" href="sifarisler.php"><i class="bi bi-arrow-left"></i> Sifarişlər</a>
   <h1 style="margin:0">Sifariş <?= axca_h($code) ?></h1>
   <?php $os = ss_open_steps($conn, [$id])[$id] ?? []; echo ss_use_pills($os) ? ss_open_pills($os) : o_pill((string)($o['status_slug'] ?? ''), $stMap); ?>
+  <?php $isPrio = (int)($o['prioritet'] ?? 0) === 1; if ($isPrio): ?><span class="pill" style="background:#c0392b;color:#fff">🔥 TƏCİLİ</span><?php endif; ?>
+  <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="prio"><input type="hidden" name="v" value="<?= $isPrio ? 0 : 1 ?>"><button class="btn ghost" type="submit"><?= $isPrio ? 'Təcili işarəsini götür' : '🔥 Təcili et' ?></button></form>
   <?php if (($o['order_type'] ?? '') === 'ready'): ?><span class="tag">Hazır</span><?php elseif (($o['order_type'] ?? '') === 'custom'): ?><span class="tag alt">Xüsusi</span><?php endif; ?>
 </div>
 
@@ -272,6 +280,38 @@ axca_layout_start('Sifariş ' . $code, 'orders');
         <a href="uploads/orders/<?= axca_h(rawurlencode($im)) ?>" target="_blank" rel="noopener"><img src="uploads/orders/<?= axca_h(rawurlencode($im)) ?>" alt="" loading="lazy"></a>
       <?php endforeach; ?>
     </div>
+  </section>
+  <?php endif; ?>
+
+  <?php
+  /* ---- zaman xətti ---- */
+  $tlEv = [];
+  if (!empty($o['tarix'])) $tlEv[] = [(string)$o['tarix'], 'Sifariş yaradıldı', ''];
+  foreach ($tasks as $t) {
+    if (!empty($t['baslama']) && $t['status'] !== 'gozleyir') $tlEv[] = [(string)$t['baslama'], $t['ad'] . ' başladı', $tkUsers[(int)($t['icraci'] ?? 0)]['login'] ?? ''];
+    if (!empty($t['bitme']) && $t['status'] === 'bitdi') $tlEv[] = [(string)$t['bitme'], $t['ad'] . ' bitdi', $tkUsers[(int)($t['bitirdi_user'] ?? 0)]['login'] ?? ($tkUsers[(int)($t['icraci'] ?? 0)]['login'] ?? '')];
+  }
+  if (d_table($conn, 'kenar_is')) {
+    $knN = kn_type_names();
+    foreach (d_rows($conn, "SELECT * FROM kenar_is WHERE sifaris_id=$id AND status<>'legv'") as $k) {
+      $nm = $knN[$k['tip']] ?? 'Kənar';
+      if (!empty($k['created_at'])) $tlEv[] = [(string)$k['created_at'], $nm . ': təchizatçıya göndərildi' . ($k['tedarukcu'] !== '' ? ' (' . $k['tedarukcu'] . ')' : ''), ''];
+      if (!empty($k['tesdiq_at'])) $tlEv[] = [(string)$k['tesdiq_at'], $nm . ': təchizatçı təsdiqlədi', ''];
+      if (!empty($k['hazir_at'])) $tlEv[] = [(string)$k['hazir_at'], $nm . ': təchizatçıda hazırdır', ''];
+      if (!empty($k['qebul_at'])) $tlEv[] = [(string)$k['qebul_at'], $nm . ': fabrikə çatdı', ''];
+    }
+  }
+  usort($tlEv, fn($a, $b) => strcmp($a[0], $b[0]));
+  if (count($tlEv) > 1): $tlPrev = null; ?>
+  <section class="card"><h3><i class="bi bi-clock-history"></i> Zaman xətti</h3>
+    <?php foreach ($tlEv as [$tm, $tx, $who]):
+        $gap = $tlPrev ? (strtotime($tm) - strtotime($tlPrev)) : 0; $tlPrev = $tm;
+        $gTxt = $gap >= 86400 ? floor($gap / 86400) . ' gün sonra' : ($gap >= 3600 ? floor($gap / 3600) . ' saat sonra' : ''); ?>
+      <div class="kv" style="align-items:center">
+        <span><b><?= axca_h($tx) ?></b><?= $who !== '' ? ' <small class="muted">· ' . axca_h($who) . '</small>' : '' ?></span>
+        <span class="muted" style="font-size:13px;text-align:right"><?= axca_h(substr($tm, 0, 16)) ?><?= $gTxt !== '' ? '<br><small' . ($gap >= 2 * 86400 ? ' style="color:#c0392b"' : '') . '>' . $gTxt . '</small>' : '' ?></span>
+      </div>
+    <?php endforeach; ?>
   </section>
   <?php endif; ?>
 

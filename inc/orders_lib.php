@@ -391,3 +391,13 @@ function o_az_range(string $a, string $b): string {
     if (date('Y-m', $ta) === date('Y-m', $tb)) return (int)date('j', $ta) . '–' . o_az_date($b);
     return o_az_date($a) . ' – ' . o_az_date($b);
 }
+
+
+/** sifarisler.prioritet (0 normal, 1 təcili) sütununu bir dəfə yaradır. */
+function o_prio_ensure(mysqli $c): bool {
+    static $ok = null;
+    if ($ok !== null) return $ok;
+    $q = $c->query("SHOW COLUMNS FROM sifarisler LIKE 'prioritet'");
+    if ($q && $q->num_rows > 0) return $ok = true;
+    return $ok = (bool)$c->query("ALTER TABLE sifarisler ADD COLUMN prioritet TINYINT NOT NULL DEFAULT 0");
+}
