@@ -35,6 +35,9 @@ button{font:inherit;font-weight:800;border:0;border-radius:12px;padding:14px 18p
 <?php if (!empty($_GET['ok'])): ?><div class="ok np">✔ Müqavilə uğurla imzalandı. Təşəkkür edirik! Bu səhifəni çap edib və ya PDF kimi saxlaya bilərsiniz.</div><?php endif; ?>
 <?php if ($err !== ''): ?><div class="er np"><?= $h($err) ?></div><?php endif; ?>
 <div class="c"><h1>Müqavilə № <?= $h($code) ?></h1><div class="txt"><?= $h($m['metn']) ?></div></div>
+<?php $gal = json_decode((string)($m['sekiller'] ?? ''), true); if (is_array($gal) && $gal && (int)($m['sekil_on'] ?? 1)): ?>
+<div class="c"><b>Sifarişə əlavə olunan şəkillər</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><?php foreach ($gal as $f): $u = 'uploads/orders/' . rawurlencode(basename((string)$f)); ?><a href="<?= $h($u) ?>" target="_blank" rel="noopener"><img src="<?= $h($u) ?>" alt="" loading="lazy" style="width:120px;height:120px;object-fit:cover;border-radius:10px;border:1px solid #dbe3ee"></a><?php endforeach; ?></div></div>
+<?php endif; ?>
 <?php if ($signed): ?>
 <div class="c"><b>İmzalandı</b> ✔<br><div style="margin:8px 0"><?= $h($m['imza_ad']) ?> · <?= $h(date('d.m.Y H:i', strtotime((string)$m['signed_at']))) ?></div>
   <img src="<?= $h($m['imza_sekil']) ?>" alt="İmza" style="max-width:320px;width:100%;border:1px solid #e2e8f0;border-radius:8px">

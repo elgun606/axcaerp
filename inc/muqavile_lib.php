@@ -15,6 +15,10 @@ function mq_ensure(mysqli $c): bool {
         signed_at DATETIME NULL, imza_ad VARCHAR(160) NULL, imza_sekil MEDIUMTEXT NULL, ip VARCHAR(64) NULL, ua VARCHAR(255) NULL, hash VARCHAR(64) NULL,
         UNIQUE KEY tk (token), KEY so (sifaris_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    if ($b) foreach ([['istek', 'TEXT NULL'], ['istifade', 'TEXT NULL'], ['sekil_on', 'TINYINT NOT NULL DEFAULT 1'], ['sekiller', 'TEXT NULL']] as [$col, $def]) {
+        $q = $c->query("SHOW COLUMNS FROM sifaris_muqavile LIKE '$col'");
+        if ($q && $q->num_rows === 0) $c->query("ALTER TABLE sifaris_muqavile ADD COLUMN `$col` $def");
+    }
     return $ok = (bool)($a && $b);
 }
 
@@ -22,7 +26,7 @@ function mq_placeholders(): array {
     return [
         '{sirket}' => 'Şirkətin adı (Podratçı)', '{musteri}' => 'Müştərinin adı', '{telefon}' => 'Müştərinin telefonu', '{unvan}' => 'Ünvan',
         '{sifaris_kod}' => 'Sifariş kodu', '{mehsul}' => 'Məhsulun adı', '{aciqlama}' => 'Sifarişin açıqlaması', '{miqdar}' => 'Miqdar',
-        '{mebleg}' => 'Ümumi məbləğ', '{avans}' => 'Avans', '{qaliq}' => 'Qalıq məbləğ', '{tarix}' => 'Sifariş tarixi', '{hazir_tarix}' => 'Təxmini hazır olma tarixi',
+        '{mebleg}' => 'Ümumi məbləğ', '{avans}' => 'Avans', '{qaliq}' => 'Qalıq məbləğ', '{detallar}' => 'Sifarişin detalları (ölçü, rəng, aksesuar, əlavə istəklər)', '{tarix}' => 'Sifariş tarixi', '{hazir_tarix}' => 'Təxmini hazır olma tarixi',
     ];
 }
 
@@ -34,6 +38,7 @@ function mq_default_text(): string {
         . "4. MÜDDƏT\nTəxmini hazır olma tarixi: {hazir_tarix}. Material tədarükü və ya Sifarişçinin tələb etdiyi dəyişikliklər səbəbindən müddət uzana bilər, bu barədə Sifarişçiyə məlumat verilir.\n\n"
         . "5. DƏYİŞİKLİK VƏ LƏĞV\nİstehsala başlanıldıqdan sonra sifarişdə dəyişiklik və ya ləğv yalnız Podratçının razılığı ilə mümkündür. Artıq görülmüş iş və alınmış material üçün xərc Sifarişçi tərəfindən ödənilir.\n\n"
         . "6. ZƏMANƏT\nMəhsula istehsal qüsuruna görə zəmanət verilir. Zəmanət müddəti: ____ ay. Düzgün istifadə edilməməsi, mexaniki zədə və Sifarişçinin özü tərəfindən edilən dəyişikliklər zəmanətə daxil deyil.\n\n"
+        . "ƏLAVƏ. SİFARİŞİN DETALLARI\n{detallar}\n\n"
         . "7. YEKUN HÜKMLƏR\nSifarişçi müqavilənin mətni ilə tanış olduğunu, şərtləri başa düşdüyünü və onlayn imza ilə təsdiqlədiyini bildirir. Onlayn imza qüvvəsinə görə əl imzası ilə eyni hüquqi nəticələr doğurur.";
 }
 
@@ -46,10 +51,56 @@ function mq_template(mysqli $c): array {
         if ($st) { $st->bind_param('s', $t); $st->execute(); $st->close(); }
         $r = ['id' => 1, 'sirket' => 'AXCA', 'metn' => $t];
     }
+    if (strpos((string)$r['metn'], '{detallar}') === false) { /* köhnə şablon: detallar bölməsini yekun hökmlərdən əvvələ əlavə et */
+        $blk = "ƏLAVƏ. SİFARİŞİN DETALLARI\n{detallar}\n\n";
+        $m = (string)$r['metn']; $pos = mb_strpos($m, '7. YEKUN');
+        $r['metn'] = $pos !== false ? mb_substr($m, 0, $pos) . $blk . mb_substr($m, $pos) : rtrim($m) . "\n\n" . $blk;
+        $st = $c->prepare('UPDATE muqavile_sablon SET metn=? WHERE id=1'); if ($st) { $st->bind_param('s', $r['metn']); $st->execute(); $st->close(); }
+    }
     return $r;
 }
 
-function mq_vars(mysqli $c, array $o, string $sirket): array {
+/** Sifarişin aksesuarları: [['ad','miq','qeyd'], ...] */
+function mq_accessories(mysqli $c, int $oid): array {
+    $out = [];
+    if (!d_table($c, 'sifaris_aksesuar')) return $out;
+    $join = d_table($c, 'materiallar') ? 'LEFT JOIN materiallar m ON m.id=a.material_id' : '';
+    $nm = d_table($c, 'materiallar') ? "COALESCE(NULLIF(a.custom_ad,''), m.ad)" : 'a.custom_ad';
+    foreach (d_rows($c, "SELECT $nm AS ad, a.miqdar, a.qeyd FROM sifaris_aksesuar a $join WHERE a.sifaris_id=$oid") as $r) if (trim((string)$r['ad']) !== '') $out[] = ['ad' => trim((string)$r['ad']), 'miq' => (int)$r['miqdar'], 'qeyd' => trim((string)$r['qeyd'])];
+    return $out;
+}
+
+/** Sifarişin şəkil faylları. */
+function mq_images(mysqli $c, int $oid): array {
+    if (!d_table($c, 'sifaris_sekiller')) return [];
+    return array_values(array_filter(array_map(fn($r) => basename((string)$r['sekil']), d_rows($c, "SELECT sekil FROM sifaris_sekiller WHERE sifaris_id=$oid ORDER BY id ASC LIMIT 40"))));
+}
+
+/** {detallar} mətni: ölçülər, rənglər, aksesuarlar, müştəri istəkləri, bizim istifadə edəcəyimiz material/detallar, şəkillər. */
+function mq_details(mysqli $c, array $o, array $x): string {
+    $L = [];
+    $sp = [];
+    foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $k => $lb) if ((float)($o[$k] ?? 0) > 0) $sp[] = $lb . ' ' . rtrim(rtrim(number_format((float)$o[$k], 1, '.', ''), '0'), '.') . ' sm';
+    if ($sp) $L[] = 'Ölçülər: ' . implode(', ', $sp);
+    foreach (['metal_rengi' => 'Metal rəngi', 'laminant_rengi' => 'Laminant rəngi'] as $k => $lb) if (trim((string)($o[$k] ?? '')) !== '') $L[] = $lb . ': ' . trim((string)$o[$k]);
+    $acc = mq_accessories($c, (int)$o['id']);
+    if ($acc) {
+        $L[] = 'Aksesuar və materiallar:';
+        foreach ($acc as $a) $L[] = '  - ' . $a['ad'] . ($a['miq'] > 0 ? ' × ' . $a['miq'] : '') . ($a['qeyd'] !== '' ? ' (' . $a['qeyd'] . ')' : '');
+    }
+    $ist = trim((string)($x['istek'] ?? ''));
+    $L[] = 'Sifarişçinin əlavə istəkləri: ' . ($ist !== '' ? '' : 'yoxdur');
+    if ($ist !== '') foreach (preg_split('/\R/u', $ist) as $ln) if (trim($ln) !== '') $L[] = '  - ' . trim($ln);
+    $isf = trim((string)($x['istifade'] ?? ''));
+    if ($isf !== '') {
+        $L[] = 'Sifarişçi xüsusi qeyd etməsə də Podratçının istifadə edəcəyi material və detallar:';
+        foreach (preg_split('/\R/u', $isf) as $ln) if (trim($ln) !== '') $L[] = '  - ' . trim($ln);
+    }
+    if (!empty($x['sekil_say'])) $L[] = 'Sifarişə əlavə olunmuş şəkillər: ' . (int)$x['sekil_say'] . ' ədəd (müqavilənin sonunda göstərilir).';
+    return implode("\n", $L);
+}
+
+function mq_vars(mysqli $c, array $o, string $sirket, array $x = []): array {
     $id = (int)$o['id'];
     $prod = trim((string)($o['custom_product_name'] ?? ''));
     if ($prod === '' && !empty($o['product_id']) && d_table($c, 'products')) $prod = (string)(d_one($c, 'SELECT ad FROM products WHERE id=' . (int)$o['product_id'])['ad'] ?? '');
@@ -62,6 +113,7 @@ function mq_vars(mysqli $c, array $o, string $sirket): array {
     return [
         '{sirket}' => $sirket, '{musteri}' => trim((string)($o['musteri_adi'] ?? '')) ?: '—', '{telefon}' => (string)($o['telefon'] ?? ''), '{unvan}' => trim((string)($o['unvan'] ?? '')) ?: '—',
         '{sifaris_kod}' => (string)($o['sifaris_id'] ?? $id), '{mehsul}' => $prod !== '' ? $prod : '—', '{aciqlama}' => trim((string)($o['aciqlama'] ?? '')) ?: '—', '{miqdar}' => (string)$mq,
+        '{detallar}' => mq_details($c, $o, $x),
         '{mebleg}' => d_money($tot), '{avans}' => d_money($adv), '{qaliq}' => d_money(max(0, $tot - $adv)), '{tarix}' => $tr, '{hazir_tarix}' => $hz,
     ];
 }
@@ -79,17 +131,31 @@ function mq_create(mysqli $c, int $oid, string $by = ''): array {
     $cur = mq_for_order($c, $oid);
     if ($cur && $cur['status'] === 'imzalandi') return $cur;
     $tp = mq_template($c);
-    $txt = strtr((string)$tp['metn'], mq_vars($c, $o, (string)$tp['sirket']));
+    $imgs = (!$cur || (int)$cur['sekil_on']) ? mq_images($c, $oid) : [];
+    $x = ['istek' => (string)($cur['istek'] ?? ''), 'istifade' => (string)($cur['istifade'] ?? ''), 'sekil_say' => count($imgs)];
+    $txt = strtr((string)$tp['metn'], mq_vars($c, $o, (string)$tp['sirket'], $x));
     $sirket = (string)$tp['sirket'];
+    $imgJson = json_encode($imgs, JSON_UNESCAPED_UNICODE);
     if ($cur) {
-        $st = $c->prepare("UPDATE sifaris_muqavile SET metn=?, sirket=?, created_by=?, created_at=NOW() WHERE id=?");
-        $cid = (int)$cur['id']; if ($st) { $st->bind_param('sssi', $txt, $sirket, $by, $cid); $st->execute(); $st->close(); }
+        $st = $c->prepare("UPDATE sifaris_muqavile SET metn=?, sirket=?, created_by=?, sekiller=?, created_at=NOW() WHERE id=?");
+        $cid = (int)$cur['id']; if ($st) { $st->bind_param('ssssi', $txt, $sirket, $by, $imgJson, $cid); $st->execute(); $st->close(); }
     } else {
         $tok = bin2hex(random_bytes(12));
-        $st = $c->prepare("INSERT INTO sifaris_muqavile (sifaris_id, token, sirket, metn, status, created_by, created_at) VALUES (?,?,?,?, 'gonderildi', ?, NOW())");
-        if ($st) { $st->bind_param('issss', $oid, $tok, $sirket, $txt, $by); $st->execute(); $st->close(); }
+        $st = $c->prepare("INSERT INTO sifaris_muqavile (sifaris_id, token, sirket, metn, status, created_by, sekiller, created_at) VALUES (?,?,?,?, 'gonderildi', ?, ?, NOW())");
+        if ($st) { $st->bind_param('isssss', $oid, $tok, $sirket, $txt, $by, $imgJson); $st->execute(); $st->close(); }
     }
     return mq_for_order($c, $oid);
+}
+
+/** Əlavə istəklər / istifadə olunacaq detallar / şəkil seçimi saxlanır və mətn yenilənir (yalnız imzalanmamış). */
+function mq_set_details(mysqli $c, int $oid, string $istek, string $istifade, int $sekilOn, string $by = ''): array {
+    $cur = mq_for_order($c, $oid);
+    if (!$cur) $cur = mq_create($c, $oid, $by);
+    if (!$cur || $cur['status'] === 'imzalandi') return $cur;
+    $istek = mb_substr(trim($istek), 0, 3000); $istifade = mb_substr(trim($istifade), 0, 3000); $so = $sekilOn ? 1 : 0; $cid = (int)$cur['id'];
+    $st = $c->prepare('UPDATE sifaris_muqavile SET istek=?, istifade=?, sekil_on=? WHERE id=?');
+    if ($st) { $st->bind_param('ssii', $istek, $istifade, $so, $cid); $st->execute(); $st->close(); }
+    return mq_create($c, $oid, $by);
 }
 
 function mq_url(array $m): string {

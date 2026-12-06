@@ -14,6 +14,11 @@ $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1
 if (!$o) { http_response_code(404); axca_layout_start('Sifariş tapılmadı', 'orders'); echo '<div class="card">Sifariş tapılmadı. <a href="sifarisler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
 
 o_prio_ensure($conn);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'mq_det' && axca_csrf_ok($_POST['csrf'] ?? '')) {
+    $mqr = mq_set_details($conn, $id, (string)($_POST['istek'] ?? ''), (string)($_POST['istifade'] ?? ''), !empty($_POST['sekil_on']) ? 1 : 0, (string)($_SESSION['login'] ?? ''));
+    $_SESSION['bax_flash'] = ['mq', ($mqr && $mqr['status'] === 'imzalandi') ? 'Müqavilə artıq imzalanıb, dəyişmir.' : 'Detallar müqaviləyə əlavə olundu.'];
+    header('Location: sifaris_bax.php?id=' . $id); exit;
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'mq' && axca_csrf_ok($_POST['csrf'] ?? '')) {
     $mqr = mq_create($conn, $id, (string)($_SESSION['login'] ?? ''));
     $_SESSION['bax_flash'] = ['mq', ($mqr && $mqr['status'] === 'imzalandi') ? 'Müqavilə artıq imzalanıb, dəyişmir.' : 'Müqavilə şablondan hazırlandı.'];
@@ -220,6 +225,18 @@ axca_layout_start('Sifariş ' . $code, 'orders');
       <?php if (!$mqSigned): ?><a class="btn" target="_blank" rel="noopener" href="<?= axca_h(mq_wa_url($o, $mqRow)) ?>"><i class="bi bi-whatsapp"></i> WhatsApp ilə göndər</a>
       <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline" onsubmit="return confirm('Müqavilə mətni şablondan yenidən yaransın? (Sifarişdəki cari məlumatlar götürülür, link eyni qalır)')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="mq"><button class="btn ghost" type="submit" title="Sifariş məlumatı dəyişibsə mətni yenilə"><i class="bi bi-arrow-repeat"></i> Mətni yenilə</button></form><?php endif; ?>
     </div>
+    <?php if (!$mqSigned): $mqAcc = mq_accessories($conn, $id); ?>
+    <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px">
+      <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="mq_det">
+      <div class="muted" style="font-size:13px;margin-bottom:8px">Müqaviləyə avtomatik düşür: ölçülər, rənglər<?= $mqAcc ? ', seçilmiş aksesuarlar (' . count($mqAcc) . ')' : '' ?>. Aşağıya əlavə detallar yaza bilərsiniz (hər sətir ayrı bənd):</div>
+      <label class="muted">Müştərinin əlavə istəkləri</label>
+      <textarea class="inp" name="istek" rows="3" style="width:100%;margin-bottom:8px" placeholder="məs. Qapı sağdan açılsın&#10;Rəf arxası ağ olsun"><?= axca_h($mqRow['istek'] ?? '') ?></textarea>
+      <label class="muted">Müştəri istəməsə belə bizim istifadə edəcəyimiz material və detallar</label>
+      <textarea class="inp" name="istifade" rows="3" style="width:100%;margin-bottom:8px" placeholder="məs. Blum menteşə&#10;18 mm laminant gövdə&#10;4 mm arxa panel"><?= axca_h($mqRow['istifade'] ?? '') ?></textarea>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" name="sekil_on" value="1" <?= (int)($mqRow['sekil_on'] ?? 1) ? 'checked' : '' ?>> Sifarişin şəkillərini müqaviləyə əlavə et</label>
+      <button class="btn" type="submit"><i class="bi bi-check2"></i> Müqaviləyə əlavə et</button>
+    </form>
+    <?php endif; ?>
   <?php endif; ?>
 </section>
 
