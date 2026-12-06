@@ -330,15 +330,33 @@ function tk_advance(mysqli $c, int $orderId, bool $announceWaiting = false): voi
     tk_advance_core($c, $orderId, $announceWaiting);
     require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, $orderId);
 }
+/** Kənar iş (şüşə/CNC/membran) olan sifarişdə çatdırılmadan əvvəl MÜTLƏQ "Son yığım" mərhələsi olmalıdır; yoxdursa yaradılır. */
+function tk_ensure_son_yigim(mysqli $c, int $orderId, array $rows): bool {
+    require_once __DIR__ . '/kenar_lib.php';
+    $kenarCat = 0; $have = false;
+    foreach ($rows as $r) {
+        if ((int)$r['son'] === 1) continue;
+        if (kn_type_of((string)$r['nov']) !== '' && !$kenarCat) $kenarCat = (int)$r['kateqoriya_id'];
+        if (in_array($r['nov'], ['laminant_yigim', 'mdf_son_yigim', 'son_yigim'], true) || kn_event_of((string)$r['nov']) === 'fabrik') $have = true;
+    }
+    if (!$kenarCat || $have) return false;
+    $stn = 0; foreach (st_all($c) as $s) { $a = mb_strtolower((string)$s['ad'], 'UTF-8'); if (strpos($a, 'yığım') !== false || strpos($a, 'yigim') !== false) { $stn = (int)$s['id']; break; } }
+    $st = $c->prepare("INSERT INTO sifaris_tapshiriq (sifaris_id, kateqoriya_id, sablon_id, ad, nov, usta_ids, rollar, sira, son, stansiya_id, qrup, status, created_at) VALUES (?,?,0,'Son yığım','son_yigim','','',900,0,?, '', 'gozleyir', NOW())");
+    if (!$st) return false;
+    $st->bind_param('iii', $orderId, $kenarCat, $stn); $ok = $st->execute(); $st->close();
+    return (bool)$ok;
+}
+
 function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false): void {
     if (!tk_ensure($c)) return;
     $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$orderId")['sifaris_id'] ?? $orderId);
     $rows = d_rows($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId ORDER BY son ASC, sira ASC, id ASC");
     if (!$rows) return;
+    if (tk_ensure_son_yigim($c, $orderId, $rows)) $rows = d_rows($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId ORDER BY son ASC, sira ASC, id ASC");
     $toActivate = [];
     /* Ortaq son yığım: laminant/MDF son yığım addımı metal, şüşə, CNC, membran və s. bütün digər hissələr bitəndə açılır.
        Bu halda metal öz ayrıca "son yığım" addımını keçir (yığım ortaq mərhələdə edilir). */
-    $joinNov = ['laminant_yigim', 'mdf_son_yigim'];
+    $joinNov = ['laminant_yigim', 'mdf_son_yigim', 'son_yigim'];
     $hasJoin = false; foreach ($rows as $r) if ((int)$r['son'] !== 1 && in_array($r['nov'], $joinNov, true)) $hasJoin = true;
     if ($hasJoin) foreach ($rows as $k => $r) if ((int)$r['son'] !== 1 && $r['nov'] === 'metal_son_yigim' && $r['status'] === 'gozleyir') {
         $c->query("UPDATE sifaris_tapshiriq SET status='bitdi' WHERE id=" . (int)$r['id'] . " AND status='gozleyir'"); $rows[$k]['status'] = 'bitdi';
