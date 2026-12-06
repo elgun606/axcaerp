@@ -10,6 +10,7 @@ require_once __DIR__ . '/inc/kenar_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/wa_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
+require_once __DIR__ . '/inc/isemri_lib.php';
 
 o_created_ensure($conn);
 $id = (int)($_GET['id'] ?? 0);
@@ -419,6 +420,11 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <?php endforeach; ?>
   </section>
   <?php endif; ?>
+
+  <?php $ordProbs = tk_ensure($conn) ? (function () use ($conn, $id) { ie_ensure($conn); return d_rows($conn, "SELECT p.*, u.login AS uad, c.ad AS src_ad, h.ad AS hedef_ad FROM is_emri_problem p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN sifaris_tapshiriq c ON c.id=p.tapshiriq_id LEFT JOIN sifaris_tapshiriq h ON h.id=p.hedef_id WHERE p.sifaris_id=" . (int)$id . " ORDER BY p.id DESC LIMIT 30"); })() : []; ?>
+  <?php if ($ordProbs): ?><section class="card" style="border-left:4px solid #c0392b"><h3>⚠️ Problemlər və geri qaytarmalar</h3>
+    <?php foreach ($ordProbs as $op): ?><div style="padding:6px 0;border-bottom:1px solid var(--border)"><b><?= axca_h(ie_state_text($op)) ?></b> · <?= axca_h($op['src_ad'] ?? '') ?> · <?= axca_h(ie_types()[$op['novu']] ?? '') ?><br><small class="muted"><?= axca_h($op['uad'] ?? '') ?> · <?= axca_h(o_dt((string)$op['created_at'])) ?><?= !empty($op['yoxla_at']) ? ' · yoxlandı ' . axca_h(o_dt((string)$op['yoxla_at'])) : '' ?><?= !empty($op['hell_at']) ? ' · bağlandı ' . axca_h(o_dt((string)$op['hell_at'])) : '' ?></small><?= trim((string)$op['qeyd']) !== '' ? '<div>' . nl2br(axca_h($op['qeyd'])) . '</div>' : '' ?><?= trim((string)($op['yoxla_qeyd'] ?? '')) !== '' ? '<div style="font-size:13px"><b>Yoxlama:</b> ' . axca_h($op['yoxla_qeyd']) . '</div>' : '' ?></div><?php endforeach; ?>
+  </section><?php endif; ?>
 
   <section class="card"><h3>İş əmrləri</h3>
     <?php if ($flashOk && $flashOk[0] === 'task'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>

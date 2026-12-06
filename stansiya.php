@@ -49,7 +49,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $tid = (int)($_POST['id'] ?? 0); $t = d_one($conn, "SELECT stansiya_id FROM sifaris_tapshiriq WHERE id=$tid");
         if (!$t || (int)$t['stansiya_id'] !== $sid) $flash = [false, 'Bu tapşırıq bu masaya aid deyil.'];
         elseif ($workerId <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun.'];
-        else $flash = ie_problem_add($conn, $tid, $workerId, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'));
+        else $flash = ie_problem_add($conn, $tid, $workerId, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0));
+    }
+    elseif ($do === 'review') {
+        $pr = d_one($conn, "SELECT p.id, h.stansiya_id AS hs FROM is_emri_problem p JOIN sifaris_tapshiriq h ON h.id=p.hedef_id WHERE p.id=" . (int)($_POST['pid'] ?? 0));
+        if (!$pr || (int)$pr['hs'] !== $sid) $flash = [false, 'Bu yoxlama bu masaya aid deyil.'];
+        elseif ($workerId <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun.'];
+        else $flash = ie_problem_review($conn, (int)$pr['id'], $workerId, (string)($_POST['qerar'] ?? ''), (string)($_POST['qeyd'] ?? ''), true);
     }
     elseif (in_array($do, ['start', 'finish'], true)) {
         $tid = (int)($_POST['id'] ?? 0);
@@ -78,6 +84,7 @@ $rows = d_rows($conn, "SELECT t.*, s.prioritet AS prio, s.sifaris_id AS kod, s.a
 $work = array_values(array_filter($rows, fn($r) => $r['status'] !== 'gozleyir'));
 $next = array_values(array_filter($rows, fn($r) => $r['status'] === 'gozleyir'));
 ie_ensure($conn); $probs = ie_open_problems($conn, array_map(fn($r) => (int)$r['id'], $rows));
+$revs = ie_review_for($conn, array_map(fn($r) => (int)$r['id'], $rows));
 $wGroups = []; foreach ($work as $r) $wGroups[(int)$r['sifaris_id']][] = $r;
 $nGroups = []; foreach ($next as $r) $nGroups[(int)$r['sifaris_id']][] = $r;
 $cntRun = count(array_filter($work, fn($r) => $r['status'] === 'icrada')); $cntGo = count($work) - $cntRun;
@@ -130,6 +137,8 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
 .dt{padding:0 14px 10px;font-size:13px;color:#b8c4d8}.dt summary{cursor:pointer;color:var(--mut)}
 .dt .im{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.dt img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .pb{margin:0 14px 10px;border:1px solid #7a2a2a;background:#3a1515;border-radius:10px;padding:7px 12px;font-size:13px;color:#ffc9c9}
+.rv{margin:0 14px 10px;border:2px solid #ef4444;background:#3a1515;border-radius:12px;padding:10px 14px;font-size:14px;color:#ffd5d5}.rv b.h{color:#ff8a8a;font-size:15px}.rv .im{display:flex;gap:6px;margin:6px 0}.rv .im img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.rv form{margin:8px 0 0;display:flex;gap:8px;flex-wrap:wrap}.rv input[type=text]{flex:1;min-width:160px;font:inherit;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid #334566;background:var(--bg);color:#fff}
 .pf{padding:0 14px 10px}.pf summary{cursor:pointer;color:#f0a0a0;font-size:13px}.pf form{display:grid;gap:6px;margin-top:6px;max-width:460px}
 .pf select,.pf textarea{font:inherit;font-size:14px;padding:7px 9px;border-radius:8px;border:1px solid #334566;background:var(--bg);color:#fff}
 .nx{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);font-size:14px;color:#c4cfe2}.nx:first-of-type{border-top:0}
@@ -170,15 +179,30 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
           <?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><i class="bi <?= axca_h($ps['icon']) ?>"></i> <?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?>
           <?php if ($run): ?> · <?= axca_h(o_dt((string)$t['baslama'])) ?> başladı<?= (int)$t['icraci'] > 0 ? ' · ' . axca_h($users[(int)$t['icraci']]['login'] ?? '') : '' ?>
           · <span class="tim <?= $late ? 'late' : '' ?> tkT" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>">⏱ <?= axca_h(ie_dur($el)) ?></span><?= $nm > 0 ? ' <span style="color:var(--mut)">(adətən ~' . axca_h(ie_dur($nm)) . ')</span>' : '' ?><?php endif; ?></small></div>
+      <?php $inCheck = (bool)array_filter($revs[(int)$t['id']] ?? [], fn($x) => $x['status'] === 'yoxlama'); ?>
+      <?php if ($inCheck): ?><span class="pill" style="background:#b91c1c;font-size:14px;padding:8px 16px">⛔ Əvvəl qüsuru yoxlayın</span><?php else: ?>
       <form method="post" style="margin:0;display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
         <?php if ($run && $scr2): ?><a class="big scr" href="<?= axca_h($scr2[0]) ?>?t=<?= (int)$t['id'] ?>&s=<?= $sid ?>&k=<?= axca_h(urlencode($key)) ?>"><i class="bi bi-clipboard2-data"></i> <?= axca_h($scr2[1]) ?></a>
           <button class="btn" name="do" value="finish" type="submit" onclick="return confirm('Ekransız bitirilsin?')"><?= axca_h($scr2[2]) ?></button>
         <?php elseif ($run): ?><button class="big fin" name="do" value="finish" type="submit"><i class="bi bi-check2-circle"></i> Bitir</button>
         <?php else: ?><button class="big start" name="do" value="start" type="submit"><i class="bi bi-play-fill"></i> Başla</button><?php endif; ?></form>
+      <?php endif; ?>
     </div>
-    <?php foreach (($probs[(int)$t['id']] ?? []) as $pr): ?><div class="pb">⚠️ <b>Problem bildirilib:</b> <?= axca_h(ie_types()[$pr['novu']] ?? '') ?><?= trim((string)$pr['qeyd']) !== '' ? ' — ' . axca_h($pr['qeyd']) : '' ?></div><?php endforeach; ?>
+    <?php foreach (($revs[(int)$t['id']] ?? []) as $rv): $rim = json_decode((string)$rv['sekiller'], true) ?: []; $chk = $rv['status'] === 'yoxlama'; ?>
+    <div class="rv"><b class="h"><?= $chk ? '⛔ Növbəti mərhələ qüsur bildirdi: yoxlayın' : '🔧 Qüsur təsdiqləndi: düzəldin' ?></b><br>
+      «<?= axca_h($rv['src_ad'] ?? '') ?>» (<?= axca_h($rv['uad'] ?? '') ?>, <?= axca_h(o_dt((string)$rv['created_at'])) ?>): <b><?= axca_h(ie_types()[$rv['novu']] ?? '') ?></b><?= trim((string)$rv['qeyd']) !== '' ? ' — ' . axca_h($rv['qeyd']) : '' ?>
+      <?php if ($rim): ?><div class="im"><?php foreach ($rim as $pi): $pu = 'uploads/problem/' . rawurlencode(basename((string)$pi)); ?><a href="<?= axca_h($pu) ?>" target="_blank" rel="noopener"><img src="<?= axca_h($pu) ?>" alt=""></a><?php endforeach; ?></div><?php endif; ?>
+      <?php if ($chk): ?>
+      <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="review"><input type="hidden" name="pid" value="<?= (int)$rv['id'] ?>"><input type="hidden" name="qerar" value="tesdiq"><button class="big fin" style="min-width:0;font-size:16px;padding:10px 18px" type="submit">✔ Qüsur doğrudur: düzəldəcəm</button></form>
+      <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="review"><input type="hidden" name="pid" value="<?= (int)$rv['id'] ?>"><input type="hidden" name="qerar" value="redd"><input type="text" name="qeyd" placeholder="Qüsur yoxdur: səbəb (məcburi)" autocomplete="off"><button class="btn" type="submit">✖ Qüsur yoxdur</button></form>
+      <?php else: ?><div style="margin-top:4px;color:#ffb4b4">Düzəldib «Bitir» basın: iş avtomatik «<?= axca_h($rv['src_ad'] ?? '') ?>» mərhələsinə qayıdacaq.</div><?php endif; ?>
+    </div>
+    <?php endforeach; ?>
+    <?php foreach (($probs[(int)$t['id']] ?? []) as $pr): ?><div class="pb"><b><?= axca_h(ie_state_text($pr)) ?></b> · <?= axca_h(ie_types()[$pr['novu']] ?? '') ?><?= trim((string)$pr['qeyd']) !== '' ? ' — ' . axca_h($pr['qeyd']) : '' ?></div><?php endforeach; ?>
     <details class="pf"><summary>⚠️ Problem bildir</summary><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="problem"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
-      <select name="novu"><?php foreach (ie_types() as $k => $l): ?><option value="<?= axca_h($k) ?>"><?= axca_h($l) ?></option><?php endforeach; ?></select><textarea name="qeyd" rows="2" placeholder="Qısa izah"></textarea><input type="file" name="sekil[]" accept="image/*" capture="environment" multiple><button class="btn" style="background:#c0392b" type="submit">İdarəyə bildir</button></form></details>
+      <select name="novu" onchange="var s=this.form.geri_id;if(s&&this.value==='defekt'&&s.value==='0'&&s.options.length>1)s.selectedIndex=1"><?php foreach (ie_types() as $k => $l): ?><option value="<?= axca_h($k) ?>"><?= axca_h($l) ?></option><?php endforeach; ?></select>
+      <?php if ($cand = ie_prev_candidates($conn, (int)$t['id'])): ?><select name="geri_id"><option value="0">Yalnız bildir (geri qaytarma)</option><?php foreach ($cand as $cd): ?><option value="<?= (int)$cd['id'] ?>">⏪ Geri qaytar: <?= axca_h($cd['ad']) ?><?= $cd['stn'] !== '' ? ' (' . axca_h($cd['stn']) . ')' : '' ?></option><?php endforeach; ?></select><?php endif; ?>
+      <textarea name="qeyd" rows="2" placeholder="Qısa izah"></textarea><input type="file" name="sekil[]" accept="image/*" capture="environment" multiple><button class="btn" style="background:#c0392b" type="submit">İdarəyə bildir</button></form></details>
     <?php endforeach; ?>
     <?php if ($inf['imgs'] || $inf['acc'] || $inf['istek'] !== '' || $inf['istifade'] !== ''): ?>
     <details class="dt"><summary>📋 Təfərrüatlar<?= $inf['imgs'] ? ' · ' . count($inf['imgs']) . ' şəkil' : '' ?><?= $inf['acc'] ? ' · ' . count($inf['acc']) . ' aksesuar' : '' ?></summary>
@@ -193,7 +217,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
   <?php if ($nGroups): ?><div class="sec">Növbəti işlər (<?= count($next) ?>)</div>
   <div class="og"><?php foreach ($nGroups as $oid => $grp): $g0 = $grp[0]; ?>
     <div class="nx"><b>Sifariş <?= axca_h($g0['kod']) ?></b><?= (int)($g0['prio'] ?? 0) === 1 ? ' <span class="pill" style="background:#c0392b">🔥</span>' : '' ?><span style="color:var(--mut)"><?= axca_h($g0['pname']) ?></span>
-      <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><?php foreach ($grp as $t): $ps = st_paint_stage((string)$t['nov']); ?><span class="pill" style="background:<?= $ps ? axca_h($ps['color']) : '#475569' ?>"><?= axca_h($t['ad']) ?><?= $ps ? ' · ' . (int)$ps['no'] . '/' . (int)$ps['total'] : '' ?></span><?php endforeach; ?></span></div>
+      <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><?php foreach ($grp as $t): $ps = st_paint_stage((string)$t['nov']); ?><span class="pill" style="background:<?= $ps ? axca_h($ps['color']) : '#475569' ?>"><?= axca_h($t['ad']) ?><?= $ps ? ' · ' . (int)$ps['no'] . '/' . (int)$ps['total'] : '' ?></span><?php if (!empty($probs[(int)$t['id']])): ?><span class="pill" style="background:#b91c1c">⏪ geri qaytarılıb</span><?php endif; ?><?php endforeach; ?></span></div>
   <?php endforeach; ?></div>
   <div style="color:var(--mut);font-size:12px">Əvvəlki mərhələ bitəndən sonra aktiv olacaq.</div><?php endif; ?>
 </div>

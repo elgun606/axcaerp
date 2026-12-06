@@ -326,6 +326,12 @@ function tk_create_for_order(mysqli $c, int $orderId, array $catIds, array $choi
  * Növbəsi çatan tapşırıqları "aktiv" et. $announce=true olsa ustalara bildiriş də gedir
  * (aktiv olanlara "başlaya bilərsiniz", gözləyənlərə "gələcək tapşırıq" xəbərdarlığı).
  */
+/** is_emri_problem cədvəli və hedef_id sütunu varmı (d_table-dan fərqli olaraq "yoxdur" nəticəsini yadda saxlamır: cədvəl sonradan yarana bilər). */
+function tk_prob_table(mysqli $c): bool {
+    static $ok = false; if ($ok) return true;
+    try { $q = $c->query("SHOW COLUMNS FROM is_emri_problem LIKE 'hedef_id'"); $ok = (bool)($q && $q->num_rows > 0); } catch (Throwable $e) { $ok = false; }
+    return $ok;
+}
 function tk_advance(mysqli $c, int $orderId, bool $announceWaiting = false): void {
     tk_advance_core($c, $orderId, $announceWaiting);
     require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, $orderId);
@@ -388,6 +394,11 @@ function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false)
         $c->query("UPDATE sifaris_tapshiriq SET status='gozleyir' WHERE sifaris_id=$orderId AND son=1 AND status='aktiv'");
     }
     if ($nonFinalOpen === 0) foreach ($finals as $r) { if ($r['status'] === 'bitdi') continue; if ($r['status'] === 'gozleyir') $toActivate[] = $r; break; }
+    /* geri qaytarılmış (qüsur yoxlanılır/düzəldilir) mərhələ düzələnə qədər açılmır */
+    if (tk_prob_table($c) && $toActivate) {
+        $held = array_map('intval', array_column(d_rows($c, "SELECT tapshiriq_id FROM is_emri_problem WHERE sifaris_id=$orderId AND status IN ('yoxlama','duzelir')"), 'tapshiriq_id'));
+        if ($held) $toActivate = array_values(array_filter($toActivate, fn($r) => !in_array((int)$r['id'], $held, true)));
+    }
     foreach ($toActivate as $r) {
         $id = (int)$r['id'];
         $c->query("UPDATE sifaris_tapshiriq SET status='aktiv' WHERE id=$id AND status='gozleyir'");
@@ -430,6 +441,7 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
     if ($act === 'start') {
         if ($t['status'] === 'gozleyir') return [false, 'Əvvəlki mərhələ hələ bitməyib, sıra gözləyin.'];
         if ($t['status'] !== 'aktiv') return [false, 'Tapşırıq artıq başlanıb.'];
+        if (tk_prob_table($c) && d_one($c, "SELECT id FROM is_emri_problem WHERE hedef_id=$taskId AND status='yoxlama' LIMIT 1")) return [false, 'Növbəti mərhələ qüsur bildirib. Əvvəl yoxlayın: «Qüsur doğrudur» və ya «Qüsur yoxdur» seçin.'];
         $c->query("UPDATE sifaris_tapshiriq SET status='icrada', baslama=NOW(), icraci=$userId WHERE id=$taskId AND status='aktiv'");
         return [true, 'Tapşırıq başladı: ' . $t['ad']];
     }
@@ -437,7 +449,10 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
         if ($t['status'] === 'gozleyir') return [false, 'Əvvəlki mərhələ hələ bitməyib.'];
         if ($t['status'] === 'bitdi') return [false, 'Artıq bitib.'];
         if ($icraci > 0 && $icraci !== $userId && !$isStaff) return [false, 'Bu tapşırığı başqası icra edir.'];
+        if (tk_prob_table($c) && d_one($c, "SELECT id FROM is_emri_problem WHERE hedef_id=$taskId AND status='yoxlama' LIMIT 1")) return [false, 'Növbəti mərhələ qüsur bildirib. Əvvəl yoxlayın: «Qüsur doğrudur» və ya «Qüsur yoxdur» seçin.'];
         $c->query("UPDATE sifaris_tapshiriq SET status='bitdi', bitme=NOW(), baslama=COALESCE(baslama, NOW()), icraci=COALESCE(icraci, $userId), bitirdi_user=$userId WHERE id=$taskId");
+        /* düzəldilmiş (qüsuru təsdiqlənmiş) mərhələ bitdi: problem həll olunur, hold açılır, iş bildirən mərhələyə qayıdır */
+        if (tk_prob_table($c)) $c->query("UPDATE is_emri_problem SET status='hell', hell_at=NOW(), hell_by=$userId, hell_qeyd='Qüsur düzəldildi, mərhələ yenidən təhvil verildi' WHERE hedef_id=$taskId AND status='duzelir'");
         tk_advance($c, $oid);
         return [true, 'Tapşırıq bitdi: ' . $t['ad']];
     }
