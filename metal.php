@@ -119,6 +119,15 @@ foreach ($by as $pf => $list) {
     $sumBars += count($bins); $sumLeft += $left;
 }
 $ordPf = array_keys($plan);
+$o = d_one($conn, "SELECT * FROM sifarisler WHERE id=$oid") ?: [];
+$imgs = [];
+if (d_table($conn, 'sifaris_sekiller')) foreach (d_rows($conn, "SELECT sekil FROM sifaris_sekiller WHERE sifaris_id=$oid ORDER BY id ASC LIMIT 40") as $r) if (!empty($r['sekil'])) $imgs[] = 'uploads/orders/' . rawurlencode($r['sekil']);
+foreach (['eskiz', 'eskiz_sekil', 'dizayn_eskiz', 'plan_sekil'] as $c) if (!empty($o[$c]) && is_string($o[$c])) array_unshift($imgs, 'uploads/orders/' . rawurlencode($o[$c]));
+$imgs = array_values(array_unique($imgs));
+$specs = []; foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $k => $l) if ((float)($task[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$task[$k], 1, '.', ''), '0'), '.');
+$repNotes = [];
+if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri')) foreach (d_rows($conn, "SELECT h.qeyd, b.ad FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id WHERE h.sifaris_id=$oid AND TRIM(COALESCE(h.qeyd,''))<>'' ORDER BY h.id") as $r) $repNotes[] = [(string)$r['ad'], (string)$r['qeyd']];
+$needLook = in_array((string)$task['nov'], ['metal_qaynaq', 'metal_son_yigim'], true);
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 ?><!DOCTYPE html>
 <html lang="az"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?= $h($title) ?></title>
@@ -160,6 +169,17 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     <?php endforeach; if (count($pl['bins']) > 40): ?><div class="muted">… və daha <?= count($pl['bins']) - 40 ?> çubuq</div><?php endif; ?>
   <?php endforeach; ?></div>
 <?php endif; ?>
+<?php ob_start(); ?>
+<?php if ($imgs): ?>
+  <div class="card"><b style="font-size:18px">🖼️ Sifariş şəkli / eskiz</b> <span class="muted">(böyütmək üçün toxunun)</span>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><?php foreach ($imgs as $u): ?><img src="<?= $h($u) ?>" alt="" data-big="<?= $h($u) ?>" style="<?= $needLook ? 'width:280px;height:280px' : 'width:150px;height:150px' ?>;object-fit:cover;border-radius:12px;border:2px solid #e2e8f0;cursor:zoom-in;background:#f8fafc"><?php endforeach; ?></div></div>
+<?php endif; ?>
+<?php if ($specs || $repNotes): ?>
+  <div class="card"><?php if ($specs): ?><b>Sifarişin ölçüləri:</b> <?= $h(implode(' · ', $specs)) ?> <span class="muted">(mm / sm — sifarişdə yazıldığı kimi)</span><?php endif; ?>
+    <?php foreach ($repNotes as $n): ?><div style="margin-top:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px"><small class="muted" style="display:block"><?= $h($n[0]) ?> hesabatının qeydi</small><?= nl2br($h($n[1])) ?></div><?php endforeach; ?></div>
+<?php endif; ?>
+<?php $infoCards = ob_get_clean(); ?>
+<?php if ($needLook) echo $infoCards; ?>
 <?php if (!$rows): ?>
   <div class="card">Bu sifariş üçün metal hesabatı sətirləri tapılmadı. <?php if (!$readonly): ?>Əgər mərhələ hesabatsız bitirilməlidirsə, aşağıdakı düyməni basın.<?php endif; ?></div>
 <?php endif; ?>
@@ -171,8 +191,10 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     <div><?php if ($readonly): ?><?= $isDone ? '<span class="tag">✔ ' . $h($btnTxt) . '</span>' : '' ?><?php elseif ($isDone): ?><button class="btn o sm" data-undo="<?= (int)$r['id'] ?>">Geri al</button><?php else: ?><button class="btn" data-done="<?= (int)$r['id'] ?>">✔ <?= $h($btnTxt) ?></button><?php endif; ?></div>
   </div>
 <?php endforeach; ?>
+<?php if (!$needLook) echo $infoCards; ?>
 <?php if (!$readonly): ?><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn o" id="all"><?= $rows ? 'Hamısı hazırdır, mərhələni bitir' : 'Mərhələni bitir' ?></button></div><?php endif; ?>
 </div>
+<div id="lb" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;place-items:center;z-index:50;cursor:zoom-out"><img src="" alt="" style="max-width:96vw;max-height:94vh;border-radius:10px"></div>
 <div class="toast" id="toast"></div>
 <script>
 (function(){
@@ -182,6 +204,8 @@ function post(d,cb){var fd=new FormData();fd.append('csrf',CSRF);fd.append('t',T
   fetch(location.pathname,{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json()}).then(cb).catch(function(){toast('Bağlantı xətası, yenidən cəhd edin',3000)});}
 function upd(){var tt=document.querySelectorAll('.piece').length,dn=document.querySelectorAll('.piece.done').length;document.getElementById('dn').textContent=dn;document.getElementById('pbar').style.width=(tt?Math.round(dn/tt*100):0)+'%';}
 document.addEventListener('click',function(e){
+  var im=e.target.closest('[data-big]');if(im){var lb=document.getElementById('lb');lb.firstElementChild.src=im.dataset.big;lb.style.display='grid';return;}
+  if(e.target.closest('#lb')){document.getElementById('lb').style.display='none';return;}
   var b=e.target.closest('button');if(!b)return;
   if(b.dataset.done||b.dataset.undo){var id=b.dataset.done||b.dataset.undo,act=b.dataset.done?'done':'undo';
     post({do:act,id:id},function(r){if(!r.ok){toast(r.msg||'Xəta',3500);return;}var p=document.querySelector('.piece[data-id="'+id+'"]');
