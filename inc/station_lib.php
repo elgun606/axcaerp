@@ -214,11 +214,11 @@ function st_task_screen(string $nov): ?array {
     if (st_report_type($nov) !== '') return ['hesabat.php', 'Hesabatı doldur', 'Hesabatsız bitir'];
     if (str_ends_with($nov, '_kesim') && in_array(substr($nov, 0, -6), ['laminant', 'mdf'], true)) return ['kesim.php', 'Kəsim siyahısını aç', 'Kəsimi əl ilə bitir'];
     if (str_ends_with($nov, '_pvs') && in_array(substr($nov, 0, -4), ['laminant', 'mdf'], true)) return ['pvs.php', 'PVS siyahısını aç', 'PVS-i əl ilə bitir'];
+    if (in_array($nov, ['metal_kesim', 'metal_on_cila', 'metal_qaynaq', 'metal_son_cila', 'metal_son_yigim'], true)) return ['metal.php', 'Mərhələ siyahısını aç', 'Əl ilə bitir'];
     if (st_paint_stage($nov) !== null) return ['boya.php', 'Mərhələni aç', 'Əl ilə bitir'];
     if ($nov === 'metal_hesabat') return ['metal_hesabat.php', 'Metal hesabatını doldur', 'Hesabatsız bitir'];
     if (in_array($nov, ['cnc_hesabat', 'suse_hesabat', 'membran_hesabat'], true)) return ['kenar_hesabat.php', 'Kənar sifariş hesabatını doldur', 'Hesabatsız bitir'];
     if ($nov === 'metal_toz_boya') return ['catdirilma.php', 'Sürücü işlərini aç', 'Əl ilə bitir'];
-    if (str_starts_with($nov, 'metal_') && str_ends_with($nov, '_yigim')) return null;
     if (str_contains($nov, 'catdirilma')) return ['catdirilma.php', 'Çatdırılma masasını aç', 'Əl ilə bitir'];
     if (str_ends_with($nov, '_yigim')) return ['yigim.php', 'Yığım təlimatını aç', 'Yığımı əl ilə bitir'];
     return null;
