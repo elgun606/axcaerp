@@ -174,6 +174,7 @@ $sel = "s.id, s.tarix, s.telefon, s.unvan,
         " . ($hasKat ? 's.kateqoriya_id' : "''") . " AS kats,
         " . (d_col($conn, 'sifarisler', 'miqdar') ? 's.miqdar' : '1') . " AS miqdar,
         COALESCE(NULLIF(" . ($hasCustom ? 's.custom_product_name' : "''") . ",''), " . ($hasProd ? 'p.ad' : "''") . ", '') AS ad,
+        " . (d_col($conn, 'sifarisler', 'aciqlama') ? 's.aciqlama' : "''") . " AS acq,
         $total AS tot, $paidExpr AS paid, s.prioritet AS prio";
 $inner = "SELECT $sel FROM sifarisler s " . ($hasProd ? 'LEFT JOIN products p ON p.id = s.product_id ' : '') . "$payJoin WHERE $w";
 $outerW = $debtOnly ? 'WHERE t.tot - t.paid > 0.009' : '';
@@ -199,6 +200,8 @@ $rows = d_rows($conn, "SELECT t.* FROM ($inner) t $outerW ORDER BY t.prio DESC, 
 
 $pgTot = $pgPaid = $pgLeft = 0.0;
 foreach ($rows as $r0) { $pgTot += (float)$r0['tot']; $pgPaid += (float)$r0['paid']; $pgLeft += max(0, (float)$r0['tot'] - (float)$r0['paid']); }
+$imgMap = [];
+if ($rows && d_table($conn, 'sifaris_sekiller')) foreach (d_rows($conn, 'SELECT sifaris_id, sekil FROM sifaris_sekiller WHERE sifaris_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ') ORDER BY id ASC') as $r) if (!empty($r['sekil'])) $imgMap[(int)$r['sifaris_id']][] = basename((string)$r['sekil']);
 $stMap = o_status_map($conn);
 $openSteps = ss_open_steps($conn, array_column($rows, 'id'));
 $catNames = [];
@@ -226,7 +229,9 @@ axca_layout_start('Sifarişlər', 'orders');
 ?>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <h1 style="margin:0">Sifarişlər</h1>
-  <a class="btn ghost" href="<?= axca_h(qs(['export' => '1'])) ?>" style="margin-left:auto" title="Cari süzgəclə CSV (Excel-də açılır)"><i class="bi bi-file-earmark-spreadsheet"></i> Excel</a>
+  <button type="button" class="btn ghost" id="reloadBtn" style="margin-left:auto" title="Səhifəni yenilə"><i class="bi bi-arrow-clockwise"></i> Yenilə</button>
+  <select id="autoRl" aria-label="Avtomatik yenilə" title="Avtomatik yenilə"><option value="0">Avto: söndürülü</option><option value="30">Avto: 30 san</option><option value="60">Avto: 1 dəq</option><option value="300">Avto: 5 dəq</option></select>
+  <a class="btn ghost" href="<?= axca_h(qs(['export' => '1'])) ?>" title="Cari süzgəclə CSV (Excel-də açılır)"><i class="bi bi-file-earmark-spreadsheet"></i> Excel</a>
   <a class="btn" href="sifaris_yeni.php"><i class="bi bi-plus-lg"></i> Yeni sifariş</a>
 </div>
 
@@ -306,7 +311,12 @@ axca_layout_start('Sifarişlər', 'orders');
   <input type="date" name="to" value="<?= axca_h($to) ?>" aria-label="Son tarix">
   <?php if ($type !== ''): ?><input type="hidden" name="type" value="<?= axca_h($type) ?>"><?php endif; ?>
   <?php if ($debtOnly): ?><input type="hidden" name="borc" value="1"><?php endif; ?>
-  <?php if ($katF > 0): ?><input type="hidden" name="kat" value="<?= $katF ?>"><span class="tag">Kateqoriya: <?= axca_h($catNames[$katF] ?? $katF) ?></span><?php endif; ?>
+  <?php if ($hasKat && $catNames): ?>
+  <select name="kat" aria-label="Kateqoriya">
+    <option value="0">Bütün kateqoriyalar</option>
+    <?php foreach ($catNames as $cid => $cn): ?><option value="<?= (int)$cid ?>" <?= $katF === (int)$cid ? 'selected' : '' ?>><?= axca_h($cn) ?></option><?php endforeach; ?>
+  </select>
+  <?php endif; ?>
   <button type="submit" class="btn">Axtar</button>
   <?php if ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0 || $fl !== '' || $mf !== ''): ?>
     <a href="sifarisler.php" class="btn ghost">Təmizlə</a>
@@ -340,7 +350,7 @@ axca_layout_start('Sifarişlər', 'orders');
   <?php endif; ?>
   <div class="scroll"><table class="rt">
     <thead><tr>
-      <?php if (true): ?><th style="width:34px"><input type="checkbox" id="chkall" title="Hamısını seç"></th><?php endif; ?><th>Kod</th><th>Tarix</th><th>Müştəri</th><th>Sifariş</th><th>Status</th><th class="n">Məbləğ</th><th class="n">Ödənilən</th><th class="n">Qalıq</th><?php if ($canDel): ?><th style="width:40px"></th><?php endif; ?>
+      <?php if (true): ?><th style="width:34px"><input type="checkbox" id="chkall" title="Hamısını seç"></th><?php endif; ?><th>Kod</th><th>Tarix</th><th>Müştəri</th><th>Sifariş / açıqlama</th><th>Şəkil</th><th>Status</th><th class="n">Məbləğ</th><th class="n">Ödənilən</th><th class="n">Qalıq</th><?php if ($canDel): ?><th style="width:40px"></th><?php endif; ?>
     </tr></thead>
     <tbody>
     <?php foreach ($rows as $o):
@@ -354,12 +364,14 @@ axca_layout_start('Sifarişlər', 'orders');
         <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
           <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>
-        <td data-l="Müştəri"><?= axca_h($o['musteri'] !== '' ? $o['musteri'] : '—') ?><br><small class="muted"><?= axca_h($o['telefon']) ?></small></td>
+        <td data-l="Müştəri"><?= axca_h($o['musteri'] !== '' ? $o['musteri'] : '—') ?><br><small class="muted"><?= axca_h($o['telefon']) ?></small><?php if (trim((string)$o['unvan']) !== ''): ?><br><small class="muted">📍 <?= axca_h(mb_strimwidth(trim((string)$o['unvan']), 0, 60, '…')) ?></small><?php endif; ?></td>
         <td data-l="Sifariş">
           <?= $o['tip'] === 'ready' ? '<span class="tag">Hazır</span> ' : ($o['tip'] === 'custom' ? '<span class="tag alt">Xüsusi</span> ' : '') ?>
           <?= axca_h($o['ad'] !== '' ? $o['ad'] : '—') ?><?= (int)$o['miqdar'] > 1 ? ' × ' . (int)$o['miqdar'] : '' ?>
+          <?php if (trim((string)$o['acq']) !== ''): ?><br><small class="muted"><?= axca_h(mb_strimwidth(preg_replace('/\s+/u', ' ', trim((string)$o['acq'])), 0, 110, '…')) ?></small><?php endif; ?>
           <?php if ($kn): ?><br><small class="muted"><?= axca_h(implode(', ', $kn)) ?></small><?php endif; ?>
         </td>
+        <td data-l="Şəkil" onclick="event.stopPropagation()"><?php $im = $imgMap[(int)$o['id']] ?? []; if ($im): ?><div class="oimgs" data-grp="<?= (int)$o['id'] ?>"><?php foreach (array_slice($im, 0, 3) as $f): $u = 'uploads/orders/' . rawurlencode($f); ?><img class="oimg" src="<?= axca_h($u) ?>" data-full="<?= axca_h($u) ?>" alt="" loading="lazy"><?php endforeach; ?><?php if (count($im) > 3): ?><span class="oimg more" data-full="<?= axca_h('uploads/orders/' . rawurlencode($im[3])) ?>">+<?= count($im) - 3 ?></span><?php endif; ?></div><div hidden data-all="<?= (int)$o['id'] ?>"><?php foreach ($im as $f): ?><i data-full="uploads/orders/<?= axca_h(rawurlencode($f)) ?>"></i><?php endforeach; ?></div><?php else: ?><span class="muted">—</span><?php endif; ?></td>
         <td data-l="Status"><?php $os = $openSteps[(int)$o['id']] ?? []; if (ss_use_pills($os)): echo ss_open_pills($os); else: echo o_pill($o['st'], $stMap); endif; ?>
           <?php if (isset($stuck[(int)$o['id']])): ?><br><small style="color:#b45309;font-weight:600">⚠ <?= $stuck[(int)$o['id']] ?> gündür dayanıb</small><?php endif; ?></td>
         <td class="n" data-l="Məbləğ"><?= axca_h(d_money($tot)) ?></td>
@@ -371,11 +383,11 @@ axca_layout_start('Sifarişlər', 'orders');
     </tbody>
     <tfoot>
       <tr style="background:var(--border,#eef2f7);font-weight:700">
-        <td colspan="6" style="text-align:right">Bu səhifə (<?= count($rows) ?> sifariş)</td>
+        <td colspan="7" style="text-align:right">Bu səhifə (<?= count($rows) ?> sifariş)</td>
         <td class="n" data-l="Məbləğ"><?= axca_h(d_money($pgTot)) ?></td><td class="n" data-l="Ödənilən"><?= axca_h(d_money($pgPaid)) ?></td><td class="n" data-l="Qalıq"><?= axca_h(d_money($pgLeft)) ?></td><?php if ($canDel): ?><td></td><?php endif; ?>
       </tr>
       <tr style="background:#e8f0fe;font-weight:800">
-        <td colspan="6" style="text-align:right">CƏMİ<?= ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0 || $fl !== '' || $mf !== '' || $arx) ? ' (seçilmiş süzgəclərə görə, ' : ' (' ?><?= (int)$cnt ?> sifariş)</td>
+        <td colspan="7" style="text-align:right">CƏMİ<?= ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0 || $fl !== '' || $mf !== '' || $arx) ? ' (seçilmiş süzgəclərə görə, ' : ' (' ?><?= (int)$cnt ?> sifariş)</td>
         <td class="n" data-l="Cəmi məbləğ"><?= axca_h(d_money((float)($sum['tot'] ?? 0))) ?></td><td class="n" data-l="Cəmi ödəniş"><?= axca_h(d_money((float)($sum['paid'] ?? 0))) ?></td><td class="n" data-l="Cəmi qalıq"><?= axca_h(d_money((float)($sum['qal'] ?? 0))) ?></td><?php if ($canDel): ?><td></td><?php endif; ?>
       </tr>
     </tfoot>
@@ -405,4 +417,33 @@ document.addEventListener('click',function(e){
 })();
 </script>
 <?php endif; ?>
+<style>
+.oimgs{display:flex;gap:4px;align-items:center}
+.oimg{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;background:#f1f5f9;flex:none}
+.oimg.more{display:grid;place-items:center;font-weight:700;color:var(--text2);font-size:13px}
+#olb{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9999}
+#olb img{max-width:96vw;max-height:92vh;object-fit:contain}
+#olb button{position:absolute;top:50%;background:rgba(255,255,255,.2);color:#fff;border:0;font-size:34px;padding:8px 14px;cursor:pointer;border-radius:8px}
+#olb .x{top:12px;right:12px;font-size:26px}
+</style>
+<div id="olb"><button class="x" type="button" data-lb="x">✕</button><button type="button" data-lb="p" style="left:12px">‹</button><img alt=""><button type="button" data-lb="n" style="right:12px">›</button></div>
+<script>
+(function(){
+var lb=document.getElementById('olb'),im=lb.querySelector('img'),list=[],ix=0;
+function show(){im.src=list[ix];lb.style.display='flex';}
+document.addEventListener('click',function(e){
+  var t=e.target.closest('.oimg');
+  if(t){var g=t.closest('[data-grp]'),oid=g?g.dataset.grp:'';var all=document.querySelectorAll('[data-all="'+oid+'"] i');list=[].map.call(all,function(i){return i.dataset.full});if(!list.length)list=[t.dataset.full];ix=Math.max(0,list.indexOf(t.dataset.full));show();e.stopPropagation();e.preventDefault();return;}
+  var b=e.target.closest('[data-lb]');
+  if(b){var k=b.dataset.lb;if(k==='x')lb.style.display='none';else{ix=(ix+(k==='n'?1:-1)+list.length)%list.length;show();}return;}
+  if(e.target===lb)lb.style.display='none';
+},true);
+document.addEventListener('keydown',function(e){if(lb.style.display!=='flex')return;if(e.key==='Escape')lb.style.display='none';if(e.key==='ArrowRight'){ix=(ix+1)%list.length;show();}if(e.key==='ArrowLeft'){ix=(ix-1+list.length)%list.length;show();}});
+document.getElementById('reloadBtn').onclick=function(){location.reload();};
+var sel=document.getElementById('autoRl'),tm=null;
+try{sel.value=localStorage.getItem('so_auto')||'0';}catch(x){}
+function arm(){if(tm)clearInterval(tm);var v=parseInt(sel.value,10)||0;if(v>0)tm=setInterval(function(){if(!document.querySelector('.chk:checked')&&lb.style.display!=='flex')location.reload();},v*1000);}
+sel.onchange=function(){try{localStorage.setItem('so_auto',sel.value);}catch(x){}arm();};arm();
+})();
+</script>
 <?php axca_layout_end();
