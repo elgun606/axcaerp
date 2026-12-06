@@ -9,7 +9,7 @@ require_once __DIR__ . '/surucu_lib.php';
 function si_ensure(mysqli $c): bool {
     static $ok = null;
     if ($ok !== null) return $ok;
-    return $ok = (bool)$c->query("CREATE TABLE IF NOT EXISTS surucu_isler (
+    $r = $c->query("CREATE TABLE IF NOT EXISTS surucu_isler (
         id INT AUTO_INCREMENT PRIMARY KEY, tip VARCHAR(30) NOT NULL DEFAULT 'diger', basliq VARCHAR(200) NOT NULL,
         yer VARCHAR(200) NOT NULL DEFAULT '', sifaris_id INT NULL, surucu_id INT NOT NULL DEFAULT 0,
         status VARCHAR(10) NOT NULL DEFAULT 'yeni', son_tarix DATE NULL, qeyd VARCHAR(500) NOT NULL DEFAULT '',
@@ -17,6 +17,9 @@ function si_ensure(mysqli $c): bool {
         created_by VARCHAR(80) NOT NULL DEFAULT '', created_at DATETIME NULL, baslama DATETIME NULL, bitme DATETIME NULL, bitirdi VARCHAR(80) NOT NULL DEFAULT '',
         KEY st (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $q = $c->query("SHOW COLUMNS FROM surucu_isler LIKE 'kenar_id'");
+    if ($q && $q->num_rows === 0) $c->query('ALTER TABLE surucu_isler ADD COLUMN kenar_id INT NOT NULL DEFAULT 0');
+    return $ok = (bool)$r;
 }
 
 /** tip => [ad, ikon, "yer" sahəsinin sualı] */
@@ -29,6 +32,7 @@ function si_types(): array {
         'sushe_getir'   => ['Şüşədən detal gətir',                       'bi-box-arrow-in-down',  'Haradan (şüşə ustası)'],
         'membran_getir' => ['Membran gətir',                             'bi-box-arrow-in-down',  'Haradan'],
         'material_getir'=> ['Laminant / MDF gətir',                      'bi-box-arrow-in-down',  'Haradan (təchizatçı)'],
+        'detal_apar'    => ['Detalları təchizatçıya apar',           'bi-box-arrow-up-right', 'Haraya (təchizatçı)'],
         'diger'         => ['Digər iş',                                  'bi-clipboard-check',    'Harada'],
     ];
 }
@@ -51,8 +55,8 @@ function si_create(mysqli $c, string $tip, string $basliq, string $yer, string $
     $st = $c->prepare("INSERT INTO surucu_isler (tip, basliq, yer, sifaris_id, surucu_id, status, son_tarix, qeyd, created_by, created_at) VALUES (?,?,?,?,?, 'yeni', ?,?,?, NOW())");
     if (!$st) return [false, 'Yazıla bilmədi.'];
     $st->bind_param('sssiisss', $tip, $basliq, $yer, $o, $surucu, $td, $qeyd, $by);
-    $ok = $st->execute(); $st->close();
-    return $ok ? [true, 'İş verildi: ' . $basliq] : [false, 'Yazıla bilmədi.'];
+    $ok = $st->execute(); $nid = $ok ? (int)$st->insert_id : 0; $st->close();
+    return $ok ? [true, 'İş verildi: ' . $basliq, $nid] : [false, 'Yazıla bilmədi.', 0];
 }
 
 function si_take(mysqli $c, int $id, int $surucu): array {
@@ -73,6 +77,7 @@ function si_done(mysqli $c, int $id, float $xerc, string $note, string $by): arr
     $st = $c->prepare("UPDATE surucu_isler SET status='bitdi', bitme=NOW(), xerc=?, bitme_qeyd=?, bitirdi=? WHERE id=? AND status<>'bitdi'");
     if (!$st) return [false, 'Xəta.'];
     $st->bind_param('dssi', $xerc, $note, $by, $id); $st->execute(); $st->close();
+    if ((int)($r['kenar_id'] ?? 0) > 0 && str_ends_with((string)$r['tip'], '_getir')) $c->query('UPDATE kenar_is SET status=\'qebul\', qebul_at=NOW() WHERE id=' . (int)$r['kenar_id'] . " AND status='hazir'");
     if ($xerc > 0 && $sur > 0) sc_ledger($c, $sur, 'xerc', $xerc, ['qeyd' => mb_substr('İş: ' . $r['basliq'], 0, 255), 'by' => $by, 'sifaris_id' => (int)($r['sifaris_id'] ?? 0)]);
     return [true, 'İş bitdi: ' . $r['basliq'] . ($xerc > 0 ? ' · xərc ' . number_format($xerc, 2) . ' ₼ sürücünün hesabına yazıldı' : '')];
 }

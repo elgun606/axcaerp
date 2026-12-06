@@ -25,6 +25,7 @@ function axca_menu(): array {
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
             ['stansiya',   'stansiyalar.php', 'İş masaları', 'bi-display'],
             ['catdirilma', 'catdirilma.php', 'Çatdırılma masası', 'bi-box-seam'],
+            ['kenar', 'kenar_isler.php', 'Kənar sifarişlər', 'bi-send'],
             ['bas_usta',   null, 'Baş Usta Paneli',   'bi-person-workspace'],
             ['metal_kes',  null, 'Metal Kəsim',       'bi-scissors'],
             ['metal_cila', null, 'Metal Ön Cila',     'bi-stars'],
