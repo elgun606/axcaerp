@@ -210,7 +210,8 @@ $pgTot = $pgPaid = $pgLeft = 0.0;
 foreach ($rows as $r0) { $pgTot += (float)$r0['tot']; $pgPaid += (float)$r0['paid']; $pgLeft += max(0, (float)$r0['tot'] - (float)$r0['paid']); }
 $imgMap = [];
 if ($rows && d_table($conn, 'sifaris_sekiller')) foreach (d_rows($conn, 'SELECT sifaris_id, sekil FROM sifaris_sekiller WHERE sifaris_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ') ORDER BY id ASC') as $r) if (!empty($r['sekil'])) $imgMap[(int)$r['sifaris_id']][] = basename((string)$r['sekil']);
-$mqMap = [];
+$mqMap = []; $mqAdmOk = [];
+if ($rows) { mq_gate_ensure($conn); foreach (d_rows($conn, 'SELECT id FROM sifarisler WHERE imza_tesdiq=1 AND id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ')') as $r) $mqAdmOk[(int)$r['id']] = true; }
 if ($rows) foreach (d_rows($conn, 'SELECT sifaris_id, status FROM sifaris_muqavile WHERE sifaris_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ')') as $r) $mqMap[(int)$r['sifaris_id']] = (string)$r['status'];
 $stMap = o_status_map($conn);
 $openSteps = ss_open_steps($conn, array_column($rows, 'id'));
@@ -374,7 +375,7 @@ axca_layout_start('Sifarişlər', 'orders');
       <tr class="clickable" onclick="location.href='<?= axca_h($url) ?>'">
         <?php if (true): ?><td onclick="event.stopPropagation()"><input type="checkbox" class="chk" value="<?= (int)$o['id'] ?>"></td><?php endif; ?>
         <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a><?php if ((int)$o['prio'] === 1): ?><br><span class="pill" style="background:#c0392b;color:#fff">🔥 Təcili</span><?php endif; ?>
-          <?php $mqs = $mqMap[(int)$o['id']] ?? ''; if ($mqs === 'imzalandi'): ?><br><small style="color:#116b35;font-weight:600">✍ imzalanıb</small><?php elseif ($mqs !== ''): ?><br><small style="color:#b45309;font-weight:600">⏳ imza gözlənir</small><?php endif; ?></td>
+          <?php $mqs = $mqMap[(int)$o['id']] ?? ''; if ($mqs === 'imzalandi'): ?><br><small style="color:#116b35;font-weight:600">✍ imzalanıb</small><?php elseif ($mqs !== '' && !empty($mqAdmOk[(int)$o['id']])): ?><br><small style="color:#116b35;font-weight:600">✔ admin tərəfindən qəbul edilib</small><?php elseif ($mqs !== ''): ?><br><small style="color:#b45309;font-weight:600">⏳ imza gözlənir</small><?php endif; ?></td>
         <td data-l="Tarix"><?php [$enT, $enX] = o_entry($o); echo axca_h(o_dt($enT)); if ($enX && isset($act[(int)$o['id']])): ?><br><small class="muted">⏳ keçib: <?= axca_h(o_dur(time() - (int)strtotime($enT))) ?></small><?php endif; ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
           <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>

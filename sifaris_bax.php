@@ -228,13 +228,13 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 <?php $mqRow = mq_for_order($conn, $id); $mqSigned = $mqRow && $mqRow['status'] === 'imzalandi'; ?>
 <section class="card" style="margin-top:12px">
   <h3 style="margin-top:0"><i class="bi bi-pen"></i> Müqavilə və onlayn imza
-    <?php if ($mqSigned): ?><span class="pill" style="background:#dff5e7;color:#116b35">✔ İmzalanıb</span><?php elseif ($mqRow): ?><span class="pill" style="background:#fff1d6;color:#8a5a00">⏳ İmza gözlənilir</span><?php endif; ?></h3>
+    <?php if ($mqSigned): ?><span class="pill" style="background:#dff5e7;color:#116b35">✔ İmzalanıb</span><?php elseif ($mqRow && (int)($o['imza_tesdiq'] ?? 0) === 1): ?><span class="pill" style="background:#dff5e7;color:#116b35">✔ Admin tərəfindən qəbul edilib</span><?php elseif ($mqRow): ?><span class="pill" style="background:#fff1d6;color:#8a5a00">⏳ İmza gözlənilir</span><?php endif; ?></h3>
   <?php mq_gate_ensure($conn); $mqBlocked = mq_blocked($conn, $id); $mqAdm = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
         if ($mqBlocked): ?>
     <div class="warn" style="margin-bottom:10px;background:#fff1d6;color:#8a5a00;border-color:#f2d27a">⏳ Müqavilə imzalanmayıb: iş əmrləri (hesabat və s.) hələ ustalara getmir. Müştəri imzalayanda avtomatik açılır.
       <?php if ($mqAdm): ?><form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline" onsubmit="return confirm('İmzasız davam edilsin? İş əmrləri ustalara açılacaq.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="imza_ok"><button class="btn" type="submit" style="margin-left:8px">✔ Admin təsdiqi: imzasız davam et</button></form><?php else: ?><b>Yalnız admin imzasız təsdiq edə bilər.</b><?php endif; ?></div>
   <?php elseif ($mqRow && !$mqSigned && (int)($o['imza_tesdiq'] ?? 0) === 1): ?>
-    <div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">✔ Admin imzasız buraxıb (<?= axca_h($o['imza_tesdiq_by'] ?? '') ?>, <?= axca_h(substr((string)($o['imza_tesdiq_at'] ?? ''), 0, 16)) ?>).</div>
+    <div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">✔ Admin tərəfindən qəbul edilib (<?= axca_h($o['imza_tesdiq_by'] ?? '') ?>, <?= axca_h(substr((string)($o['imza_tesdiq_at'] ?? ''), 0, 16)) ?>).</div>
   <?php endif; ?>
   <?php if ($flashOk && $flashOk[0] === 'mq'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
   <?php if (!$mqRow): ?>
