@@ -79,10 +79,12 @@ function ma_alloc(mysqli $c, string $ym, string $asof): array {
         if (isset($deliv[$id])) { $tip = 'teslim'; $dt = $deliv[$id]; }
         elseif (!isset($delAll[$id]) || $delAll[$id] > $sp['asof']) { $tip = 'avans'; $dt = ''; }
         else continue;
-        $w = $esas === 'say' ? 1.0 : max(0.0, (float)$r['tot']);
-        $rows[$id] = ['id' => $id, 'kod' => $r['kod'], 'musteri' => $r['musteri'], 'tarix' => $dt, 'tip' => $tip, 'tot' => (float)$r['tot'], 'paid' => (float)$r['paid'], 'w' => $w]; $sumW += $w;
+        // Gəlir əsası: təhvil verilmiş sifariş 100% (tam dəyər), istehsaldakı sifariş yalnız alınmış avans/ödəniş
+        $gelir = $tip === 'teslim' ? (float)$r['tot'] : min((float)$r['paid'], (float)$r['tot'] > 0 ? (float)$r['tot'] : (float)$r['paid']);
+        $w = $esas === 'say' ? 1.0 : max(0.0, $gelir);
+        $rows[$id] = ['id' => $id, 'kod' => $r['kod'], 'musteri' => $r['musteri'], 'tarix' => $dt, 'tip' => $tip, 'tot' => (float)$r['tot'], 'paid' => (float)$r['paid'], 'gelir' => $gelir, 'w' => $w]; $sumW += $w;
     }
-    foreach ($rows as &$r) { $r['pay'] = $sumW > 0 ? $r['w'] / $sumW : 0; $r['xerc'] = round($pool * $r['pay'], 2); $r['menfeet'] = round($r['tot'] - $r['xerc'], 2); $r['marja'] = $r['tot'] > 0 ? round($r['menfeet'] / $r['tot'] * 100, 1) : 0; } unset($r);
+    foreach ($rows as &$r) { $r['pay'] = $sumW > 0 ? $r['w'] / $sumW : 0; $r['xerc'] = round($pool * $r['pay'], 2); $r['menfeet'] = round($r['gelir'] - $r['xerc'], 2); $r['marja'] = $r['gelir'] > 0 ? round($r['menfeet'] / $r['gelir'] * 100, 1) : 0; } unset($r);
     uasort($rows, fn($a, $b) => strcmp($a['tip'], $b['tip']) ?: (strcmp($b['tarix'], $a['tarix']) ?: $b['id'] <=> $a['id']));
-    return ['sp' => $sp, 'pools' => $pools, 'pool' => round($pool, 2), 'esas' => $esas, 'rows' => $rows, 'satis' => array_sum(array_column($rows, 'tot'))];
+    return ['sp' => $sp, 'pools' => $pools, 'pool' => round($pool, 2), 'esas' => $esas, 'rows' => $rows, 'satis' => array_sum(array_column($rows, 'gelir'))];
 }
