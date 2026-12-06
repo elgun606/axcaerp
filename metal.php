@@ -17,7 +17,7 @@ $STAGES = [
     'metal_kesim'     => ['Metal kəsim',     'metal_kesim_status',        'tamamlandi_metal_kesim',        'Kəsildi',        'bi-scissors',   '#0f766e', 'Profili hesabatdakı uzunluqlarla kəsin. Matkap işarəli parçalarda deşikləri açın.'],
     'metal_on_cila'   => ['Metal ön cila',   'metal_on_cilalama_status',  'tamamlandi_metal_on_cilalama',  'Cilalandı',      'bi-stars',      '#64748b', 'Kəsilmiş parçaların kənarlarını və səthini qaynaqdan əvvəl cilalayın.'],
     'metal_qaynaq'    => ['Metal qaynaq',    'metal_qaynaq_status',       'tamamlandi_qaynaq',             'Qaynaq edildi',  'bi-fire',       '#c2410c', 'Parçaları sifarişin ölçüsünə görə qaynaq edin. 45° kəsilmiş parçalar künc birləşmədir.'],
-    'metal_son_cila'  => ['Metal son cila',  'metal_son_cila_status',     'tamamlandi_metal_son_cila',     'Cilalandı',      'bi-stars',      '#0891b2', 'Qaynaqdan sonra qaynaq yerlərini təmizləyib son cilanı edin.'],
+    'metal_son_cila'  => ['Metal son cila',  'metal_son_cila_status',     'tamamlandi_metal_son_cila',     'Cilalandı',      'bi-stars',      '#0891b2', 'Qaynaq bitib: bu artıq kəsimlər yox, bütöv məhsuldur. Qaynaq yerlərini təmizləyib bütün məhsulu son cilalayın.'],
     'metal_son_yigim' => ['Metal son yığım', 'metal_son_yigim_status',    'tamamlandi_metal_son_yigim',    'Yığıldı',        'bi-tools',      '#7c3aed', 'Boyadan sonra metal hissələri yığın. Laminant / MDF hissələri varsa birləşdirin.'],
 ];
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
@@ -127,7 +127,8 @@ $imgs = array_values(array_unique($imgs));
 $specs = []; foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $k => $l) if ((float)($task[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$task[$k], 1, '.', ''), '0'), '.');
 $repNotes = [];
 if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri')) foreach (d_rows($conn, "SELECT h.qeyd, b.ad FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id WHERE h.sifaris_id=$oid AND TRIM(COALESCE(h.qeyd,''))<>'' ORDER BY h.id") as $r) $repNotes[] = [(string)$r['ad'], (string)$r['qeyd']];
-$needLook = in_array((string)$task['nov'], ['metal_qaynaq', 'metal_son_yigim'], true);
+$whole = (string)$task['nov'] === 'metal_son_cila';
+$needLook = in_array((string)$task['nov'], ['metal_qaynaq', 'metal_son_yigim', 'metal_son_cila'], true);
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 ?><!DOCTYPE html>
 <html lang="az"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?= $h($title) ?></title>
@@ -141,7 +142,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 .btn{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:12px;padding:14px 20px;font:inherit;font-weight:800;cursor:pointer;color:#fff;background:<?= $h($color) ?>}.btn.o{background:#fff;color:#0f172a;border:1px solid #cbd5e1}.btn.sm{padding:8px 12px;font-size:14px}
 .muted{color:#64748b}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:12px 20px;border-radius:12px;display:none;z-index:9}
 </style></head><body>
-<div class="top"><a href="<?= $h($back) ?>">← Geri</a><h1><?= $h($title) ?> · sifariş <?= $h($task['kod']) ?></h1><span class="sp"><span id="dn"><?= $done ?></span> / <span id="tt"><?= $total ?></span></span></div>
+<div class="top"><a href="<?= $h($back) ?>">← Geri</a><h1><?= $h($title) ?> · sifariş <?= $h($task['kod']) ?></h1><?php if (!$whole): ?><span class="sp"><span id="dn"><?= $done ?></span> / <span id="tt"><?= $total ?></span></span><?php endif; ?></div>
 <div class="wrap">
   <div class="card"><b style="font-size:19px"><?= $h($task['pname'] !== '' ? $task['pname'] : 'Sifariş ' . $task['kod']) ?></b>
     <span class="muted"><?= $h($task['musteri_adi']) ?><?= trim((string)$task['metal_rengi']) !== '' ? ' · metal rəngi: ' . $h($task['metal_rengi']) : '' ?><?= trim((string)$task['laminant_rengi']) !== '' ? ' · laminant: ' . $h($task['laminant_rengi']) : '' ?></span>
@@ -157,7 +158,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     </div>
     <?php endif; ?>
     <?php if (trim((string)$task['aciqlama']) !== ''): ?><details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Sifariş qeydi</summary><div style="white-space:pre-wrap;margin-top:6px"><?= $h(trim((string)$task['aciqlama'])) ?></div></details><?php endif; ?>
-    <div class="pb" style="margin-top:10px"><i id="pbar" style="width:<?= $total ? round($done / $total * 100) : 0 ?>%"></i></div></div>
+    <div class="pb" style="margin-top:10px;<?= $whole ? 'display:none' : '' ?>"><i id="pbar" style="width:<?= $total ? round($done / $total * 100) : 0 ?>%"></i></div></div>
 <?php if ($stg === $STAGES['metal_kesim'] && $plan): ?>
   <div class="card"><b style="font-size:18px">Çubuq planı</b> <span class="muted">(<?= rtrim(rtrim(number_format($bl / 1000, 2, '.', ''), '0'), '.') ?> m çubuq, mişar <?= $kf ?> mm)</span>
   <?php $cl = ['#93c5fd', '#86efac', '#fde68a', '#fca5a5', '#c4b5fd']; foreach ($plan as $pf => $pl): ?>
@@ -179,11 +180,20 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     <?php foreach ($repNotes as $n): ?><div style="margin-top:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px"><small class="muted" style="display:block"><?= $h($n[0]) ?> hesabatının qeydi</small><?= nl2br($h($n[1])) ?></div><?php endforeach; ?></div>
 <?php endif; ?>
 <?php $infoCards = ob_get_clean(); ?>
-<?php if ($needLook) echo $infoCards; ?>
-<?php if (!$rows): ?>
+<?php if ($needLook && !$whole) echo $infoCards; ?>
+<?php if (!$rows && !$whole): ?>
   <div class="card">Bu sifariş üçün metal hesabatı sətirləri tapılmadı. <?php if (!$readonly): ?>Əgər mərhələ hesabatsız bitirilməlidirsə, aşağıdakı düyməni basın.<?php endif; ?></div>
 <?php endif; ?>
-<?php foreach ($rows as $i => $r): $ex = $extra[(int)$r['id']] ?? []; $isDone = (string)$r['st'] === $DONEV; ?>
+<?php if ($whole): ?>
+  <div class="card" style="text-align:center;padding:22px">
+    <div class="muted">Bütöv məhsul</div>
+    <div class="big" style="font-size:30px;margin:6px 0"><?= $h($task['pname'] !== '' ? $task['pname'] : 'Metal məhsul · sifariş ' . $task['kod']) ?></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><?php foreach ($specs as $sp): ?><span class="tag" style="font-size:16px"><?= $h($sp) ?></span><?php endforeach; ?><?php if (trim((string)$task['metal_rengi']) !== ''): ?><span class="tag a" style="font-size:16px">Metal rəngi: <?= $h($task['metal_rengi']) ?></span><?php endif; ?><?php if ($pieces): ?><span class="tag" style="font-size:16px">qaynaqlı <?= $pieces ?> parçadan</span><?php endif; ?></div>
+    <?php if (!$readonly): ?><div style="margin-top:18px"><button class="btn" id="all" style="font-size:20px;padding:18px 28px">✔ Məhsul son cilalandı</button></div><?php elseif ((string)$task['status'] === 'bitdi'): ?><div style="margin-top:14px"><span class="tag">✔ Son cila tamamlanıb</span></div><?php endif; ?>
+  </div>
+<?php endif; ?>
+<?php if ($whole) echo $infoCards; ?>
+<?php foreach ($whole ? [] : $rows as $i => $r): $ex = $extra[(int)$r['id']] ?? []; $isDone = (string)$r['st'] === $DONEV; ?>
   <div class="card piece<?= $isDone ? ' done' : '' ?>" data-id="<?= (int)$r['id'] ?>">
     <div class="no"><?= $i + 1 ?></div>
     <div><div class="big"><?= $h($r['profil']) ?> · <?= $h($r['uzunluq']) ?> sm <span class="muted" style="font-size:19px">× <?= (int)$r['adet'] ?></span></div>
@@ -192,7 +202,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
   </div>
 <?php endforeach; ?>
 <?php if (!$needLook) echo $infoCards; ?>
-<?php if (!$readonly): ?><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn o" id="all"><?= $rows ? 'Hamısı hazırdır, mərhələni bitir' : 'Mərhələni bitir' ?></button></div><?php endif; ?>
+<?php if (!$readonly && !$whole): ?><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn o" id="all"><?= $rows ? 'Hamısı hazırdır, mərhələni bitir' : 'Mərhələni bitir' ?></button></div><?php endif; ?>
 </div>
 <div id="lb" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;place-items:center;z-index:50;cursor:zoom-out"><img src="" alt="" style="max-width:96vw;max-height:94vh;border-radius:10px"></div>
 <div class="toast" id="toast"></div>
@@ -202,7 +212,7 @@ var CSRF=<?= json_encode(axca_csrf()) ?>,T=<?= $tid ?>,S=<?= $sid ?>,K=<?= json_
 function toast(m,ms){var t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(function(){t.style.display='none'},ms||2200);}
 function post(d,cb){var fd=new FormData();fd.append('csrf',CSRF);fd.append('t',T);fd.append('s',S);fd.append('k',K);for(var k in d)fd.append(k,d[k]);
   fetch(location.pathname,{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json()}).then(cb).catch(function(){toast('Bağlantı xətası, yenidən cəhd edin',3000)});}
-function upd(){var tt=document.querySelectorAll('.piece').length,dn=document.querySelectorAll('.piece.done').length;document.getElementById('dn').textContent=dn;document.getElementById('pbar').style.width=(tt?Math.round(dn/tt*100):0)+'%';}
+function upd(){if(!document.getElementById('dn'))return;var tt=document.querySelectorAll('.piece').length,dn=document.querySelectorAll('.piece.done').length;document.getElementById('dn').textContent=dn;document.getElementById('pbar').style.width=(tt?Math.round(dn/tt*100):0)+'%';}
 document.addEventListener('click',function(e){
   var im=e.target.closest('[data-big]');if(im){var lb=document.getElementById('lb');lb.firstElementChild.src=im.dataset.big;lb.style.display='grid';return;}
   if(e.target.closest('#lb')){document.getElementById('lb').style.display='none';return;}
@@ -211,7 +221,7 @@ document.addEventListener('click',function(e){
     post({do:act,id:id},function(r){if(!r.ok){toast(r.msg||'Xəta',3500);return;}var p=document.querySelector('.piece[data-id="'+id+'"]');
       if(act==='done'){p.classList.add('done');p.lastElementChild.innerHTML='<button class="btn o sm" data-undo="'+id+'">Geri al</button>';}else{p.classList.remove('done');p.lastElementChild.innerHTML='<button class="btn" data-done="'+id+'">✔ <?= $h($btnTxt) ?></button>';}
       upd();if(r.all_done){toast('✅ <?= $h($title) ?> tamamlandı! Növbəti addım açıldı.',2500);setTimeout(function(){location.href=r.next||BACK},1800);}});}
-  if(b.id==='all'){if(!confirm('Bütün qalan sətirlər hazır sayılsın və mərhələ bitirilsin?'))return;
+  if(b.id==='all'){if(!confirm(<?= $whole ? "'Məhsulun son cilası bitdi?'" : "'Bütün qalan sətirlər hazır sayılsın və mərhələ bitirilsin?'" ?>))return;
     post({do:'all'},function(r){if(!r.ok){toast(r.msg||'Xəta',3500);return;}toast('✅ Mərhələ tamamlandı!',2500);setTimeout(function(){location.href=r.next||BACK},1500);});}
 });
 })();
