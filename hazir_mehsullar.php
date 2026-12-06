@@ -35,6 +35,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         elseif ($a === 'transfer') $r = hz_transfer($conn, $pid, (int)($_POST['from'] ?? 0), (int)($_POST['to'] ?? 0), (int)($_POST['q'] ?? 0));
         elseif ($a === 'anbar_add') {
             $ad = $f('ad'); if (mb_strlen($ad) < 2) $r = [false, 'Anbar adını yazın.']; else { $st = $conn->prepare('INSERT INTO anbarlar (ad) VALUES (?)'); $st->bind_param('s', $ad); $st->execute(); $st->close(); $r = [true, 'Anbar əlavə olundu.']; }
+        } elseif ($a === 'anbar_ren') {
+            $ad = $f('ad'); $aid = (int)($_POST['aid'] ?? 0);
+            if (mb_strlen($ad) < 2 || $aid <= 0) $r = [false, 'Anbar adını yazın.']; else { $st = $conn->prepare('UPDATE anbarlar SET ad=? WHERE id=?'); $st->bind_param('si', $ad, $aid); $st->execute(); $st->close(); $r = [true, 'Anbar adı dəyişdi.']; }
+        } elseif ($a === 'anbar_del') {
+            $aid = (int)($_POST['aid'] ?? 0); $sum = (int)(d_one($conn, "SELECT COALESCE(SUM(say),0) n FROM product_stock WHERE anbar_id=$aid")['n'] ?? 0);
+            $rv = (int)(d_one($conn, "SELECT COALESCE(SUM(qty),0) n FROM product_reservations WHERE anbar_id=$aid AND state='reserved'")['n'] ?? 0);
+            $cnt = (int)(d_one($conn, 'SELECT COUNT(*) n FROM anbarlar')['n'] ?? 0);
+            if ($cnt <= 1) $r = [false, 'Ən azı bir anbar qalmalıdır.'];
+            elseif ($sum > 0) $r = [false, 'Bu anbarda ' . $sum . ' ədəd məhsul var. Əvvəl başqa anbara köçürün.'];
+            elseif ($rv > 0) $r = [false, 'Bu anbarda sifarişlər üçün ' . $rv . ' ədəd rezerv var.'];
+            else { $conn->query("DELETE FROM product_stock WHERE anbar_id=$aid"); $conn->query("DELETE FROM anbarlar WHERE id=$aid"); $r = [true, 'Anbar silindi.']; }
         } elseif ($a === 'del') {
             $tot = (int)(d_one($conn, "SELECT COALESCE(SUM(say),0) n FROM product_stock WHERE product_id=$pid")['n'] ?? 0);
             $ord = d_table($conn, 'sifarisler') && d_col($conn, 'sifarisler', 'product_id') ? (int)(d_one($conn, "SELECT COUNT(*) n FROM sifarisler WHERE product_id=$pid")['n'] ?? 0) : 0;
@@ -123,6 +134,11 @@ axca_layout_start('Hazır məhsullar', 'products');
     <label>Başlanğıc say<input class="inp" type="number" name="stok" min="0" value="0"></label><label>Anbar<select class="inp" name="anbar"><?php foreach ($ans as $aid => $an): ?><option value="<?= $aid ?>"><?= axca_h($an) ?></option><?php endforeach; ?></select></label>
     <label>Şəkil<input class="inp" type="file" name="sekil" accept="image/*"></label><button class="btn" type="submit">Əlavə et</button></form></section>
 
-<section class="card" id="anbarlar" style="margin-top:12px"><h3 style="margin-top:0">Anbarlar</h3><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><?php foreach ($ans as $an): ?><span class="pill" style="background:#e5e7eb;color:#111"><?= axca_h($an) ?></span><?php endforeach; ?></div>
-  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_add"><input class="inp" name="ad" placeholder="Yeni anbar adı" required style="flex:1;min-width:200px"><button class="btn" type="submit">+ Anbar əlavə et</button></form></section>
+<section class="card" id="anbarlar" style="margin-top:12px"><h3 style="margin-top:0">Anbarlar</h3>
+  <?php foreach ($ans as $aid => $an): $sm = 0; foreach ($stock as $per) $sm += (int)($per[$aid] ?? 0); ?>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #e5e7eb">
+    <form method="post" style="display:flex;gap:6px;flex:1;min-width:220px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_ren"><input type="hidden" name="aid" value="<?= $aid ?>"><input class="inp" name="ad" value="<?= axca_h($an) ?>"><button class="btn ghost" type="submit">Adı dəyiş</button></form>
+    <span class="muted">stok: <?= $sm ?> ədəd</span>
+    <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($an)) ?>» anbarı silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_del"><input type="hidden" name="aid" value="<?= $aid ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div><?php endforeach; ?>
+  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_add"><input class="inp" name="ad" placeholder="Yeni anbar adı" required style="flex:1;min-width:200px"><button class="btn" type="submit">+ Anbar əlavə et</button></form></section>
 <?php axca_layout_end();
