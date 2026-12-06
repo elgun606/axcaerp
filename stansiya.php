@@ -136,6 +136,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
 .start{background:var(--green)}.fin{background:var(--red)}.scr{background:var(--blue)}
 .tim{font-variant-numeric:tabular-nums;font-size:15px;color:#9ec5ff}.tim.late{color:#ff9d9d;font-weight:700}
 .dt{padding:0 14px 10px;font-size:13px;color:#b8c4d8}.dt summary{cursor:pointer;color:var(--mut)}
+.ph{padding:8px 14px 4px}.phl{color:#8fb4ff;font-size:13px;font-weight:700}.phl b{color:#fff}.phs{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.phs img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 .dt .im{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.dt img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .pb{margin:0 14px 10px;border:1px solid #7a5a1f;background:#2a2210;border-radius:10px;padding:8px 12px;font-size:14px;color:#fcd9a0}
 .rvbox{border:1px solid var(--line);border-left:5px solid #ef4444;background:var(--card);border-radius:14px;padding:12px 14px}
@@ -213,6 +214,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
     <div class="oh"><span class="code">Sifariş <?= axca_h($g0['kod']) ?></span><?= (int)($g0['prio'] ?? 0) === 1 ? '<span class="pill" style="background:#c0392b">🔥 TƏCİLİ</span>' : '' ?>
       <span class="pn"><?= axca_h($g0['pname']) ?></span><span class="sp2"><?= axca_h(implode(' · ', array_filter([$specs ? implode(', ', $specs) . ' sm' : '', $col ? implode(' / ', $col) : '']))) ?></span></div>
     <?php if ($note !== ''): ?><div class="dt" style="padding-top:8px"><i class="bi bi-chat-left-text"></i> <?= axca_h(mb_substr($note, 0, 220)) ?></div><?php endif; ?>
+    <?php if ($inf['imgs']): ?><div class="ph"><span class="phl"><i class="bi bi-images"></i> Sifariş şəkilləri: <b><?= count($inf['imgs']) ?></b> ədəd</span><div class="phs"><?php foreach ($inf['imgs'] as $i => $im): $u = 'uploads/orders/' . rawurlencode($im); ?><a href="<?= axca_h($u) ?>" target="_blank" rel="noopener" title="Böyütmək üçün toxunun"><img src="<?= axca_h($u) ?>" alt="Şəkil <?= $i + 1 ?>" loading="lazy"></a><?php endforeach; ?></div></div><?php endif; ?>
     <?php foreach ($grp as $t): $run = $t['status'] === 'icrada'; $ps = st_paint_stage((string)$t['nov']); $scr2 = st_task_screen((string)$t['nov']);
       $nm = $run ? ie_norm($conn, (string)$t['nov'], (string)$t['ad']) : 0; $el = $run && $t['baslama'] ? max(0, time() - (int)strtotime((string)$t['baslama'])) : 0; $late = $nm > 0 && $el > $nm * 1.5; ?>
     <div class="tr"<?= $ps ? ' style="border-left:6px solid ' . axca_h($ps['color']) . '"' : '' ?>>
@@ -238,9 +240,9 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
       <select name="cidd"><option value="1">Qüsur: yüngül</option><option value="2" selected>Qüsur: orta</option><option value="3">Qüsur: ağır (brak)</option></select><?php endif; ?>
       <textarea name="qeyd" rows="2" placeholder="Qısa izah"></textarea><input type="file" name="sekil[]" accept="image/*" capture="environment" multiple><button class="btn" style="background:#c0392b" type="submit">İdarəyə bildir</button></form></details>
     <?php endforeach; ?>
-    <?php if ($inf['imgs'] || $inf['acc'] || $inf['istek'] !== '' || $inf['istifade'] !== ''): ?>
-    <details class="dt"><summary>📋 Təfərrüatlar<?= $inf['imgs'] ? ' · ' . count($inf['imgs']) . ' şəkil' : '' ?><?= $inf['acc'] ? ' · ' . count($inf['acc']) . ' aksesuar' : '' ?></summary>
-      <?php if ($inf['imgs']): ?><div class="im"><?php foreach ($inf['imgs'] as $im): $u = 'uploads/orders/' . rawurlencode($im); ?><a href="<?= axca_h($u) ?>" target="_blank" rel="noopener"><img src="<?= axca_h($u) ?>" alt="" loading="lazy"></a><?php endforeach; ?></div><?php endif; ?>
+    <?php if ($inf['acc'] || $inf['istek'] !== '' || $inf['istifade'] !== ''): ?>
+    <details class="dt"><summary>📋 Təfərrüatlar<?= $inf['acc'] ? ' · ' . count($inf['acc']) . ' aksesuar' : '' ?></summary>
+
       <?php if ($inf['acc']): ?><div><b>Aksesuar:</b> <?= axca_h(implode(', ', array_map(fn($a) => $a['ad'] . ($a['miq'] > 0 ? ' ×' . (int)$a['miq'] : ''), $inf['acc']))) ?></div><?php endif; ?>
       <?php if ($inf['istek'] !== ''): ?><div><b>Müştəri istəyi:</b> <?= axca_h($inf['istek']) ?></div><?php endif; ?>
       <?php if ($inf['istifade'] !== ''): ?><div><b>İstifadə olunacaq:</b> <?= axca_h($inf['istifade']) ?></div><?php endif; ?></details>
