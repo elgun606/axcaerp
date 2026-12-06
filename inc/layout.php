@@ -19,6 +19,7 @@ function axca_menu(): array {
             ['sales',      null, 'Satışlar',          'bi-bag'],
             ['xerc',       null, 'Xərclər',          'bi-wallet2'],
             ['statuslar',  'statuslar.php', 'Sifariş statusları', 'bi-diagram-3'],
+            ['maya',       'maya.php', 'Maya dəyəri', 'bi-calculator'],
             ['musteriler', 'musteriler.php', 'Müştərilər', 'bi-people'],
             ['mesajlar',   'mesajlar.php', 'Müştəri mesajları', 'bi-chat-dots'],
             ['sikayetler', 'sikayetler.php', 'Müştəri problemləri', 'bi-exclamation-triangle'],
