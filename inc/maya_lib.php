@@ -23,13 +23,9 @@ function ma_span(string $ym, string $asof): array {
 
 /** Xərc hovuzları (tarixə qədər hesablanmış). */
 function ma_pools(mysqli $c, string $ym, string $asof): array {
-    ma_ensure($c); $sp = ma_span($ym, $asof); $pools = []; $rej = ma_get($c, 'rejim', 'faktiki') === 'gundelik' ? 'gundelik' : 'faktiki';
-    if ($rej === 'faktiki' && d_table($c, 'isci_odenisleri') && d_col($c, 'isci_odenisleri', 'tarix') && d_col($c, 'isci_odenisleri', 'mebleg')) {
-        $r = d_one($c, "SELECT SUM(mebleg) s, COUNT(*) n FROM isci_odenisleri WHERE DATE(tarix) BETWEEN '{$sp['s']}' AND '{$sp['asof']}'");
-        $pools[] = ['qrup' => 'maas', 'ad' => 'İşçi maaşı ödənişləri (' . (int)($r['n'] ?? 0) . ' ödəniş)', 'mebleg' => round((float)($r['s'] ?? 0), 2)];
-    }
+    ma_ensure($c); $sp = ma_span($ym, $asof); $pools = [];
     // 1) İşçi maaşları (isci_maas.ayliq_maas, işə qəbul/çıxış tarixinə görə günlər üzrə)
-    if ($rej === 'gundelik' && d_table($c, 'isci_maas') && d_col($c, 'isci_maas', 'ayliq_maas')) {
+    if (d_table($c, 'isci_maas') && d_col($c, 'isci_maas', 'ayliq_maas')) {
         $hasIn = d_col($c, 'isci_maas', 'ise_qebul_tarixi'); $hasOut = d_col($c, 'isci_maas', 'is_bitme'); $sum = 0.0; $n = 0;
         foreach (d_rows($c, 'SELECT ayliq_maas AS m' . ($hasIn ? ', ise_qebul_tarixi AS a' : ", '' AS a") . ($hasOut ? ', is_bitme AS b' : ", '' AS b") . ' FROM isci_maas') as $w) {
             $m = (float)$w['m']; if ($m <= 0) continue;
@@ -38,10 +34,10 @@ function ma_pools(mysqli $c, string $ym, string $asof): array {
             $days = (int)floor((strtotime($to) - strtotime($from)) / 86400) + 1; if ($days <= 0) continue;
             $sum += $m * $days / $sp['dim']; $n++;
         }
-        $pools[] = ['qrup' => 'maas', 'ad' => 'İşçi maaşları (' . $n . ' işçi, gündəlik hesab)', 'mebleg' => round($sum, 2)];
+        $pools[] = ['qrup' => 'maas', 'ad' => 'İşçi maaşları (' . $n . ' işçi, gündəlik hesablanır, ödənilməsə də)', 'mebleg' => round($sum, 2)];
     }
     // 2) Sabit aylıq xərclər (icarə, kommunal və s.) - gündəlik
-    if ($rej === 'gundelik') foreach (d_rows($c, 'SELECT * FROM maya_sabit WHERE aktiv=1 ORDER BY id') as $r)
+    foreach (d_rows($c, 'SELECT * FROM maya_sabit WHERE aktiv=1 ORDER BY id') as $r)
         $pools[] = ['qrup' => 'sabit', 'ad' => $r['ad'] . ' (aylıq ' . number_format((float)$r['ayliq'], 2, '.', '') . ' ₼)', 'mebleg' => round((float)$r['ayliq'] * $sp['gun'] / $sp['dim'], 2), 'id' => (int)$r['id']];
     // 3) Faktiki xərclər (gunluk_xercler: material və s.) - həmin tarixə qədər olduğu kimi
     if (d_table($c, 'gunluk_xercler') && d_col($c, 'gunluk_xercler', 'tarix') && d_col($c, 'gunluk_xercler', 'mebleg')) {
@@ -87,5 +83,5 @@ function ma_alloc(mysqli $c, string $ym, string $asof): array {
     }
     foreach ($rows as &$r) { $r['pay'] = $sumW > 0 ? $r['w'] / $sumW : 0; $r['xerc'] = round($pool * $r['pay'], 2); $r['menfeet'] = round($r['tot'] - $r['xerc'], 2); $r['marja'] = $r['tot'] > 0 ? round($r['menfeet'] / $r['tot'] * 100, 1) : 0; } unset($r);
     uasort($rows, fn($a, $b) => strcmp($a['tip'], $b['tip']) ?: (strcmp($b['tarix'], $a['tarix']) ?: $b['id'] <=> $a['id']));
-    return ['sp' => $sp, 'pools' => $pools, 'pool' => round($pool, 2), 'esas' => $esas, 'rejim' => ma_get($c, 'rejim', 'faktiki') === 'gundelik' ? 'gundelik' : 'faktiki', 'rows' => $rows, 'satis' => array_sum(array_column($rows, 'tot'))];
+    return ['sp' => $sp, 'pools' => $pools, 'pool' => round($pool, 2), 'esas' => $esas, 'rows' => $rows, 'satis' => array_sum(array_column($rows, 'tot'))];
 }

@@ -17,7 +17,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($ad === '' || $m <= 0) $flash = [false, 'Ad və məbləğ yazın.']; else { $st = $conn->prepare('INSERT INTO maya_sabit (ad, ayliq) VALUES (?,?)'); $st->bind_param('sd', $ad, $m); $st->execute(); $st->close(); $flash = [true, 'Əlavə olundu.']; }
     } elseif ($do === 'sabit_del') { $conn->query('DELETE FROM maya_sabit WHERE id=' . (int)($_POST['id'] ?? 0)); $flash = [true, 'Silindi.']; }
     elseif ($do === 'ayar') {
-        ma_set($conn, 'rejim', ($_POST['rejim'] ?? 'faktiki') === 'gundelik' ? 'gundelik' : 'faktiki');
         ma_set($conn, 'esas', ($_POST['esas'] ?? 'deyer') === 'say' ? 'say' : 'deyer');
         $all = (array)($_POST['tip_all'] ?? []); $inc = (array)($_POST['tip_inc'] ?? []);
         ma_set($conn, 'xaric', implode('|', array_map(fn($t) => str_replace('|', '/', (string)$t), array_values(array_diff($all, $inc)))));
@@ -29,7 +28,7 @@ $qs = fn(array $a) => 'maya.php?' . http_build_query(array_merge(['ay' => $ym, '
 axca_layout_start('Maya dəyəri', 'maya');
 ?>
 <h1 style="margin:0 0 6px">Sifarişlərin maya dəyəri</h1>
-<div class="muted" style="font-size:14px;margin-bottom:12px">Xərclər (material, icarə, kommunal və s.) və işçi maaşı ödənişləri <b>əl ilə yazılmır</b> — xərc bölməsinə daxil etdikcə avtomatik düşür. Seçilən tarixə qədər olan cəmi xərc <b>təhvil verilmiş</b> (borcu qalanlar da) və <b>avans alınmış</b> (istehsalda olan) sifarişlərin üzərinə bölünür. Hər gün yeni xərc və yeni təhvil olduqca paylar dəyişir.</div>
+<div class="muted" style="font-size:14px;margin-bottom:12px"><b>Xərclər</b> (material, icarə, kommunal və s.) <b>ödənildikdə</b>, xərc bölməsinə daxil etdikcə avtomatik düşür. <b>İşçi maaşları</b> isə maaş cədvəlinə görə <b>hər gün hesablanır</b> və ödənilməsə də mayaya yazılır. Seçilən tarixə qədər olan cəmi xərc <b>təhvil verilmiş</b> (borcu qalanlar da) və <b>avans alınmış</b> (istehsalda olan) sifarişlərin üzərinə bölünür. Hər gün yeni xərc və yeni təhvil olduqca paylar dəyişir.</div>
 <?php if ($flash): ?><div class="card" style="margin-bottom:12px"><b class="<?= $flash[0] ? 'msg-ok' : 'msg-err' ?>"><?= axca_h($flash[1]) ?></b></div><?php endif; ?>
 <form method="get" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label>Ay<br><input class="inp" type="month" name="ay" value="<?= axca_h($ym) ?>"></label><label>Tarixə qədər<br><input class="inp" type="date" name="t" value="<?= axca_h($sp['asof']) ?>"></label><button class="btn" type="submit">Hesabla</button>
 <span class="muted" style="font-size:13px">Ayın <?= (int)$sp['gun'] ?>/<?= (int)$sp['dim'] ?> günü hesablanıb.</span></form>
@@ -52,13 +51,12 @@ axca_layout_start('Maya dəyəri', 'maya');
 <?php if (!$A['pools']): ?><tr><td colspan="3" class="muted">Xərc tapılmadı. Aşağıdan sabit xərc əlavə edin.</td></tr><?php endif; ?></tbody>
 <tfoot><tr><th>Cəmi paylanan</th><th class="n"><?= axca_h(d_money($A['pool'])) ?></th><th></th></tr></tfoot></table>
 <div class="muted" style="font-size:13px;margin:8px 0">Faktiki xərcdə artıq "sabit"də saydığınız tipi (məs. icarəni iki dəfə) işarəni götürməklə çıxarın.</div>
-<label>Xərc mənbəyi: <select class="inp" name="rejim"><option value="faktiki" <?= $A['rejim'] === 'faktiki' ? 'selected' : '' ?>>Faktiki ödənildikcə (xərclər və maaş ödənişləri avtomatik düşür)</option><option value="gundelik" <?= $A['rejim'] === 'gundelik' ? 'selected' : '' ?>>Aylıq məbləğ gündəlik bölünür (maaş cədvəli + sabit xərclər)</option></select></label><br><br>
 <label>Bölüşdürmə əsası: <select class="inp" name="esas"><option value="deyer" <?= $A['esas'] === 'deyer' ? 'selected' : '' ?>>Sifarişin satış məbləğinə mütənasib</option><option value="say" <?= $A['esas'] === 'say' ? 'selected' : '' ?>>Hər sifarişə bərabər</option></select></label>
 <button class="btn" type="submit" style="margin-left:8px">Saxla</button></form>
 
-<?php if ($A['rejim'] === 'gundelik'): ?><form method="post" class="card" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:end"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="sabit_add">
+<details class="card" style="margin-top:12px"><summary style="cursor:pointer">Əlavə sabit aylıq xərc (istəyə bağlı, gündəlik bölünür)</summary><form method="post" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:end"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="sabit_add">
 <label>Sabit aylıq xərc<br><input class="inp" name="ad" placeholder="İcarə"></label><label>Aylıq məbləğ ₼<br><input class="inp" name="ayliq" placeholder="3000" style="width:110px"></label><button class="btn" type="submit">+ Əlavə et</button>
-<span class="muted" style="font-size:13px">Məs. icarə 3000 ₼ → ayın 10-da 10/<?= (int)$sp['dim'] ?> hissəsi hesablanır.</span></form><?php endif; ?>
+<span class="muted" style="font-size:13px">Məs. icarə 3000 ₼ → ayın 10-da 10/<?= (int)$sp['dim'] ?> hissəsi hesablanır. Xərc bölməsinə yazdığınız xərci burada təkrar yazmayın.</span></form></details>
 
 <section class="card" style="margin-top:12px;padding:0"><h3 style="margin:14px">Sifariş üzrə maya (<?= count($rows) ?>)</h3><div class="scroll"><table class="rt"><thead><tr><th>Sifariş</th><th>Müştəri</th><th>Vəziyyət</th><th class="n">Satış</th><th class="n">Pay</th><th class="n">Xərc payı</th><th class="n">Qalan</th><th class="n">Marja</th></tr></thead><tbody>
 <?php foreach ($rows as $r): ?><tr class="clickable" onclick="location.href='sifaris_bax.php?id=<?= (int)$r['id'] ?>'"><td data-l="Sifariş"><a href="sifaris_bax.php?id=<?= (int)$r['id'] ?>"><b><?= axca_h($r['kod']) ?></b></a></td><td data-l="Müştəri"><?= axca_h($r['musteri'] ?: '—') ?></td><td data-l="Vəziyyət"><?= $r['tip'] === 'teslim' ? 'Təhvil ' . axca_h($r['tarix']) : '<span class="pill" style="background:#d97706;color:#fff">İstehsalda (avanslı)</span>' ?><?php if ($r['tot'] - $r['paid'] > 0.009): ?><br><small style="color:#c0392b">borc <?= axca_h(d_money($r['tot'] - $r['paid'])) ?></small><?php endif; ?></td>
