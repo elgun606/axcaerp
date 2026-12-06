@@ -11,6 +11,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $flash = [false, 'Sessiya yenilənib.'];
     else {
         $k = d_one($conn, 'SELECT * FROM kenar_is WHERE id=' . (int)($_POST['id'] ?? 0));
+        if ($k && ($_POST['do'] ?? '') === 'tesdiq') {
+            if ($k['status'] === 'gonderildi') { kn_confirm($conn, $k, null, (string)($_POST['tarix'] ?? '')); $flash = [true, 'Təchizatçı təsdiqi qeyd olundu, sürücüyə "götür" işi düşdü.']; }
+            else $flash = [false, 'Artıq təsdiqlənib.'];
+            $bk = (string)($_POST['back'] ?? '');
+            if (preg_match('/^sifaris_bax\.php\?id=\d+$/', $bk)) { $_SESSION['tk_flash'] = $flash; header('Location: ' . $bk); exit; }
+        }
         if ($k && ($_POST['do'] ?? '') === 'hazir') $flash = kn_ready($conn, $k, (string)($_SESSION['login'] ?? 'admin')) ? [true, 'Hazır kimi işarələndi, sürücüyə "götür" işi düşdü.'] : [false, 'Artıq hazır kimi işarələnib.'];
     }
 }
@@ -29,6 +35,7 @@ axca_layout_start('Kənar sifarişlər', 'kenar');
 <td data-l="Qiymət"><?= $k['qiymet'] !== null ? axca_h(d_money((float)$k['qiymet'])) : '—' ?></td><td data-l="Hazır olma"><?= axca_h($k['texmini_tarix'] ?: '—') ?></td>
 <td style="white-space:nowrap"><a class="btn ghost" target="_blank" rel="noopener" href="<?= axca_h(kn_wa_url($conn, $k)) ?>" title="WhatsApp mesajını yenidən göndər"><i class="bi bi-whatsapp"></i></a>
 <a class="btn ghost" target="_blank" rel="noopener" href="<?= axca_h(kn_link($k)) ?>" title="Təchizatçı səhifəsi"><i class="bi bi-box-arrow-up-right"></i></a>
+<?php if ($k['status'] === 'gonderildi'): ?><form method="post" style="display:inline" onsubmit="return confirm('Təchizatçı təsdiqləmiş kimi qeyd olunsun? Sürücüyə götürmək işi düşəcək.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="tesdiq"><input type="hidden" name="id" value="<?= (int)$k['id'] ?>"><button class="btn ghost sm" type="submit"><i class="bi bi-check2"></i> Təchizatçı təsdiqlədi</button></form> <?php endif; ?>
 <?php if (in_array($k['status'], ['gonderildi', 'tesdiq'], true)): ?><form method="post" style="display:inline" onsubmit="return confirm('Hazır kimi işarələnsin? Sürücüyə götürmək işi düşəcək.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="hazir"><input type="hidden" name="id" value="<?= (int)$k['id'] ?>"><button class="btn ghost" type="submit" title="Əl ilə hazırdır"><i class="bi bi-check2-circle"></i></button></form><?php endif; ?></td></tr>
 <?php endforeach; if (!$rows): ?><tr><td colspan="7" class="muted">Hələ kənar sifariş yoxdur.</td></tr><?php endif; ?></tbody></table></div></section>
 <?php axca_layout_end();

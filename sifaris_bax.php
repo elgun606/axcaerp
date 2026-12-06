@@ -300,6 +300,18 @@ axca_layout_start('Sifariş ' . $code, 'orders');
           <select class="inp" name="step" style="width:auto"><?php foreach ($alts as $al): ?><option value="<?= (int)$al['id'] ?>" <?= (int)$al['id'] === (int)$t['sablon_id'] ? 'selected' : '' ?>><?= axca_h($al['ad']) ?></option><?php endforeach; ?></select>
           <button class="btn ghost" type="submit"><i class="bi bi-arrow-repeat"></i> Dəyiş</button></form>
         <?php endif; endif; ?>
+        <?php if (in_array($t['status'], ['aktiv', 'icrada'], true) && kn_event_of((string)$t['nov']) === 'tesdiq'):
+            $knRow = d_one($conn, "SELECT id, tedarukcu FROM kenar_is WHERE sifaris_id=" . (int)$id . " AND status='gonderildi' ORDER BY id DESC LIMIT 1"); ?>
+          <div style="margin:6px 0 8px;padding:10px 12px;background:#fff8e6;border:1px solid #f2d27a;border-radius:10px">
+            <?php if ($knRow): ?>
+              <form method="post" action="kenar_isler.php" onsubmit="return confirm('Təchizatçı təsdiqləmiş kimi qeyd olunsun? Sürücüyə götürmək işi düşəcək.')" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="tesdiq"><input type="hidden" name="id" value="<?= (int)$knRow['id'] ?>"><input type="hidden" name="back" value="sifaris_bax.php?id=<?= (int)$id ?>">
+                <span><b><?= axca_h($knRow['tedarukcu']) ?></b> linkdə təsdiqləməyibsə, buradan əl ilə təsdiqləyin:</span>
+                <input class="inp" type="date" name="tarix" style="width:auto" title="Hazır olma tarixi (istəyə bağlı)">
+                <button class="btn" type="submit"><i class="bi bi-check2-circle"></i> Təchizatçı təsdiqlədi</button></form>
+            <?php else: ?><span class="muted">Təchizatçıya hesabat göndərilməyib.</span><?php endif; ?>
+          </div>
+        <?php endif; ?>
         <?php if ($t['status'] !== 'bitdi'): $tR = tk_roles_unpack((string)$t['rollar']); $tU = array_filter(array_map('intval', explode(',', (string)$t['usta_ids']))); ?>
         <details style="margin:-2px 0 8px"><summary class="muted" style="cursor:pointer;font-size:12px">Kimə getsin? (bu sifariş üçün dəyiş)</summary>
           <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="assign"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
