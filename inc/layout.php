@@ -17,7 +17,7 @@ function axca_menu(): array {
         'İdarəetmə' => [
             ['orders',     'sifarisler.php', 'Sifarişlər',        'bi-cart'],
             ['sales',      'satislar.php', 'Satışlar',          'bi-bag'],
-            ['xerc',       null, 'Xərclər',          'bi-wallet2'],
+            ['xerc',       'xercler.php', 'Xərclər',          'bi-wallet2'],
             ['statuslar',  'statuslar.php', 'Sifariş statusları', 'bi-diagram-3'],
             ['iepanel',    'is_emri_panel.php', 'İş əmri paneli', 'bi-speedometer2'],
             ['maya',       'maya.php', 'Maya dəyəri', 'bi-calculator'],
