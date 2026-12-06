@@ -38,4 +38,10 @@ function sk_add(mysqli $c, int $oid, string $tel9, string $novu, string $acq, ar
     }
     return $id;
 }
+/** Sifariş çatdırılıb? (bütün tapşırıqlar bitib; çatdırılma sonuncu mərhələdir) */
+function sk_delivered(mysqli $c, int $oid): bool {
+    if (!d_table($c, 'sifaris_tapshiriq')) return false;
+    $r = d_one($c, "SELECT COUNT(*) n, SUM(status<>'bitdi') o FROM sifaris_tapshiriq WHERE sifaris_id=" . (int)$oid);
+    return $r && (int)$r['n'] > 0 && (int)$r['o'] === 0;
+}
 function sk_open_count(mysqli $c): int { sk_ensure($c); return (int)(d_one($c, "SELECT COUNT(*) n FROM sifaris_sikayet WHERE status IN ('yeni','baxilir')")['n'] ?? 0); }

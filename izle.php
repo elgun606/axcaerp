@@ -9,6 +9,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
+require_once __DIR__ . '/inc/sikayet_lib.php';
 
 function ih($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 header('X-Robots-Tag: noindex, nofollow');
@@ -45,6 +46,26 @@ if ($id > 0 && $k !== '') {
     }
 }
 
+if (empty($_SESSION['iz_csrf'])) $_SESSION['iz_csrf'] = bin2hex(random_bytes(16));
+$izMsg = ''; $izErr = '';
+if ($o && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array(($_POST['do'] ?? ''), ['mesaj', 'problem'], true)) {
+    $oidp = (int)$o['id']; $kk9 = cu_key((string)($o['telefon'] ?? '')); $do = (string)$_POST['do'];
+    $back = 'izle.php?i=' . $oidp . '&k=' . rawurlencode($k);
+    if (!hash_equals((string)$_SESSION['iz_csrf'], (string)($_POST['csrf'] ?? ''))) $izErr = 'Səhifəni yeniləyib yenidən göndərin.';
+    elseif ($kk9 === '') $izErr = 'Sifarişdə telefon nömrəsi yoxdur, bizimlə əlaqə saxlayın.';
+    elseif ($do === 'mesaj') {
+        $metn = trim((string)($_POST['metn'] ?? ''));
+        $rc = (int)(d_one($conn, "SELECT COUNT(*) n FROM musteri_mesaj WHERE tel9='" . $conn->real_escape_string($kk9) . "' AND kim='musteri' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)")['n'] ?? 0);
+        if ($metn === '') $izErr = 'Mesaj boşdur.'; elseif ($rc >= 20) $izErr = 'Çox mesaj göndərildi, bir az sonra yenidən yazın.';
+        else { cu_msg_add($conn, $kk9, 'musteri', $metn, $oidp); header('Location: ' . $back . '&ok=m#mesaj'); exit; }
+    } else {
+        $acq = trim((string)($_POST['aciqlama'] ?? ''));
+        sk_ensure($conn); $rc = (int)(d_one($conn, "SELECT COUNT(*) n FROM sifaris_sikayet WHERE tel9='" . $conn->real_escape_string($kk9) . "' AND created_at > DATE_SUB(NOW(), INTERVAL 1 DAY)")['n'] ?? 0);
+        if (!sk_delivered($conn, $oidp)) $izErr = 'Məhsul problemi sifariş çatdırıldıqdan sonra bildirilir. Hələlik mesaj yaza bilərsiniz.';
+        elseif (mb_strlen($acq) < 5) $izErr = 'Problemi qısa təsvir edin.'; elseif ($rc >= 10) $izErr = 'Bu gün çox müraciət göndərilib, mesaj yazın.';
+        else { sk_add($conn, $oidp, $kk9, (string)($_POST['novu'] ?? 'diger'), $acq, sk_save_images('sekil')); header('Location: ' . $back . '&ok=p#problem'); exit; }
+    }
+}
 $data = null;
 function iz_stage_name(string $nov): string {
     static $map = [
@@ -128,8 +149,11 @@ if ($o) {
     $eta = ($statusKey === 'done') ? [] : o_eta_public($conn, $o);
     $etaNote = ($eta && $eta['type'] === 'manual') ? (string)$eta['note'] : '';
     $mqRow = d_table($conn, 'sifaris_muqavile') ? mq_for_order($conn, $oid) : [];
-    $acctUrl = cu_key((string)($o['telefon'] ?? '')) !== '' ? cu_portal_url(cu_token($conn, cu_key((string)$o['telefon'])), $oid) : '';
-    $data = compact('acctUrl', 'mqRow', 'eta', 'etaNote', 'stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
+    $izDeliv = sk_delivered($conn, $oid); $kk9 = cu_key((string)($o['telefon'] ?? '')); cu_ensure($conn); sk_ensure($conn);
+    $izThread = $kk9 !== '' ? d_rows($conn, "SELECT * FROM musteri_mesaj WHERE tel9='" . $conn->real_escape_string($kk9) . "' AND sifaris_id=$oid ORDER BY id ASC LIMIT 100") : [];
+    if ($izThread) $conn->query("UPDATE musteri_mesaj SET oxundu=1 WHERE tel9='" . $conn->real_escape_string($kk9) . "' AND sifaris_id=$oid AND kim='biz'");
+    $izProbs = d_rows($conn, "SELECT * FROM sifaris_sikayet WHERE sifaris_id=$oid ORDER BY id DESC LIMIT 20");
+    $data = compact('izDeliv', 'izThread', 'izProbs', 'mqRow', 'eta', 'etaNote', 'stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
 }
 function iz_money(float $v): string { return number_format($v, 2, ',', ' ') . ' ₼'; }
 function iz_num($v): string { return rtrim(rtrim(number_format((float)$v, 1, '.', ''), '0'), '.'); }
@@ -248,7 +272,23 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <?php endif; ?>
   </div><?php endif; ?>
 
-  <?php if (!empty($acctUrl)): ?><div class="c" style="text-align:center"><h2>Hesabım və mesajlar</h2><div style="margin-bottom:10px;color:var(--t2);font-size:14px">Bütün sifarişlərinizi, ballarınızı və endiriminizi görün, bizə birbaşa mesaj yazın.</div><a href="<?= ih($acctUrl) ?>" style="display:inline-block;padding:12px 20px;border-radius:12px;background:#2563eb;color:#fff;font-weight:800;text-decoration:none">💬 Hesabıma keç / Bizə yaz</a></div><?php endif; ?>
+  <div class="c" id="mesaj"><h2>💬 Sifarişlə bağlı sual və ya məlumat</h2>
+    <?php if ($izErr !== ''): ?><div style="background:#fdecea;color:#7f1d1d;border-radius:10px;padding:10px;margin-bottom:10px"><?= ih($izErr) ?></div><?php endif; ?>
+    <?php if (($_GET['ok'] ?? '') === 'm'): ?><div style="background:#e8f7ee;color:#116b35;border-radius:10px;padding:10px;margin-bottom:10px">Mesajınız göndərildi. Cavab bu səhifədə görünəcək.</div><?php endif; ?>
+    <?php foreach ($izThread as $m): $me = $m['kim'] === 'musteri'; ?><div style="max-width:88%;padding:8px 12px;border-radius:12px;margin:6px 0;<?= $me ? 'background:#dbeafe;margin-left:auto' : 'background:#f1f5f9' ?>"><?= nl2br(ih($m['metn'])) ?><br><span style="color:var(--t2);font-size:12px"><?= $me ? '' : 'AXCA · ' ?><?= ih(substr((string)$m['created_at'], 0, 16)) ?></span></div><?php endforeach; ?>
+    <form method="post" action="izle.php?i=<?= (int)$o['id'] ?>&k=<?= ih(rawurlencode($k)) ?>" style="margin-top:10px"><input type="hidden" name="do" value="mesaj"><input type="hidden" name="csrf" value="<?= ih($_SESSION['iz_csrf']) ?>">
+      <textarea name="metn" rows="3" maxlength="2000" required placeholder="Sifarişinizlə bağlı sualınızı yazın (çatdırılma vaxtı, dəyişiklik, ödəniş və s.)" style="width:100%;font:inherit;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:8px"></textarea>
+      <button type="submit" style="width:100%;font:inherit;font-weight:800;border:0;border-radius:12px;padding:12px;color:#fff;background:#2563eb">Göndər</button></form></div>
+
+  <?php if ($izDeliv): $skT = sk_types(); $skS = sk_statuses(); ?><div class="c" id="problem"><h2>⚠️ Məhsul problemi bildir</h2>
+    <div style="color:var(--t2);font-size:14px;margin-bottom:8px">Sifarişiniz çatdırılıb. Defekt, zədə və ya çatışmazlıq varsa şəkillə bildirin.</div>
+    <?php if (($_GET['ok'] ?? '') === 'p'): ?><div style="background:#e8f7ee;color:#116b35;border-radius:10px;padding:10px;margin-bottom:10px">Müraciətiniz qəbul edildi. Tezliklə baxılacaq.</div><?php endif; ?>
+    <?php foreach ($izProbs as $pr): $ps = $skS[$pr['status']] ?? ['?', '#64748b']; ?><div style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px"><b style="color:<?= ih($ps[1]) ?>"><?= ih($ps[0]) ?></b> · <?= ih($skT[$pr['novu']] ?? '') ?> <span style="color:var(--t2)"><?= ih(substr((string)$pr['created_at'], 0, 16)) ?></span><?php if (trim((string)$pr['cavab']) !== ''): ?><br>💬 <?= nl2br(ih($pr['cavab'])) ?><?php endif; ?></div><?php endforeach; ?>
+    <form method="post" enctype="multipart/form-data" action="izle.php?i=<?= (int)$o['id'] ?>&k=<?= ih(rawurlencode($k)) ?>"><input type="hidden" name="do" value="problem"><input type="hidden" name="csrf" value="<?= ih($_SESSION['iz_csrf']) ?>">
+      <select name="novu" style="width:100%;font:inherit;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:8px"><?php foreach ($skT as $kk => $ll): ?><option value="<?= ih($kk) ?>"><?= ih($ll) ?></option><?php endforeach; ?></select>
+      <textarea name="aciqlama" rows="3" maxlength="3000" required placeholder="Nə problem var? (hansı hissə)" style="width:100%;font:inherit;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:8px"></textarea>
+      <input type="file" name="sekil[]" accept="image/*" multiple style="width:100%;margin-bottom:6px"><div style="color:var(--t2);font-size:12px;margin-bottom:8px">Maksimum 5 şəkil.</div>
+      <button type="submit" style="width:100%;font:inherit;font-weight:800;border:0;border-radius:12px;padding:12px;color:#fff;background:#c0392b">Problemi göndər</button></form></div><?php endif; ?>
 
   <?php if ($contact !== ''): ?><a class="btn wa" href="https://wa.me/<?= ih($contact) ?>?text=<?= rawurlencode('Salam, sifariş ' . ($o['sifaris_id'] ?? '') . ' haqqında soruşmaq istəyirəm.') ?>">WhatsApp ilə yaz</a><?php endif; ?>
   <div class="ft">Sualınız varsa bizimlə əlaqə saxlayın. Yeniləmək üçün səhifəni yeniləyin.</div>

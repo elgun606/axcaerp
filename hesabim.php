@@ -22,6 +22,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'p
     $rc = (int)(d_one($conn, "SELECT COUNT(*) n FROM sifaris_sikayet WHERE tel9='" . $conn->real_escape_string($k) . "' AND created_at > DATE_SUB(NOW(), INTERVAL 1 DAY)")['n'] ?? 0);
     if (!hash_equals((string)($_SESSION['hs_csrf'] ?? ''), (string)($_POST['csrf'] ?? ''))) $err = 'Səhifəni yeniləyib yenidən göndərin.';
     elseif (!isset($mine[$oid])) $err = 'Sifariş seçin.';
+    elseif (!sk_delivered($conn, $oid)) $err = 'Problem yalnız çatdırılmış sifariş üçün bildirilir.';
     elseif (mb_strlen($acq) < 5) $err = 'Problemi qısa təsvir edin.';
     elseif ($rc >= 10) $err = 'Bu gün çox müraciət göndərilib, bizimlə mesajla əlaqə saxlayın.';
     else { sk_add($conn, $oid, $k, (string)($_POST['novu'] ?? 'diger'), $acq, sk_save_images('sekil')); header('Location: hesabim.php?t=' . $tok . '&pok=1#problem'); exit; }
@@ -60,15 +61,15 @@ textarea,select{width:100%;font:inherit;padding:10px;border:1px solid #cbd5e1;bo
   <a class="o" href="<?= $h($url) ?>"><span><b><?= $h($o['kod']) ?></b> · <?= $h($o['ad'] !== '' ? $o['ad'] : 'Sifariş') ?><br><span class="m"><?= $h(substr((string)$o['tarix'], 0, 10)) ?> · <?= $h(o_status_map($conn)[strtolower((string)$o['st'])]['title'] ?? '') ?></span></span>
   <span style="text-align:right"><?= $o['tot'] > 0 ? $h(d_money((float)$o['tot'])) : '' ?><br><span class="m"><?= $lf > 0.009 ? 'Qalıq: ' . $h(d_money($lf)) : '✓ ödənilib' ?></span></span></a>
 <?php endforeach; ?></div>
-<div class="c" id="problem"><h2>⚠️ Problem / defekt bildir</h2>
+<?php $delOrders = array_values(array_filter($x['orders'], fn($o) => sk_delivered($conn, (int)$o['id']))); if ($delOrders || $myPr): ?><div class="c" id="problem"><h2>⚠️ Problem / defekt bildir</h2>
 <div class="m" style="margin-bottom:8px">Aldığınız məhsulda defekt, zədə və ya çatışmazlıq varsa şəkillə bildirin, tez baxılacaq.</div>
 <?php if (!empty($_GET['pok'])): ?><div class="ok">Müraciətiniz qəbul edildi. Cavab bu səhifədə görünəcək.</div><?php endif; ?>
 <?php foreach ($myPr as $pr): $ps = $SKS[$pr['status']] ?? ['?', '#64748b']; ?><div style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px"><span class="pill" style="background:<?= $h($ps[1]) ?>"><?= $h($ps[0]) ?></span> <b><?= $h($mine[(int)$pr['sifaris_id']]['kod'] ?? '') ?></b> · <?= $h($SKT[$pr['novu']] ?? '') ?><br><span class="m"><?= $h(substr((string)$pr['created_at'], 0, 16)) ?></span><?php if (trim((string)$pr['cavab']) !== ''): ?><br>💬 <?= nl2br($h($pr['cavab'])) ?><?php endif; ?></div><?php endforeach; ?>
 <form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="<?= $h($_SESSION['hs_csrf']) ?>"><input type="hidden" name="t" value="<?= $h($tok) ?>"><input type="hidden" name="do" value="problem">
-  <select name="sifaris_id" required><option value="">Sifariş seçin…</option><?php foreach ($x['orders'] as $o): ?><option value="<?= (int)$o['id'] ?>" <?= $sel === (int)$o['id'] ? 'selected' : '' ?>><?= $h($o['kod']) ?> · <?= $h($o['ad']) ?></option><?php endforeach; ?></select>
+  <select name="sifaris_id" required><option value="">Çatdırılmış sifarişi seçin…</option><?php foreach ($delOrders as $o): ?><option value="<?= (int)$o['id'] ?>" <?= $sel === (int)$o['id'] ? 'selected' : '' ?>><?= $h($o['kod']) ?> · <?= $h($o['ad']) ?></option><?php endforeach; ?></select>
   <select name="novu"><?php foreach ($SKT as $kk => $ll): ?><option value="<?= $kk ?>"><?= $h($ll) ?></option><?php endforeach; ?></select>
   <textarea name="aciqlama" rows="3" maxlength="3000" placeholder="Nə problem var? (hansı hissə, nə vaxt müşahidə etdiniz)" required></textarea>
-  <input type="file" name="sekil[]" accept="image/*" multiple style="margin-bottom:8px;width:100%"><div class="m" style="margin-bottom:8px">Maksimum 5 şəkil.</div><button type="submit" style="background:#c0392b">Problemi göndər</button></form></div>
+  <input type="file" name="sekil[]" accept="image/*" multiple style="margin-bottom:8px;width:100%"><div class="m" style="margin-bottom:8px">Maksimum 5 şəkil.</div><button type="submit" style="background:#c0392b">Problemi göndər</button></form></div><?php endif; ?>
 <div class="c" id="mesaj"><h2>Bizimlə mesajlaşın</h2>
 <?php if (!empty($_GET['ok'])): ?><div class="ok">Mesajınız göndərildi. Tezliklə cavab veriləcək.</div><?php endif; ?><?php if ($err !== ''): ?><div class="er"><?= $h($err) ?></div><?php endif; ?>
 <?php foreach ($thread as $m): ?><div class="b <?= $m['kim'] === 'musteri' ? 'me' : 'us' ?>"><?php if ((int)$m['sifaris_id'] > 0 && isset($mine[(int)$m['sifaris_id']])): ?><span class="m">📦 <?= $h($mine[(int)$m['sifaris_id']]['kod']) ?></span><br><?php endif; ?><?= nl2br($h($m['metn'])) ?><br><span class="m"><?= $m['kim'] === 'biz' ? 'AXCA · ' : '' ?><?= $h(substr((string)$m['created_at'], 0, 16)) ?></span></div><?php endforeach; ?>
