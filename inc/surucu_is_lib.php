@@ -89,6 +89,14 @@ function si_done(mysqli $c, int $id, float $xerc, string $note, string $by): arr
         require_once __DIR__ . '/kenar_lib.php'; $kk = d_one($c, 'SELECT tip FROM kenar_is WHERE id=' . (int)$r['kenar_id']);
         if ($kk) kn_event_done($c, (int)$r['sifaris_id'], (string)$kk['tip'], 'gotur');
     }
+    if ((int)($r['kenar_id'] ?? 0) > 0 && str_ends_with((string)$r['tip'], '_apar') && (int)($r['sifaris_id'] ?? 0) > 0) {
+        require_once __DIR__ . '/kenar_lib.php'; $kk = d_one($c, 'SELECT * FROM kenar_is WHERE id=' . (int)$r['kenar_id']);
+        if ($kk && $kk['status'] === 'apar') {
+            $c->query('UPDATE kenar_is SET status=\'tesdiq\' WHERE id=' . (int)$kk['id']);
+            kn_make_getir($c, $kk, 'Detallar təchizatçıya aparıldı.', 'sistem');
+            kn_event_done($c, (int)$r['sifaris_id'], (string)$kk['tip'], 'apar');
+        }
+    }
     if ($xerc > 0 && $sur > 0) sc_ledger($c, $sur, 'xerc', $xerc, ['qeyd' => mb_substr('İş: ' . $r['basliq'], 0, 255), 'by' => $by, 'sifaris_id' => (int)($r['sifaris_id'] ?? 0)]);
     return [true, 'İş bitdi: ' . $r['basliq'] . ($xerc > 0 ? ' · xərc ' . number_format($xerc, 2) . ' ₼ sürücünün hesabına yazıldı' : '')];
 }

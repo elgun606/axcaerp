@@ -49,7 +49,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $tel = (string)($_POST['tel'] ?? '');
         if (($_POST['sexden'] ?? '') === '') $err = 'Sexdən sürücüyə detal verilməlidirmi? Bəli və ya xeyr seçin.';
         else {
-            [$ok, $m, $kid] = kn_create($conn, (int)$task['sifaris_id'], $tid, $type, $sup, $tel, (string)($_POST['aciqlama'] ?? ''), $parts, ($_POST['sexden'] ?? '') === '1', $by);
+            [$ok, $m, $kid] = kn_create($conn, (int)$task['sifaris_id'], $tid, $type, $sup, $tel, (string)($_POST['aciqlama'] ?? ''), $parts, max(0, min(2, (int)($_POST['sexden'] ?? 0))), $by);
             if (!$ok) $err = $m;
             else {
                 if ($task['status'] === 'aktiv') tk_action($conn, $tid, 'start', $actor, true);
@@ -113,7 +113,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left}th{f
     </div>
     <div class="card"><h2>3. Sexdən sürücüyə detal verilməlidirmi?</h2>
       <div class="yn">
-        <label><input type="radio" name="sexden" value="1" <?= ($_POST['sexden'] ?? '') === '1' ? 'checked' : '' ?>><span>Bəli. Sexdən detal götürüb təchizatçıya aparmaq lazımdır<br><small class="muted">Sürücüyə "apar" işi dərhal düşəcək</small></span></label>
+        <label><input type="radio" name="sexden" value="1" <?= ($_POST['sexden'] ?? '') === '1' ? 'checked' : '' ?>><span>Bəli, dərhal. Sexdən detal götürüb təchizatçıya aparmaq lazımdır<br><small class="muted">Sürücüyə "apar" işi dərhal düşəcək</small></span></label>
+        <label><input type="radio" name="sexden" value="2" <?= ($_POST['sexden'] ?? '') === '2' ? 'checked' : '' ?>><span>Bəli, amma təchizatçı təsdiqləyəndən sonra<br><small class="muted">Təchizatçı təsdiqləyəndə sürücüyə "apar" işi düşəcək, aparılandan sonra təchizatçı hazırlamağa başlayır</small></span></label>
         <label><input type="radio" name="sexden" value="0" <?= ($_POST['sexden'] ?? '') === '0' ? 'checked' : '' ?>><span>Xeyr. Təchizatçı özü hazırlayır<br><small class="muted">Hazır olanda sürücüyə "götür" işi düşəcək</small></span></label>
       </div></div>
     <div class="card"><button class="btn g" type="submit">Göndər və tapşırığı bitir</button></div>
