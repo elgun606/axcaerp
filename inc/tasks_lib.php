@@ -216,6 +216,46 @@ function tk_swap_group(mysqli $c, int $orderId, string $qrup, int $stepId): arra
     return [true, 'Seçim dəyişdi: ' . $ad];
 }
 
+/** CNC / şüşə / membran kateqoriyasında "hesabat" addımı yoxdursa əlavə et (ən başa). Qaytarır: əlavə olunan addımlar [scope => step id]. */
+function tk_kenar_fix_steps(mysqli $c, int $catId): array {
+    require_once __DIR__ . '/kenar_lib.php';
+    $cat = null; foreach (cat_all($c) as $x) if ((int)$x['id'] === $catId) { $cat = $x; break; }
+    if (!$cat) return [];
+    $made = [];
+    foreach (['cnc' => 'CNC hesabat', 'suse' => 'Şüşə hesabat', 'membran' => 'Membran hesabat'] as $sc => $ad) {
+        if (!in_array($sc, (array)$cat['scopes'], true)) continue;
+        $has = false; foreach (d_rows($c, "SELECT nov, ad FROM kateqoriya_is_emrleri WHERE kateqoriya_id=$catId") as $r) if (kn_type_of((string)($r['nov'] !== '' ? $r['nov'] : tk_slug((string)$r['ad']))) === $sc) { $has = true; break; }
+        if ($has) continue;
+        $c->query("UPDATE kateqoriya_is_emrleri SET sira=sira+1 WHERE kateqoriya_id=$catId AND son=0");
+        $nov = $c->real_escape_string(tk_slug($ad)); $adE = $c->real_escape_string($ad);
+        if ($c->query("INSERT INTO kateqoriya_is_emrleri (kateqoriya_id, ad, nov, sira, son, aktiv) VALUES ($catId, '$adE', '$nov', 1, 0, 1)")) $made[$sc] = (int)$c->insert_id;
+    }
+    return $made;
+}
+
+/** Mövcud sifariş üçün: kənar kateqoriya seçilib, amma hesabat tapşırığı yoxdur -> yarat və irəli apar. */
+function tk_add_missing_kenar(mysqli $c, int $orderId): int {
+    if ($orderId <= 0 || !tk_ensure($c) || !d_col($c, 'sifarisler', 'kateqoriya_id')) return 0;
+    require_once __DIR__ . '/kenar_lib.php';
+    $o = d_one($c, "SELECT kateqoriya_id FROM sifarisler WHERE id=$orderId"); if (!$o) return 0;
+    $n = 0;
+    foreach (array_filter(array_map('intval', explode(',', (string)$o['kateqoriya_id']))) as $cid) {
+        tk_kenar_fix_steps($c, $cid);
+        foreach (tk_steps($c, $cid) as $st) {
+            $k = kn_type_of((string)($st['nov'] !== '' ? $st['nov'] : tk_slug((string)$st['ad']))); if ($k === '' || (int)$st['son'] === 1) continue;
+            $have = false; foreach (d_rows($c, "SELECT nov FROM sifaris_tapshiriq WHERE sifaris_id=$orderId") as $t) if (kn_type_of((string)$t['nov']) === $k) { $have = true; break; }
+            if ($have) continue;
+            $stmt = $c->prepare("INSERT INTO sifaris_tapshiriq (sifaris_id, kateqoriya_id, sablon_id, ad, nov, usta_ids, rollar, sira, son, stansiya_id, qrup, status, created_at) VALUES (?,?,?,?,?,?,?,?,0,?, '', 'gozleyir', NOW())");
+            if (!$stmt) continue;
+            $sid = (int)$st['id']; $sira = (int)$st['sira']; $stn = (int)($st['stansiya_id'] ?? 0);
+            $stmt->bind_param('iiissssii', $orderId, $cid, $sid, $st['ad'], $st['nov'], $st['usta_ids'], $st['rollar'], $sira, $stn);
+            if ($stmt->execute()) $n++; $stmt->close();
+        }
+    }
+    if ($n > 0) tk_advance($c, $orderId, true);
+    return $n;
+}
+
 function tk_create_for_order(mysqli $c, int $orderId, array $catIds, array $choice = []): int {
     if ($orderId <= 0 || !tk_ensure($c)) return 0;
     if ((int)(d_one($c, "SELECT COUNT(*) AS n FROM sifaris_tapshiriq WHERE sifaris_id=$orderId")['n'] ?? 0) > 0) return 0;
@@ -230,6 +270,7 @@ function tk_create_for_order(mysqli $c, int $orderId, array $catIds, array $choi
     if (!$ins) return 0;
     $n = 0; $finals = [];
     foreach (array_keys($chains) as $cid) {
+        tk_kenar_fix_steps($c, (int)$cid);
         $stepsAll = tk_steps($c, $cid); $firstOf = [];
         foreach ($stepsAll as $s) { $q = trim((string)($s['qrup'] ?? '')); if ($q !== '' && !isset($firstOf[$q])) $firstOf[$q] = (int)$s['id']; }
         foreach ($stepsAll as $s) {

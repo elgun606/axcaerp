@@ -119,6 +119,7 @@ if (d_table($conn, 'sifaris_hesabat_bolmeleri') && d_table($conn, 'hesabat_bolme
 $code = (string)($o['sifaris_id'] ?? $id);
 $phone = o_phone_intl((string)($o['telefon'] ?? ''));
 $trackUrl = o_track_url($id, $code);
+if (tk_ensure($conn)) tk_add_missing_kenar($conn, (int)$id);
 $tasks = tk_ensure($conn) ? d_rows($conn, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$id ORDER BY son ASC, kateqoriya_id ASC, sira ASC, id ASC") : [];
 $tkUsers = tk_users($conn);
 $tkRoles = tk_all_roles($conn);
