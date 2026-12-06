@@ -206,7 +206,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     o_save_images($conn, $newId, 'cnc_texture_file', 1);
                     wf_init_order_statuses($conn, $newId, $catScopes);
                     ss_init_order($conn, $newId, $catScopes);
-                    tk_create_for_order($conn, $newId, $ids);
+                    tk_create_for_order($conn, $newId, $ids, array_map('intval', (array)($_POST['tk_alt'] ?? [])));
 
                     $ak = array_filter(array_map('intval', (array)($_POST['aksesuar_material_id'] ?? [])), fn($v) => $v > 0);
                     if ($ak && d_table($conn, 'sifaris_aksesuar')) {
@@ -306,6 +306,7 @@ axca_layout_start('Yeni sifariş', 'orders');
       <?php endforeach; ?>
       <?php if (!$cats): ?><span class="muted">Kateqoriya tapılmadı.</span><?php endif; ?>
     </div>
+    <div id="altgrp" style="display:none;margin:8px 0"></div>
     <div class="lbl">Ölçülər (sm)</div>
     <div class="fgrid g3">
       <label>En<input type="number" step="0.1" name="en" value="<?= $v('en') ?>"></label>
@@ -394,8 +395,33 @@ axca_layout_start('Yeni sifariş', 'orders');
 </div>
 </form>
 
+<?php
+$altByCat = [];
+foreach ($cats as $c0) { $g = tk_alt_groups($conn, [(int)$c0['id']]); if ($g) $altByCat[(int)$c0['id']] = $g; }
+?>
 <script>
 (function(){
+  const ALT = <?= json_encode($altByCat, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+  const ALTLBL = {boya: 'Boya növü'};
+  function paintAlt(){
+    const box = document.getElementById('altgrp'); if (!box) return;
+    const grp = {};
+    document.querySelectorAll('#cats input[type=checkbox]:checked').forEach(function(cb){ const g = ALT[cb.value]; if (g) Object.keys(g).forEach(function(q){ grp[q] = g[q]; }); });
+    const keys = Object.keys(grp);
+    const prev = {}; box.querySelectorAll('select').forEach(function(s){ prev[s.dataset.q] = s.value; });
+    box.innerHTML = '';
+    keys.forEach(function(q){
+      const l = document.createElement('label'); l.style.display = 'block'; l.style.marginBottom = '6px';
+      l.appendChild(document.createTextNode((ALTLBL[q] || q.charAt(0).toUpperCase() + q.slice(1)) + ' '));
+      const s = document.createElement('select'); s.name = 'tk_alt[' + q + ']'; s.dataset.q = q; s.className = 'inp';
+      grp[q].forEach(function(o){ const op = document.createElement('option'); op.value = o.id; op.textContent = o.ad; s.appendChild(op); });
+      if (prev[q]) s.value = prev[q];
+      l.appendChild(s); box.appendChild(l);
+    });
+    box.style.display = keys.length ? 'block' : 'none';
+  }
+  document.addEventListener('change', function(e){ if (e.target.closest && e.target.closest('#cats')) paintAlt(); });
+  paintAlt();
   const READY = <?= json_encode($readyJs, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
   const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
   const money = n => new Intl.NumberFormat('az-AZ',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n) + ' ₼';

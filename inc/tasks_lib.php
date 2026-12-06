@@ -49,7 +49,7 @@ function tk_ensure(mysqli $c): bool {
         KEY s (sifaris_id), KEY st (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     // əvvəlki versiyada yaranmış cədvəllərə yeni sütunları əlavə et
-    foreach ([['kateqoriya_is_emrleri', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'icraci', 'INT NULL'], ['kateqoriya_is_emrleri', 'stansiya_id', 'INT NOT NULL DEFAULT 0'], ['sifaris_tapshiriq', 'stansiya_id', 'INT NOT NULL DEFAULT 0']] as [$t, $col, $def]) {
+    foreach ([['kateqoriya_is_emrleri', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'icraci', 'INT NULL'], ['kateqoriya_is_emrleri', 'stansiya_id', 'INT NOT NULL DEFAULT 0'], ['sifaris_tapshiriq', 'stansiya_id', 'INT NOT NULL DEFAULT 0'], ['kateqoriya_is_emrleri', 'qrup', "VARCHAR(40) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'qrup', "VARCHAR(40) NOT NULL DEFAULT ''"]] as [$t, $col, $def]) {
         $q = $c->query("SHOW COLUMNS FROM `$t` LIKE '$col'");
         if ($q && $q->num_rows === 0) $c->query("ALTER TABLE `$t` ADD COLUMN `$col` $def");
     }
@@ -174,7 +174,44 @@ function tk_notify(mysqli $c, string $ustaCsv, string $title, string $body, stri
  * Sifariş üçün tapşırıqları yarat. Kateqoriya kombodursa, alt kateqoriyaların zəncirləri açılır.
  * Artıq tapşırığı olan sifarişə toxunmur. Yaranan say qaytarılır.
  */
-function tk_create_for_order(mysqli $c, int $orderId, array $catIds): int {
+/** Seçilmiş kateqoriyalardakı alternativ qruplar: [qrup => [[id, ad], ...]] (məs. boya: maşın / toz) */
+function tk_alt_groups(mysqli $c, array $catIds): array {
+    if (!tk_ensure($c)) return [];
+    $all = []; foreach (cat_all($c) as $x) $all[$x['id']] = $x;
+    $chains = [];
+    foreach (array_filter(array_map('intval', $catIds)) as $id) {
+        if (!isset($all[$id])) continue;
+        if ($all[$id]['tip'] === 'combo') { foreach ($all[$id]['combo'] as $ch) $chains[$ch] = true; }
+        $chains[$id] = true;
+    }
+    $out = [];
+    foreach (array_keys($chains) as $cid) foreach (tk_steps($c, $cid) as $s) {
+        $q = trim((string)($s['qrup'] ?? '')); if ($q === '') continue;
+        $out[$q][] = ['id' => (int)$s['id'], 'ad' => (string)$s['ad']];
+    }
+    return $out;
+}
+
+/** Sifarişdəki alternativ tapşırığı başqa variantla əvəz et (başlamayıbsa). */
+function tk_swap_group(mysqli $c, int $orderId, string $qrup, int $stepId): array {
+    if (!tk_ensure($c) || $qrup === '') return [false, 'Seçim tapılmadı.'];
+    $e = $c->real_escape_string($qrup);
+    $t = d_one($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId AND qrup='$e' LIMIT 1");
+    $n = d_one($c, "SELECT * FROM kateqoriya_is_emrleri WHERE id=$stepId AND qrup='$e' LIMIT 1");
+    if (!$t || !$n) return [false, 'Seçim tapılmadı.'];
+    if ((int)$t['sablon_id'] === $stepId) return [true, 'Dəyişiklik yoxdur.'];
+    if (in_array($t['status'], ['icrada', 'bitdi'], true)) return [false, 'Bu mərhələ artıq başlayıb, dəyişmək olmur.'];
+    $st = $c->prepare('UPDATE sifaris_tapshiriq SET sablon_id=?, ad=?, nov=?, usta_ids=?, rollar=?, stansiya_id=? WHERE id=?');
+    if (!$st) return [false, 'Xəta.'];
+    $sid = (int)$n['id']; $ad = (string)$n['ad']; $nv = (string)$n['nov']; $u = (string)$n['usta_ids']; $r = (string)$n['rollar']; $stn = (int)$n['stansiya_id']; $tid = (int)$t['id'];
+    $st->bind_param('issssii', $sid, $ad, $nv, $u, $r, $stn, $tid); $st->execute(); $st->close();
+    $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$orderId")['sifaris_id'] ?? $orderId);
+    if ($t['status'] === 'aktiv') tk_notify($c, $u, 'Yeni tapşırıq: ' . $ad, "Sifariş $code üçün tapşırığın sırası çatdı. Başlaya bilərsiniz.", $r, $stn);
+    require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, $orderId);
+    return [true, 'Seçim dəyişdi: ' . $ad];
+}
+
+function tk_create_for_order(mysqli $c, int $orderId, array $catIds, array $choice = []): int {
     if ($orderId <= 0 || !tk_ensure($c)) return 0;
     if ((int)(d_one($c, "SELECT COUNT(*) AS n FROM sifaris_tapshiriq WHERE sifaris_id=$orderId")['n'] ?? 0) > 0) return 0;
     $all = []; foreach (cat_all($c) as $x) $all[$x['id']] = $x;
@@ -184,22 +221,28 @@ function tk_create_for_order(mysqli $c, int $orderId, array $catIds): int {
         if ($all[$id]['tip'] === 'combo') { foreach ($all[$id]['combo'] as $ch) $chains[$ch] = true; $chains[$id] = true; }
         else $chains[$id] = true;
     }
-    $ins = $c->prepare("INSERT INTO sifaris_tapshiriq (sifaris_id, kateqoriya_id, sablon_id, ad, nov, usta_ids, rollar, sira, son, stansiya_id, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?, 'gozleyir', NOW())");
+    $ins = $c->prepare("INSERT INTO sifaris_tapshiriq (sifaris_id, kateqoriya_id, sablon_id, ad, nov, usta_ids, rollar, sira, son, stansiya_id, qrup, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'gozleyir', NOW())");
     if (!$ins) return 0;
     $n = 0; $finals = [];
     foreach (array_keys($chains) as $cid) {
-        foreach (tk_steps($c, $cid) as $s) {
+        $stepsAll = tk_steps($c, $cid); $firstOf = [];
+        foreach ($stepsAll as $s) { $q = trim((string)($s['qrup'] ?? '')); if ($q !== '' && !isset($firstOf[$q])) $firstOf[$q] = (int)$s['id']; }
+        foreach ($stepsAll as $s) {
+            $q = trim((string)($s['qrup'] ?? ''));
+            if ($q !== '') { $want = (int)($choice[$q] ?? 0); $ids = array_column(array_filter($stepsAll, fn($x) => trim((string)($x['qrup'] ?? '')) === $q), 'id'); if (!in_array($want, array_map('intval', $ids), true)) $want = $firstOf[$q]; if ((int)$s['id'] !== $want) continue; }
             if ((int)$s['son'] === 1) { $key = $s['nov'] ?: tk_slug($s['ad']); if (!isset($finals[$key])) $finals[$key] = [$cid, $s]; continue; }
             $sid = (int)$s['id']; $sira = (int)$s['sira']; $son = 0;
             $stn = (int)($s['stansiya_id'] ?? 0);
-            $ins->bind_param('iiissssiii', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $s['rollar'], $sira, $son, $stn);
+            $qg = trim((string)($s['qrup'] ?? ''));
+            $ins->bind_param('iiissssiiis', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $s['rollar'], $sira, $son, $stn, $qg);
             if ($ins->execute()) $n++;
         }
     }
     foreach ($finals as [$cid, $s]) {
         $sid = (int)$s['id']; $sira = (int)$s['sira']; $son = 1;
         $stn = (int)($s['stansiya_id'] ?? 0);
-        $ins->bind_param('iiissssiii', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $s['rollar'], $sira, $son, $stn);
+        $qg = '';
+        $ins->bind_param('iiissssiiis', $orderId, $cid, $sid, $s['ad'], $s['nov'], $s['usta_ids'], $s['rollar'], $sira, $son, $stn, $qg);
         if ($ins->execute()) $n++;
     }
     $ins->close();
@@ -212,6 +255,10 @@ function tk_create_for_order(mysqli $c, int $orderId, array $catIds): int {
  * (aktiv olanlara "başlaya bilərsiniz", gözləyənlərə "gələcək tapşırıq" xəbərdarlığı).
  */
 function tk_advance(mysqli $c, int $orderId, bool $announceWaiting = false): void {
+    tk_advance_core($c, $orderId, $announceWaiting);
+    if (d_one($c, "SELECT id FROM sifaris_tapshiriq WHERE sifaris_id=$orderId AND nov LIKE 'metal\\_%' LIMIT 1")) { require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, $orderId); }
+}
+function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false): void {
     if (!tk_ensure($c)) return;
     $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$orderId")['sifaris_id'] ?? $orderId);
     $rows = d_rows($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId ORDER BY son ASC, sira ASC, id ASC");

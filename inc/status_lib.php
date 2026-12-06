@@ -35,7 +35,14 @@ function ss_chain(): array {
             'mdf_catdirilmaya_hazir' => ['MDF çatdırılma tələb olunur', 'mdf', ''],
         ],
         'metal' => [
-            'metal_hesabat_teleb' => ['Metal hesabat tələb olunur', 'metal', 'metal_hesabat'],
+            'metal_hesabat_teleb'     => ['Metal hesabat tələb olunur', 'metal', 'metal_hesabat'],
+            'metal_kesim'             => ['Metal kəsim tələb olunur', 'metal', 'metal_kesim'],
+            'metal_on_cila'           => ['Metal ön cila tələb olunur', 'metal', 'metal_on_cila'],
+            'metal_qaynaq'            => ['Metal qaynaq tələb olunur', 'metal', 'metal_qaynaq'],
+            'metal_son_cila'          => ['Metal son cila tələb olunur', 'metal', 'metal_son_cila'],
+            'metal_boya'              => ['Metal boya tələb olunur', 'metal', 'metal_boya'],
+            'metal_son_yigim'         => ['Metal son yığım tələb olunur', 'metal', 'metal_son_yigim'],
+            'metal_catdirilma_teleb'  => ['Metal çatdırılma tələb olunur', 'metal', ''],
         ],
     ];
 }
@@ -105,6 +112,8 @@ function ss_normalize(mysqli $c): array {
 /** İş əmri addımı (nov) -> "bu addım tələb olunur" statusu */
 function ss_slug_for_nov(string $nov): string {
     if (str_ends_with($nov, '_hesabat')) { $t = substr($nov, 0, -8); return in_array($t, ['laminant', 'mdf', 'metal'], true) ? $t . '_hesabat_teleb' : ''; }
+    if (in_array($nov, ['metal_kesim', 'metal_on_cila', 'metal_qaynaq', 'metal_son_cila', 'metal_son_yigim'], true)) return $nov;
+    if ($nov === 'metal_boya' || $nov === 'metal_toz_boya') return 'metal_boya';
     if ($nov === 'laminant_kesim' || $nov === 'mdf_kesim') return $nov;
     if ($nov === 'laminant_pvs') return 'laminant_pvs';
     if ($nov === 'laminant_yigim') return 'laminant_yigim';
@@ -119,11 +128,11 @@ function ss_slug_for_nov(string $nov): string {
  * Hər sifarişin iş əmrlərinə görə olmalı statusu hesabla. Qaytarır: [oid => [kod, köhnə slug, yeni slug]] (yalnız fərqlənənlər).
  * Yalnız çatdırılmamış və iş əmri olan sifarişlər.
  */
-function ss_expected(mysqli $c): array {
+function ss_expected(mysqli $c, int $only = 0): array {
     if (!d_table($c, 'sifaris_tapshiriq') || !d_col($c, 'sifarisler', 'status_slug')) return [];
     $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
     $rows = d_rows($c, "SELECT t.sifaris_id, t.nov, t.status, t.sira, t.son, t.id, s.status_slug, " . (d_col($c, 'sifarisler', 'sifaris_id') ? 's.sifaris_id' : 's.id') . " AS kod
-        FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id=t.sifaris_id WHERE 1=1$del ORDER BY t.sifaris_id, t.son, t.sira, t.id");
+        FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id=t.sifaris_id WHERE 1=1$del" . ($only > 0 ? " AND t.sifaris_id=$only" : '') . " ORDER BY t.sifaris_id, t.son, t.sira, t.id");
     $by = [];
     foreach ($rows as $r) $by[(int)$r['sifaris_id']][] = $r;
     $out = [];
@@ -142,7 +151,8 @@ function ss_expected(mysqli $c): array {
                 // bütün istehsal addımları bitib, çatdırılma gözləyir
                 $isMdf = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'mdf_'));
                 $isLam = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'laminant_'));
-                $want = $isMdf && !$isLam ? 'mdf_catdirilmaya_hazir' : ($isLam && !$isMdf ? 'laminant_catdirilmaya_hazir' : '');
+                $isMet = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'metal_'));
+                $want = $isMet ? 'metal_catdirilma_teleb' : ($isMdf && !$isLam ? 'mdf_catdirilmaya_hazir' : ($isLam && !$isMdf ? 'laminant_catdirilmaya_hazir' : ''));
             }
         }
         if ($want !== '' && $want !== $cur && !in_array($cur, ss_aliases($want), true)) $out[$oid] = [(string)$ts[0]['kod'], $cur, $want];
@@ -156,4 +166,10 @@ function ss_auto_once(mysqli $c): void {
     if (d_one($c, "SELECT v FROM stansiya_ayar WHERE k='status_norm_v2'")) return;
     ss_normalize($c);
     $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('status_norm_v2', '1') ON DUPLICATE KEY UPDATE v='1'");
+}
+
+/** Bir sifarişin statusunu iş əmrlərinə görə düzəlt (metal zənciri üçün hər mərhələ bitəndə çağırılır). */
+function ss_sync_order(mysqli $c, int $oid): void {
+    $x = ss_expected($c, $oid);
+    if (isset($x[$oid])) ss_set($c, $oid, $x[$oid][2]);
 }

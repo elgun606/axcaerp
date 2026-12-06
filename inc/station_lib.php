@@ -201,7 +201,7 @@ function st_paint_stage(string $nov): ?array {
     } elseif (str_starts_with($nov, 'metal_')) {
         if (str_contains($nov, 'son_cila')) $key = 'metal_son_cila';
         elseif (str_contains($nov, 'on_cila')) $key = 'metal_on_cila';
-        elseif (str_contains($nov, 'boya')) $key = 'metal_boya';
+        elseif (str_contains($nov, 'boya') && !str_contains($nov, 'toz')) $key = 'metal_boya';
     }
     if ($key === null) return null;
     $d = $defs[$key]; $total = count(array_filter($defs, fn($x) => $x[0] === $d[0]));

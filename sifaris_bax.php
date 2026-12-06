@@ -55,7 +55,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'p
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'task') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $flashErr = 'Sessiya xətası, səhifəni yeniləyin.';
     else {
-        if (($_POST['act'] ?? '') === 'create') {
+        if (($_POST['act'] ?? '') === 'swap') {
+            [$okS, $msgS] = tk_swap_group($conn, $id, (string)($_POST['qrup'] ?? ''), (int)($_POST['step'] ?? 0));
+            $_SESSION['bax_flash'] = ['task', $msgS];
+        } elseif (($_POST['act'] ?? '') === 'create') {
             $kids0 = array_filter(array_map('intval', explode(',', (string)($o['kateqoriya_id'] ?? ''))));
             $n = tk_create_for_order($conn, $id, $kids0);
             $_SESSION['bax_flash'] = ['task', $n > 0 ? $n . ' iş əmri yaradıldı.' : 'Bu kateqoriyalar üçün iş əmri şablonu yoxdur (Kateqoriyalar bölməsində əlavə edin).'];
@@ -285,6 +288,14 @@ axca_layout_start('Sifariş ' . $code, 'orders');
               <?php if ($t['status'] !== 'gozleyir'): ?><button class="btn ghost" name="act" value="finish" type="submit" onclick="return confirm('Bitmiş say?')" title="Bitdi"><i class="bi bi-check2"></i></button><?php endif; ?>
             </form><?php endif; ?></b>
         </div>
+        <?php if (trim((string)($t['qrup'] ?? '')) !== '' && !in_array($t['status'], ['icrada', 'bitdi'], true)):
+          $alts = d_rows($conn, "SELECT id, ad FROM kateqoriya_is_emrleri WHERE kateqoriya_id=" . (int)$t['kateqoriya_id'] . " AND aktiv=1 AND qrup='" . $conn->real_escape_string((string)$t['qrup']) . "' ORDER BY sira, id");
+          if (count($alts) > 1): ?>
+        <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:-2px 0 8px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="swap"><input type="hidden" name="qrup" value="<?= axca_h((string)$t['qrup']) ?>">
+          <span class="muted" style="font-size:12px">Növü:</span>
+          <select class="inp" name="step" style="width:auto"><?php foreach ($alts as $al): ?><option value="<?= (int)$al['id'] ?>" <?= (int)$al['id'] === (int)$t['sablon_id'] ? 'selected' : '' ?>><?= axca_h($al['ad']) ?></option><?php endforeach; ?></select>
+          <button class="btn ghost" type="submit"><i class="bi bi-arrow-repeat"></i> Dəyiş</button></form>
+        <?php endif; endif; ?>
         <?php if ($t['status'] !== 'bitdi'): $tR = tk_roles_unpack((string)$t['rollar']); $tU = array_filter(array_map('intval', explode(',', (string)$t['usta_ids']))); ?>
         <details style="margin:-2px 0 8px"><summary class="muted" style="cursor:pointer;font-size:12px">Kimə getsin? (bu sifariş üçün dəyiş)</summary>
           <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="assign"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
