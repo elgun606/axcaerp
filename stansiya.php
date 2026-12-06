@@ -49,7 +49,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $tid = (int)($_POST['id'] ?? 0); $t = d_one($conn, "SELECT stansiya_id FROM sifaris_tapshiriq WHERE id=$tid");
         if (!$t || (int)$t['stansiya_id'] !== $sid) $flash = [false, 'Bu tapşırıq bu masaya aid deyil.'];
         elseif ($workerId <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun.'];
-        else $flash = ie_problem_add($conn, $tid, $workerId, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0));
+        else $flash = ie_problem_add($conn, $tid, $workerId, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0), (int)($_POST['cidd'] ?? 2));
     }
     elseif ($do === 'review') {
         $pr = d_one($conn, "SELECT p.id, h.stansiya_id AS hs FROM is_emri_problem p JOIN sifaris_tapshiriq h ON h.id=p.hedef_id WHERE p.id=" . (int)($_POST['pid'] ?? 0));
@@ -150,7 +150,8 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
   <i class="bi bi-display" style="font-size:24px;color:var(--blue)"></i><h1><?= axca_h($st['ad']) ?></h1>
   <div class="av <?= $workerId ? '' : 'none' ?>"><?= $workerId ? axca_h(mb_strtoupper(mb_substr($wName, 0, 1))) : '?' ?></div>
   <div class="wn"><?php if ($workerId): ?><b><?= axca_h($wName) ?></b><small><?= axca_h($srcLabel) ?><?= $t0 ? ' · giriş ' . $t0 : '' ?></small><?php else: ?><b>Usta yoxdur</b><small>PIN ilə daxil olun</small><?php endif; ?></div>
-  <?php if ($workerId): ?><div class="today">Bu gün<br><b><?= axca_h(st_dur($todaySec)) ?></b> · <?= $todayN ?> iş</div><?php endif; ?>
+  <?php if ($workerId): $wst = ie_worker_stats($conn, (int)$workerId, 30); ?><div class="today">Bu gün<br><b><?= axca_h(st_dur($todaySec)) ?></b> · <?= $todayN ?> iş</div>
+  <div class="today" title="Son 30 gün: təsdiqlənmiş qüsurlar">Səhv (30 gün)<br><b style="color:<?= $wst['err'] ? '#fca5a5' : '#86efac' ?>"><?= axca_h(ie_stats_line($wst)) ?></b></div><?php endif; ?>
   <div class="sp"></div>
   <form method="post" class="pinf"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="pin"><input type="password" name="pin" inputmode="numeric" autocomplete="off" placeholder="PIN" maxlength="16"><button class="btn" type="submit"><?= $workerId ? 'Dəyiş' : 'Daxil ol' ?></button></form>
   <?php if ($pinUid): ?><form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="logout"><button class="btn" type="submit">Çıxış</button></form><?php endif; ?>
@@ -201,7 +202,8 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
     <?php foreach (($probs[(int)$t['id']] ?? []) as $pr): ?><div class="pb"><b><?= axca_h(ie_state_text($pr)) ?></b> · <?= axca_h(ie_types()[$pr['novu']] ?? '') ?><?= trim((string)$pr['qeyd']) !== '' ? ' — ' . axca_h($pr['qeyd']) : '' ?></div><?php endforeach; ?>
     <details class="pf"><summary>⚠️ Problem bildir</summary><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="problem"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
       <select name="novu" onchange="var s=this.form.geri_id;if(s&&this.value==='defekt'&&s.value==='0'&&s.options.length>1)s.selectedIndex=1"><?php foreach (ie_types() as $k => $l): ?><option value="<?= axca_h($k) ?>"><?= axca_h($l) ?></option><?php endforeach; ?></select>
-      <?php if ($cand = ie_prev_candidates($conn, (int)$t['id'])): ?><select name="geri_id"><option value="0">Yalnız bildir (geri qaytarma)</option><?php foreach ($cand as $cd): ?><option value="<?= (int)$cd['id'] ?>">⏪ Geri qaytar: <?= axca_h($cd['ad']) ?><?= $cd['stn'] !== '' ? ' (' . axca_h($cd['stn']) . ')' : '' ?></option><?php endforeach; ?></select><?php endif; ?>
+      <?php if ($cand = ie_prev_candidates($conn, (int)$t['id'])): ?><select name="geri_id"><option value="0">Yalnız bildir (geri qaytarma)</option><?php foreach ($cand as $cd): ?><option value="<?= (int)$cd['id'] ?>">⏪ Geri qaytar: <?= axca_h($cd['ad']) ?><?= $cd['stn'] !== '' ? ' (' . axca_h($cd['stn']) . ')' : '' ?></option><?php endforeach; ?></select>
+      <select name="cidd"><option value="1">Qüsur: yüngül</option><option value="2" selected>Qüsur: orta</option><option value="3">Qüsur: ağır (brak)</option></select><?php endif; ?>
       <textarea name="qeyd" rows="2" placeholder="Qısa izah"></textarea><input type="file" name="sekil[]" accept="image/*" capture="environment" multiple><button class="btn" style="background:#c0392b" type="submit">İdarəyə bildir</button></form></details>
     <?php endforeach; ?>
     <?php if ($inf['imgs'] || $inf['acc'] || $inf['istek'] !== '' || $inf['istifade'] !== ''): ?>

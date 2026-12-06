@@ -20,7 +20,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $act = (string)($_POST['act'] ?? ''); $tid = (int)($_POST['id'] ?? 0);
         if ($act === 'problem') {
             $tt = d_one($conn, "SELECT * FROM sifaris_tapshiriq WHERE id=$tid");
-            $_SESSION['tk_flash'] = ($tt && tk_can_act($conn, $tt, $uid, $isStaff)) ? ie_problem_add($conn, $tid, $uid, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0)) : [false, 'Bu tapşırıq sizə aid deyil.'];
+            $_SESSION['tk_flash'] = ($tt && tk_can_act($conn, $tt, $uid, $isStaff)) ? ie_problem_add($conn, $tid, $uid, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0), (int)($_POST['cidd'] ?? 2)) : [false, 'Bu tapşırıq sizə aid deyil.'];
         } elseif ($act === 'review') {
             $_SESSION['tk_flash'] = ie_problem_review($conn, (int)($_POST['pid'] ?? 0), $uid, (string)($_POST['qerar'] ?? ''), (string)($_POST['qeyd'] ?? ''), $isStaff);
         } elseif ($act === 'resolve' && $isStaff) {
@@ -128,6 +128,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
           <select class="inp" name="novu" onchange="var s=this.form.geri_id;if(s&&this.value==='defekt'&&s.value==='0'&&s.options.length>1)s.selectedIndex=1"><?php foreach (ie_types() as $k => $l): ?><option value="<?= axca_h($k) ?>"><?= axca_h($l) ?></option><?php endforeach; ?></select>
           <?php if (in_array($t['status'], ['aktiv', 'icrada'], true) && ($cand = ie_prev_candidates($GLOBALS['conn'], (int)$t['id']))): ?>
           <select class="inp" name="geri_id"><option value="0">Yalnız bildir (mərhələni geri qaytarma)</option><?php foreach ($cand as $cd): ?><option value="<?= (int)$cd['id'] ?>">⏪ Geri qaytar: <?= axca_h($cd['ad']) ?><?= $cd['stn'] !== '' ? ' (' . axca_h($cd['stn']) . ')' : '' ?> · bitdi <?= axca_h(o_dt((string)$cd['bitme'])) ?></option><?php endforeach; ?></select>
+          <select class="inp" name="cidd" title="Qüsurun ciddiliyi"><option value="1">Qüsur: yüngül</option><option value="2" selected>Qüsur: orta</option><option value="3">Qüsur: ağır (brak)</option></select>
           <?php endif; ?>
           <textarea class="inp" name="qeyd" rows="2" placeholder="Qısa izah (nə baş verib?)"></textarea><input type="file" name="sekil[]" accept="image/*" capture="environment" multiple>
           <button class="btn" style="background:#c0392b" type="submit">İdarəyə bildir</button></form></details>

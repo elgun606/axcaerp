@@ -8,9 +8,10 @@ function ie_ensure(mysqli $c): void {
     static $d = false; if ($d) return; $d = true; tk_ensure($c);
     $c->query("CREATE TABLE IF NOT EXISTS is_emri_problem (id INT AUTO_INCREMENT PRIMARY KEY, tapshiriq_id INT NOT NULL, sifaris_id INT NOT NULL, user_id INT NOT NULL DEFAULT 0, novu VARCHAR(20) NOT NULL DEFAULT 'diger', qeyd TEXT, sekiller TEXT, status VARCHAR(8) NOT NULL DEFAULT 'acik', created_at DATETIME, hell_at DATETIME NULL, hell_by INT NULL, hell_qeyd TEXT, KEY t (tapshiriq_id), KEY s (status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     /* geri qaytarma: status acik → yoxlama (əvvəlki masa yoxlayır) → duzelir (təsdiqləndi, düzəldilir) → hell | redd (qüsur yoxdur) */
-    foreach (['hedef_id' => 'INT NULL', 'hedef_icraci' => 'INT NULL', 'hedef_bas' => 'DATETIME NULL', 'hedef_bit' => 'DATETIME NULL', 'yoxla_at' => 'DATETIME NULL', 'yoxla_by' => 'INT NULL', 'yoxla_qeyd' => 'TEXT NULL'] as $k => $def)
+    foreach (['hedef_id' => 'INT NULL', 'hedef_icraci' => 'INT NULL', 'hedef_bas' => 'DATETIME NULL', 'hedef_bit' => 'DATETIME NULL', 'yoxla_at' => 'DATETIME NULL', 'yoxla_by' => 'INT NULL', 'yoxla_qeyd' => 'TEXT NULL', 'ciddilik' => 'TINYINT NOT NULL DEFAULT 2', 'sehv' => 'TINYINT NULL', 'sehv_user' => 'INT NULL'] as $k => $def)
         if (!d_col($c, 'is_emri_problem', $k)) $c->query("ALTER TABLE is_emri_problem ADD COLUMN $k $def");
 }
+function ie_cidd(): array { return [1 => 'Yüngül', 2 => 'Orta', 3 => 'Ağır']; }
 function ie_types(): array { return ['material' => 'Material çatmır / yoxdur', 'nasaz' => 'Avadanlıq nasazdır', 'olcu' => 'Ölçü / çertyoj səhvdir', 'defekt' => 'Əvvəlki mərhələdə qüsur (brak)', 'usta' => 'İşçi yoxdur / gecikir', 'diger' => 'Digər']; }
 
 /** Eyni mərhələnin son 90 gündəki orta icra müddəti (saniyə). Ən azı 3 nümunə yoxsa 0. */
@@ -68,8 +69,9 @@ function ie_admin_note(mysqli $c, string $title, string $body): void {
  * Problemi qeyd edir, tapşırığı dayandırır, adminlərə bildiriş göndərir.
  * $backTo > 0: bitmiş əvvəlki mərhələ geri qaytarılır (orada yoxlanılır), bu mərhələ gözləməyə keçir.
  */
-function ie_problem_add(mysqli $c, int $taskId, int $uid, string $novu, string $qeyd, array $imgs, int $backTo = 0): array {
+function ie_problem_add(mysqli $c, int $taskId, int $uid, string $novu, string $qeyd, array $imgs, int $backTo = 0, int $cidd = 2): array {
     ie_ensure($c); $t = d_one($c, "SELECT * FROM sifaris_tapshiriq WHERE id=$taskId"); if (!$t) return [false, 'Tapşırıq tapılmadı.'];
+    if (!isset(ie_cidd()[$cidd])) $cidd = 2;
     if (!isset(ie_types()[$novu])) $novu = 'diger'; $qeyd = mb_substr(trim($qeyd), 0, 2000);
     if (mb_strlen($qeyd) < 3 && $novu === 'diger') return [false, 'Problemi qısa yazın.'];
     $js = json_encode(array_values($imgs)); $oid = (int)$t['sifaris_id']; $P = null;
@@ -84,9 +86,10 @@ function ie_problem_add(mysqli $c, int $taskId, int $uid, string $novu, string $
     $st = $c->prepare('INSERT INTO is_emri_problem (tapshiriq_id, sifaris_id, user_id, novu, qeyd, sekiller, created_at) VALUES (?,?,?,?,?,?,NOW())'); $st->bind_param('iiisss', $taskId, $oid, $uid, $novu, $qeyd, $js); $st->execute(); $pid = (int)$st->insert_id; $st->close();
     $kod = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$oid")['sifaris_id'] ?? $oid);
     if ($P) {
-        $u = $c->prepare("UPDATE is_emri_problem SET status='yoxlama', hedef_id=?, hedef_bas=?, hedef_bit=?, hedef_icraci=? WHERE id=?");
+        $u = $c->prepare("UPDATE is_emri_problem SET status='yoxlama', hedef_id=?, hedef_bas=?, hedef_bit=?, hedef_icraci=?, ciddilik=?, sehv_user=? WHERE id=?");
         $ic = $P['icraci'] !== null ? (int)$P['icraci'] : null; $bs = $P['baslama']; $bt = $P['bitme'];
-        $u->bind_param('issii', $backTo, $bs, $bt, $ic, $pid); $u->execute(); $u->close();
+        $su = (int)($P['bitirdi_user'] ?: ($P['icraci'] ?: 0)); $su = $su > 0 ? $su : null;
+        $u->bind_param('issiiii', $backTo, $bs, $bt, $ic, $cidd, $su, $pid); $u->execute(); $u->close();
         $c->query("UPDATE sifaris_tapshiriq SET status='aktiv', baslama=NULL, bitme=NULL, icraci=NULL, bitirdi_user=NULL WHERE id=$backTo AND status='bitdi'");
         $c->query("UPDATE sifaris_tapshiriq SET status='gozleyir', baslama=NULL, icraci=NULL WHERE id=$taskId");
         $kid = (int)$P['kateqoriya_id']; $sr = (int)$P['sira'];
@@ -120,14 +123,14 @@ function ie_problem_review(mysqli $c, int $pid, int $uid, string $decision, stri
     $note = mb_substr(trim($note), 0, 1000); $kod = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$oid")['sifaris_id'] ?? $oid);
     if ($decision === 'tesdiq') {
         if ($p['status'] !== 'yoxlama') return [false, 'Qüsur artıq təsdiqlənib.'];
-        $st = $c->prepare("UPDATE is_emri_problem SET status='duzelir', yoxla_at=NOW(), yoxla_by=?, yoxla_qeyd=? WHERE id=? AND status='yoxlama'"); $st->bind_param('isi', $uid, $note, $pid); $st->execute(); $st->close();
+        $st = $c->prepare("UPDATE is_emri_problem SET status='duzelir', sehv=1, yoxla_at=NOW(), yoxla_by=?, yoxla_qeyd=? WHERE id=? AND status='yoxlama'"); $st->bind_param('isi', $uid, $note, $pid); $st->execute(); $st->close();
         tk_notify($c, (string)$C['usta_ids'], 'Qüsur təsdiqləndi: ' . $P['ad'], "Sifariş $kod: «" . $P['ad'] . '» mərhələsi qüsuru təsdiqlədi və düzəldir. Düzələndən sonra iş sizə qayıdacaq.', (string)$C['rollar'], (int)$C['stansiya_id']);
         ie_admin_note($c, '🔧 Qüsur təsdiqləndi: ' . $P['ad'] . ' (sifariş ' . $kod . ')', 'Düzəldilir. Bildirən mərhələ: ' . $C['ad']);
         return [true, 'Qüsur təsdiqləndi. Düzəldin, sonra «Bitir» basın: iş avtomatik növbəti masaya qayıdacaq.'];
     }
     if ($decision === 'redd') {
         if (mb_strlen($note) < 3) return [false, 'Qüsur olmadığını izah edin (səbəbi yazın).'];
-        $st = $c->prepare("UPDATE is_emri_problem SET status='redd', yoxla_at=NOW(), yoxla_by=?, yoxla_qeyd=? WHERE id=? AND status IN ('yoxlama','duzelir')"); $st->bind_param('isi', $uid, $note, $pid); $st->execute(); $n = $st->affected_rows; $st->close();
+        $st = $c->prepare("UPDATE is_emri_problem SET status='redd', sehv=0, yoxla_at=NOW(), yoxla_by=?, yoxla_qeyd=? WHERE id=? AND status IN ('yoxlama','duzelir')"); $st->bind_param('isi', $uid, $note, $pid); $st->execute(); $n = $st->affected_rows; $st->close();
         if ($n < 1) return [false, 'Problem artıq həll olunub.'];
         if ($P['status'] !== 'bitdi') {
             $bs = $p['hedef_bas']; $bt = $p['hedef_bit'] ?: date('Y-m-d H:i:s'); $ic = $p['hedef_icraci'] !== null ? (int)$p['hedef_icraci'] : null;
@@ -139,6 +142,30 @@ function ie_problem_review(mysqli $c, int $pid, int $uid, string $decision, stri
         return [true, 'Qüsur yoxdur qeydi yazıldı, mərhələ əvvəlki halına qayıtdı, iş növbəti masaya qaytarıldı.'];
     }
     return [false, 'Əməliyyat tanınmadı.'];
+}
+/** Admin: problemi səhv kimi say / saymа və ciddilik dərəcəsini dəyiş (bazadan silinmir). */
+function ie_problem_flag(mysqli $c, int $pid, int $sehv, int $cidd): bool {
+    ie_ensure($c); if (!isset(ie_cidd()[$cidd])) $cidd = 2; $sehv = $sehv ? 1 : 0;
+    $st = $c->prepare('UPDATE is_emri_problem SET sehv=?, ciddilik=? WHERE id=? AND hedef_id IS NOT NULL'); $st->bind_param('iii', $sehv, $cidd, $pid); $st->execute(); $n = $st->affected_rows >= 0; $st->close(); return $n;
+}
+/** Usta üzrə göstəricilər. $days=0: bütün vaxt. */
+function ie_worker_stats(mysqli $c, int $uid, int $days = 0): array {
+    ie_ensure($c); $w = $days > 0 ? " AND created_at >= DATE_SUB(NOW(), INTERVAL " . (int)$days . " DAY)" : '';
+    $wd = $days > 0 ? " AND bitme >= DATE_SUB(NOW(), INTERVAL " . (int)$days . " DAY)" : '';
+    $done = (int)(d_one($c, "SELECT COUNT(*) n FROM sifaris_tapshiriq WHERE status='bitdi' AND (icraci=$uid OR bitirdi_user=$uid)$wd")['n'] ?? 0);
+    $r = ['done' => $done, 'err' => 0, 'by' => [1 => 0, 2 => 0, 3 => 0], 'redd' => 0, 'rework' => 0, 'open' => 0, 'score' => 0];
+    foreach (d_rows($c, "SELECT ciddilik, COUNT(*) n, SUM(CASE WHEN status='hell' AND hell_at IS NOT NULL THEN TIMESTAMPDIFF(SECOND, created_at, hell_at) ELSE 0 END) rw, SUM(status IN ('yoxlama','duzelir')) op FROM is_emri_problem WHERE sehv_user=$uid AND sehv=1$w GROUP BY ciddilik") as $x) {
+        $k = (int)$x['ciddilik']; $r['by'][$k] = (int)$x['n']; $r['err'] += (int)$x['n']; $r['rework'] += (int)$x['rw']; $r['open'] += (int)$x['op']; $r['score'] += (int)$x['n'] * [1 => 1, 2 => 2, 3 => 4][$k];
+    }
+    $r['redd'] = (int)(d_one($c, "SELECT COUNT(*) n FROM is_emri_problem WHERE sehv_user=$uid AND sehv=0$w")['n'] ?? 0);
+    $r['rate'] = $done > 0 ? round($r['err'] / $done * 100, 1) : 0;
+    $r['level'] = $r['err'] === 0 ? ['Səhvsiz', '#16a34a'] : ($r['rate'] < 3 && $r['by'][3] === 0 ? ['Yaxşı', '#65a30d'] : ($r['rate'] < 8 ? ['Diqqət', '#d97706'] : ['Yüksək səhv', '#dc2626']));
+    return $r;
+}
+function ie_stats_line(array $st): string {
+    if ($st['err'] === 0) return '✔ səhvsiz';
+    $p = []; foreach ([3 => 'ağır', 2 => 'orta', 1 => 'yüngül'] as $k => $l) if ($st['by'][$k] > 0) $p[] = $st['by'][$k] . ' ' . $l;
+    return $st['err'] . ' səhv (' . implode(', ', $p) . ')';
 }
 function ie_save_images(string $field, int $max = 4): array {
     $out = []; if (empty($_FILES[$field]['name'])) return $out;

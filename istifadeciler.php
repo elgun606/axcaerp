@@ -221,7 +221,7 @@ foreach ($rolesAll as $rn => $rl) { if (($roleCount[$rn] ?? 0) > 0 || in_array($
           <td data-l="Rol"><span class="pill" style="background:<?= $adm ? '#fff1e6;color:#b4500f' : 'var(--border);color:var(--text)' ?>"><?= axca_h($u['rol'] !== '' ? $u['rol'] : '—') ?></span></td>
           <td data-l="Əlavə"><?php foreach ($extraBy[(int)$u['id']] ?? [] as $r): ?><span class="tag" style="margin:1px"><?= axca_h($r) ?></span><?php endforeach; ?></td>
           <td data-l="Qeyd"><?= !empty($usage[(int)$u['id']]) ? '<small class="muted">' . (int)$usage[(int)$u['id']] . ' giriş/ödəniş qeydi</small>' : '' ?></td>
-          <td><a class="btn ghost" href="istifadeciler.php?edit=<?= (int)$u['id'] ?>#forma"><i class="bi bi-pencil"></i> Dəyiş</a></td>
+          <td><a class="btn ghost" href="usta.php?id=<?= (int)$u['id'] ?>" title="Usta kartı: iş və səhv göstəriciləri">👷 Kart</a> <a class="btn ghost" href="istifadeciler.php?edit=<?= (int)$u['id'] ?>#forma"><i class="bi bi-pencil"></i> Dəyiş</a></td>
         </tr>
       <?php endforeach; if (!$list): ?><tr><td colspan="7" class="muted">İstifadəçi yoxdur.</td></tr><?php endif; ?>
       </tbody></table></div>
