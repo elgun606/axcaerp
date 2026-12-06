@@ -202,3 +202,14 @@ function an_order_lines(mysqli $c, int $oid): array {
 }
 /** Menyu üçün: alınmalı (çatmayan) material növü sayı. */
 function an_short_count(mysqli $c): int { $n = 0; foreach (an_demand($c) as $d) if ($d['short'] > 0) $n++; return $n; }
+
+/** Materialı yeni ölçü ilə kopyala (qalıq 0). Qaytarır: [ok, mesaj]. Eyni ad+ölçü varsa keçir. */
+function an_copy_material(mysqli $c, int $mid, string $olcu): array {
+    $olcu = trim($olcu); if ($olcu === '') return [false, 'Ölçü boşdur.'];
+    $src = d_one($c, "SELECT * FROM materiallar WHERE id=$mid LIMIT 1"); if (!$src) return [false, 'Material tapılmadı.'];
+    if (d_one($c, "SELECT id FROM materiallar WHERE ad='" . $c->real_escape_string((string)$src['ad']) . "' AND COALESCE(olcu,'')='" . $c->real_escape_string($olcu) . "' LIMIT 1")) return [false, 'Artıq var: ' . $src['ad'] . ' ' . $olcu];
+    unset($src['id']); $src['olcu'] = $olcu; $src['stok_say'] = 0; $cols = array_keys($src);
+    $st = $c->prepare('INSERT INTO materiallar (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')'); if (!$st) return [false, $c->error];
+    $vals = array_values($src); $st->bind_param(str_repeat('s', count($vals)), ...$vals); $ok = $st->execute(); $st->close();
+    return $ok ? [true, 'OK'] : [false, $c->error];
+}

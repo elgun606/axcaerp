@@ -31,14 +31,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $r = an_add_material($conn, (string)($_POST['ad'] ?? ''), (int)($_POST['kat'] ?? 0), (string)($_POST['kat_new'] ?? ''), trim((string)($_POST['olcu'] ?? '')), (string)($_POST['vahid'] ?? 'eded'), (int)($_POST['stok'] ?? 0), (int)($_POST['limit'] ?? 0), (float)str_replace(',', '.', (string)($_POST['qiymet'] ?? '0')), $uid);
             $_SESSION['an_flash'] = [$r[0], $r[0] ? 'Material əlavə olundu.' : $r[1]];
         } elseif ($a === 'copy') {
-            $src = d_one($conn, "SELECT * FROM materiallar WHERE id=$mid LIMIT 1"); $ol = trim((string)($_POST['olcu'] ?? ''));
-            if (!$src) $_SESSION['an_flash'] = [false, 'Material tapılmadı.'];
-            elseif ($ol === '') $_SESSION['an_flash'] = [false, 'Yeni ölçünü yazın.'];
+            $r = an_copy_material($conn, $mid, (string)($_POST['olcu'] ?? ''));
+            $_SESSION['an_flash'] = [$r[0], $r[0] ? 'Kopyalandı. Qalıq 0-dır, lazım olsa rəqəmə basıb dəyişin.' : $r[1]];
+        } elseif ($a === 'bulk_copy') {
+            $ids = array_unique(array_filter(array_map('intval', (array)($_POST['ids'] ?? [])))); $sizes = array_values(array_filter(array_map('trim', preg_split('/[\n,;]+/', (string)($_POST['olcu'] ?? '')))));
+            if (!$ids) $_SESSION['an_flash'] = [false, 'Heç bir sətir seçilməyib.'];
+            elseif (!$sizes) $_SESSION['an_flash'] = [false, 'Yeni ölçü(lər)i yazın (vergüllə ayırın).'];
             else {
-                unset($src['id']); $src['olcu'] = $ol; $src['stok_say'] = 0;
-                $cols = array_keys($src); $st = $conn->prepare('INSERT INTO materiallar (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')');
-                $vals = array_values($src); $st->bind_param(str_repeat('s', count($vals)), ...$vals); $ok = $st->execute(); $st->close();
-                $_SESSION['an_flash'] = $ok ? [true, 'Kopyalandı: «' . $src['ad'] . '» (' . $ol . '). Qalıq 0-dır, lazım olsa rəqəmə basıb dəyişin.'] : [false, 'Kopyalanmadı: ' . $conn->error];
+                $ok = 0; $skip = [];
+                foreach ($ids as $i1) foreach ($sizes as $sz) { $r = an_copy_material($conn, (int)$i1, $sz); if ($r[0]) $ok++; else $skip[] = $r[1]; }
+                $_SESSION['an_flash'] = [$ok > 0, $ok . ' yeni sətir yaradıldı.' . ($skip ? ' Keçildi: ' . implode('; ', array_slice($skip, 0, 5)) . (count($skip) > 5 ? '…' : '') : '')];
             }
         } elseif ($a === 'adjust') {
             $_SESSION['an_flash'] = an_adjust($conn, $mid, (string)($_POST['tip'] ?? 'giris'), (int)($_POST['q'] ?? 0), trim((string)($_POST['qeyd'] ?? '')), $uid);
@@ -124,9 +126,9 @@ axca_layout_start('Anbar', 'anbar');
 <?php if (!$hist): ?><tr><td colspan="5" class="muted" style="padding:14px">Hərəkət yoxdur.</td></tr><?php endif; ?></tbody></table></div></section>
 <?php endif; ?>
 
-<section class="card" style="margin-top:12px;padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Material</th><th>Kateqoriya</th><th class="n">Qalıq</th><th class="n">Sifarişlərə ayrılıb</th><th class="n">Əlçatan</th><th class="n">Limit</th><th class="n">Qiymət ₼</th><th>Vəziyyət</th><th></th></tr></thead><tbody>
+<section class="card" style="margin-top:12px;padding:0"><div class="scroll"><table class="rt"><thead><tr><th style="width:28px"><input type="checkbox" id="selAll" title="Hamısını seç"></th><th>Material</th><th>Kateqoriya</th><th class="n">Qalıq</th><th class="n">Sifarişlərə ayrılıb</th><th class="n">Əlçatan</th><th class="n">Limit</th><th class="n">Qiymət ₼</th><th>Vəziyyət</th><th></th></tr></thead><tbody>
 <?php foreach ($rows as $m): [$sl, $sb, $sf] = $stLab[$m['st']]; $d = $dem[(int)$m['id']] ?? null; ?>
-<tr><td data-l="Material"><b class="ed ed-t" data-f="ad" data-m="<?= (int)$m['id'] ?>" data-v="<?= axca_h((string)$m['ad']) ?>" title="Adı dəyişmək üçün basın"><?= axca_h($m['ad']) ?></b><br><small class="ed ed-t <?= trim((string)($m['olcu'] ?? '')) === '' ? 'ed-empty' : 'muted' ?>" data-f="olcu" data-m="<?= (int)$m['id'] ?>" data-v="<?= axca_h((string)($m['olcu'] ?? '')) ?>" title="Ölçünü dəyişmək üçün basın"><?= trim((string)($m['olcu'] ?? '')) !== '' ? axca_h($m['olcu']) : '＋ ölçü' ?></small></td>
+<tr><td data-l="Seç"><input type="checkbox" class="selRow" name="ids[]" value="<?= (int)$m['id'] ?>" form="bulkForm"></td><td data-l="Material"><b class="ed ed-t" data-f="ad" data-m="<?= (int)$m['id'] ?>" data-v="<?= axca_h((string)$m['ad']) ?>" title="Adı dəyişmək üçün basın"><?= axca_h($m['ad']) ?></b><br><small class="ed ed-t <?= trim((string)($m['olcu'] ?? '')) === '' ? 'ed-empty' : 'muted' ?>" data-f="olcu" data-m="<?= (int)$m['id'] ?>" data-v="<?= axca_h((string)($m['olcu'] ?? '')) ?>" title="Ölçünü dəyişmək üçün basın"><?= trim((string)($m['olcu'] ?? '')) !== '' ? axca_h($m['olcu']) : '＋ ölçü' ?></small></td>
 <td data-l="Kateqoriya"><?= axca_h($m['kat_ad']) ?></td>
 <td class="n ed" data-l="Qalıq" data-f="stok" data-m="<?= (int)$m['id'] ?>" data-v="<?= (int)$m['stok_say'] ?>" title="Dəyişmək üçün basın"><b><?= (int)$m['stok_say'] ?></b></td>
 <td class="n" data-l="Ayrılıb"><?= $m['res'] > 0 ? '<span title="' . axca_h(implode(', ', array_map(fn($l) => $l['kod'] . ' ×' . $l['need'], $d['lines'] ?? []))) . '">' . (int)$m['res'] . '</span>' : '—' ?></td>
@@ -145,7 +147,17 @@ axca_layout_start('Anbar', 'anbar');
     <select class="inp" name="kid" style="width:auto"><option value="0">Kateqoriyasız</option><?php foreach ($cats as $cid => $cad): ?><option value="<?= $cid ?>" <?= $cid === $m['kat_id'] ? 'selected' : '' ?>><?= axca_h($cad) ?></option><?php endforeach; ?></select><button class="btn ghost" type="submit">Köçür</button></form>
   <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><a href="anbar.php?h=<?= (int)$m['id'] ?><?= $kat ? '&kat=' . $kat : '' ?>">📜 Tarixçə</a>
   <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($m['ad'])) ?>» silinsin? Tarixçəsi də silinəcək.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="mat_del"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div></details></td></tr>
-<?php endforeach; if (!$rows): ?><tr><td colspan="9" class="muted" style="padding:16px">Material tapılmadı.</td></tr><?php endif; ?></tbody></table></div></section>
+<?php endforeach; if (!$rows): ?><tr><td colspan="10" class="muted" style="padding:16px">Material tapılmadı.</td></tr><?php endif; ?></tbody></table></div></section>
+<form method="post" id="bulkForm" style="display:none;position:sticky;bottom:10px;z-index:20;margin-top:10px;background:#0f172a;color:#fff;border-radius:12px;padding:10px 14px;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 6px 24px rgba(0,0,0,.3)"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="bulk_copy">
+  <b><span id="selN">0</span> seçilib</b><input class="inp" name="olcu" placeholder="Yeni ölçülər: 96 mm, 128 mm, 160 mm" style="flex:1;min-width:220px" required><button class="btn" type="submit">⎘ Seçilmişləri kopyala</button><button type="button" id="selClr" style="background:transparent;color:#fff;border:1px solid #64748b;border-radius:8px;padding:8px 14px;cursor:pointer">Ləğv</button></form>
+<script>
+(function(){const bar=document.getElementById('bulkForm'),n=document.getElementById('selN'),all=document.getElementById('selAll');
+ const rows=()=>[...document.querySelectorAll('.selRow')];
+ const upd=()=>{const c=rows().filter(x=>x.checked).length;n.textContent=c;bar.style.display=c?'flex':'none';if(all)all.checked=c>0&&c===rows().length;};
+ document.addEventListener('change',e=>{if(e.target.classList.contains('selRow'))upd();});
+ if(all)all.addEventListener('change',()=>{rows().forEach(x=>x.checked=all.checked);upd();});
+ document.getElementById('selClr').addEventListener('click',()=>{rows().forEach(x=>x.checked=false);upd();});})();
+</script>
 
 <section class="card" id="kateqoriyalar" style="margin-top:12px"><h3 style="margin-top:0">Kateqoriyalar</h3>
   <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="kat_add"><input class="inp" name="ad" placeholder="Yeni əsas kateqoriya (məs. Aksesuar, Menteşə, Tutacaq, MDF)" required style="flex:1;min-width:220px"><button class="btn" type="submit">+ Kateqoriya yarat</button></form>
