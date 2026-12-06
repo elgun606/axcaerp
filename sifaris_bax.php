@@ -452,7 +452,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <?php if (array_filter($anL, fn($l) => $l['status'] === 'gozleyir' && $l['miqdar'] > $l['verilen'])): ?><form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:8px" onsubmit="return confirm('Anbarda olan bütün materiallar sifarişə verilsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="issue_all"><button class="btn" type="submit">📦 Anbarda olanların hamısını ver</button></form><?php endif; ?>
     <?php endif; ?>
     <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="add">
-      <select class="inp" name="mid" style="width:auto;max-width:260px" required><option value="">+ Material əlavə et</option><?php foreach ($anAll as $am): ?><option value="<?= (int)$am['id'] ?>"><?= axca_h($am['ad']) ?> (qalıq <?= (int)$am['stok_say'] ?>)</option><?php endforeach; ?></select>
+      <select class="inp" name="mid" style="width:auto;max-width:260px" required><option value="">+ Material əlavə et</option><?php foreach ($anAll as $am): ?><option value="<?= (int)$am['id'] ?>"><?= axca_h($am['ad'] . (trim((string)($am['olcu'] ?? '')) !== '' ? ' — ' . $am['olcu'] : '')) ?> (qalıq <?= (int)$am['stok_say'] ?>)</option><?php endforeach; ?></select>
       <input class="inp" type="number" name="q" min="1" value="1" style="width:70px"><button class="btn ghost" type="submit">Əlavə et</button></form>
   </section>
 

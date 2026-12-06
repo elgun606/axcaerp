@@ -58,13 +58,13 @@ $matsByCat = function (string $like) use ($conn): array {
     $l = $conn->real_escape_string($like);
     $c = d_one($conn, "SELECT id FROM material_kateqoriyalar WHERE ad LIKE '%$l%' LIMIT 1");
     if (!$c) return [];
-    return d_rows($conn, 'SELECT id, ad FROM materiallar WHERE kateqoriya_id=' . (int)$c['id'] . ' ORDER BY ad ASC');
+    return d_rows($conn, 'SELECT id, ad, ' . (d_col($conn, 'materiallar', 'olcu') ? 'olcu' : "'' AS olcu") . ' FROM materiallar WHERE kateqoriya_id=' . (int)$c['id'] . ' ORDER BY ad ASC');
 };
 $laminants = $matsByCat('laminant');
 $membrans  = $matsByCat('membran');
 $cncTex    = $matsByCat('cnc');
 $akCats = d_table($conn, 'material_kateqoriyalar') ? d_rows($conn, 'SELECT id, ad FROM material_kateqoriyalar ORDER BY ad ASC') : [];
-$akMats = d_table($conn, 'materiallar') ? d_rows($conn, 'SELECT id, ad, kateqoriya_id FROM materiallar ORDER BY ad ASC') : [];
+$akMats = d_table($conn, 'materiallar') ? d_rows($conn, 'SELECT id, ad, kateqoriya_id, ' . (d_col($conn, 'materiallar', 'olcu') ? 'olcu' : "'' AS olcu") . ' FROM materiallar ORDER BY ad ASC') : [];
 $anFree = []; $anStok = [];
 if ($akMats) { try { require_once __DIR__ . '/inc/anbar_lib.php'; $anM = an_materials($conn); $anD = an_demand($conn, $anM); foreach ($anM as $anId => $anR) { $anFree[$anId] = an_free($anM, $anD, $anId); $anStok[$anId] = (int)$anR['stok_say']; } } catch (Throwable $e) { error_log('anbar: ' . $e->getMessage()); } }
 
@@ -195,7 +195,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 }
                 $lids = array_filter(array_map('intval', (array)($_POST['laminant_ids'] ?? [])), fn($v) => $v > 0);
                 if ($lids) {
-                    $nm = array_column(d_rows($conn, 'SELECT ad FROM materiallar WHERE id IN (' . implode(',', $lids) . ')'), 'ad');
+                    $nm = array_map(fn($r) => $r['ad'] . (trim((string)($r['olcu'] ?? '')) !== '' ? ' (' . $r['olcu'] . ')' : '') . ' ×' . max(1, (int)((array)($_POST['laminant_miqdar'] ?? []))[(int)$r['id']]), d_rows($conn, 'SELECT id, ad, ' . (d_col($conn, 'materiallar', 'olcu') ? 'olcu' : "'' AS olcu") . ' FROM materiallar WHERE id IN (' . implode(',', $lids) . ')'));
                     if ($nm) $aciqlama = trim($aciqlama . "\nLaminant materiallar: " . implode(', ', $nm));
                 }
                 $mid = (int)($_POST['membran_material_id'] ?? 0);
@@ -223,6 +223,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
                     $ak = []; $akQ = (array)($_POST['aksesuar_miqdar'] ?? []);
                     foreach ((array)($_POST['aksesuar_material_id'] ?? []) as $akI => $akM) { $akM = (int)$akM; if ($akM > 0) $ak[$akM] = ($ak[$akM] ?? 0) + max(1, (int)($akQ[$akI] ?? 1)); }
+                    $lamQ = (array)($_POST['laminant_miqdar'] ?? []);
+                    foreach ((array)($_POST['laminant_ids'] ?? []) as $lmId) { $lmId = (int)$lmId; if ($lmId > 0) $ak[$lmId] = ($ak[$lmId] ?? 0) + max(1, (int)($lamQ[$lmId] ?? 1)); }
                     if ($ak && d_table($conn, 'sifaris_aksesuar')) {
                         require_once __DIR__ . '/inc/anbar_lib.php'; an_ensure($conn);
                         foreach ($ak as $akM => $akN) an_order_add($conn, $newId, (int)$akM, (int)$akN);
@@ -338,7 +340,10 @@ axca_layout_start('Yeni sifariş', 'orders');
         <input type="search" class="mini" placeholder="Axtar…" oninput="filterList(this,'lamlist')">
         <div class="checklist" id="lamlist">
           <?php foreach ($laminants as $m): ?>
-            <label><input type="checkbox" name="laminant_ids[]" value="<?= (int)$m['id'] ?>" <?= in_array((int)$m['id'], array_map('intval', (array)($_POST['laminant_ids'] ?? [])), true) ? 'checked' : '' ?>> <?= axca_h($m['ad']) ?></label>
+            <?php $lf = (int)($anFree[(int)$m['id']] ?? 0); ?>
+            <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="laminant_ids[]" value="<?= (int)$m['id'] ?>" <?= in_array((int)$m['id'], array_map('intval', (array)($_POST['laminant_ids'] ?? [])), true) ? 'checked' : '' ?>> <span style="flex:1"><?= axca_h($m['ad']) ?><?= trim((string)($m['olcu'] ?? '')) !== '' ? ' <small style="opacity:.7">· ' . axca_h($m['olcu']) . '</small>' : '' ?></span>
+              <small style="color:<?= $lf > 0 ? '#166534' : '#b45309' ?>"><?= $lf > 0 ? 'anbarda ' . $lf : 'anbarda yoxdur' ?></small>
+              <input type="number" name="laminant_miqdar[<?= (int)$m['id'] ?>]" min="1" value="1" style="width:56px" title="Neçə vərəq lazımdır" aria-label="Miqdar"></label>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
@@ -376,7 +381,7 @@ axca_layout_start('Yeni sifariş', 'orders');
         <?php foreach ($akCats as $c): ?><option value="<?= (int)$c['id'] ?>"><?= axca_h($c['ad']) ?></option><?php endforeach; ?>
       </select>
       <select id="ak_mat"><option value="">Aksesuar seçin</option>
-        <?php foreach ($akMats as $m): ?><option value="<?= (int)$m['id'] ?>" data-cat="<?= (int)$m['kateqoriya_id'] ?>" data-free="<?= (int)($anFree[(int)$m['id']] ?? 0) ?>" data-stok="<?= (int)($anStok[(int)$m['id']] ?? 0) ?>"><?= axca_h($m['ad']) ?></option><?php endforeach; ?>
+        <?php foreach ($akMats as $m): ?><option value="<?= (int)$m['id'] ?>" data-cat="<?= (int)$m['kateqoriya_id'] ?>" data-free="<?= (int)($anFree[(int)$m['id']] ?? 0) ?>" data-stok="<?= (int)($anStok[(int)$m['id']] ?? 0) ?>"><?= axca_h($m['ad'] . (trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . $m['olcu'] : '')) ?></option><?php endforeach; ?>
       </select>
       <button type="button" class="btn ghost" id="ak_add">Əlavə et</button>
     </div>

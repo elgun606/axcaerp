@@ -196,7 +196,7 @@ function an_order_lines(mysqli $c, int $oid): array {
     $out = [];
     foreach (d_rows($c, "SELECT * FROM sifaris_aksesuar WHERE sifaris_id=$oid AND material_id>0 ORDER BY id") as $r) {
         $mid = (int)$r['material_id']; $m = $mats[$mid] ?? null; $lr = $res[(int)$r['id']] ?? null;
-        $out[] = ['id' => (int)$r['id'], 'mid' => $mid, 'ad' => $m['ad'] ?? ('#' . $mid), 'miqdar' => (int)$r['miqdar'], 'verilen' => (int)($r['verilen'] ?? 0), 'status' => (string)$r['status'], 'stok' => (int)($m['stok_say'] ?? 0), 'res' => (int)($lr['res'] ?? 0), 'short' => (int)($lr['short'] ?? 0)];
+        $out[] = ['id' => (int)$r['id'], 'mid' => $mid, 'ad' => isset($m['ad']) ? $m['ad'] . (trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . $m['olcu'] : '') : ('#' . $mid), 'miqdar' => (int)$r['miqdar'], 'verilen' => (int)($r['verilen'] ?? 0), 'status' => (string)$r['status'], 'stok' => (int)($m['stok_say'] ?? 0), 'res' => (int)($lr['res'] ?? 0), 'short' => (int)($lr['short'] ?? 0)];
     }
     return $out;
 }
