@@ -50,7 +50,7 @@ $nav = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margi
 $flash = $msg ? '<div class="warn" style="margin-top:12px;' . ($msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0') . '">' . axca_h($msg[1]) . '</div>' : '';
 $csrf = '<input type="hidden" name="csrf" value="' . axca_h(axca_csrf()) . '">';
 ?>
-<style>.mzk{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}.mzk .card{padding:12px 14px}.mzk .l{font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.4px}.mzk .v{font-size:22px;font-weight:800;margin-top:2px}.neg{color:#b91c1c}.pos{color:#15803d}.mz-nw td{background:#f8fafc;color:#94a3b8}.mz-hol td{background:#fffbeb}.mz-sun td{background:#f8fafc}.mzd summary{cursor:pointer;color:var(--accent,#257de0);white-space:nowrap}.mzp{position:absolute;right:16px;z-index:6;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:12px;min-width:290px;text-align:left}.fg label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#555}.fg .inp,.fg select{width:100%;box-sizing:border-box}</style>
+<style>.mzk{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}.mzk .card{padding:12px 14px}.mzk .l{font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.4px}.mzk .v{font-size:22px;font-weight:800;margin-top:2px}.neg{color:#b91c1c}.mz-m{font-size:11px;font-weight:400;color:#b46a6a}.mzbig td,.mzbig th{white-space:nowrap}.mzbig td.n{font-variant-numeric:tabular-nums}.pos{color:#15803d}.mz-nw td{background:#f8fafc;color:#94a3b8}.mz-hol td{background:#fffbeb}.mz-sun td{background:#f8fafc}.mzd summary{cursor:pointer;color:var(--accent,#257de0);white-space:nowrap}.mzp{position:absolute;right:16px;z-index:6;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:12px;min-width:290px;text-align:left}.fg label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#555}.fg .inp,.fg select{width:100%;box-sizing:border-box}</style>
 <?php
 if ($uid <= 0) {
     $workers = mz_workers($conn, $ym); $tot = ['q' => 0.0, 'o' => 0.0, 'qal' => 0.0, 'ay' => 0.0]; $res = [];
@@ -91,20 +91,29 @@ if ($uid <= 0) {
   <div class="card" style="border-left:4px solid <?= $s['qaliq'] > 0.005 ? '#dc2626' : '#16a34a' ?>"><div class="l">Qalıq (verilməli)</div><div class="v <?= $s['qaliq'] > 0.005 ? 'neg' : 'pos' ?>"><?= mz_money($s['qaliq']) ?> ₼</div></div>
 </div>
 <div class="mzk" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
-  <div class="card"><div class="l">Gecikmə</div><div class="v" style="font-size:18px"><?= mz_hm($s['gecikme_sec']) ?></div></div><div class="card"><div class="l">Çatışma</div><div class="v" style="font-size:18px"><?= mz_hm($s['gelmeme_sec']) ?></div><small class="neg">cərimə −<?= mz_money($s['gelmeme_pul']) ?></small></div>
-  <div class="card"><div class="l">Artıq saat</div><div class="v" style="font-size:18px"><?= mz_hm($s['artiq_sec']) ?></div><small class="pos">+<?= mz_money($s['artiq_pul']) ?> ₼</small></div><div class="card"><div class="l">İcazə çıxımı</div><div class="v" style="font-size:18px">−<?= mz_money($s['icaze_pul']) ?></div></div>
+  <div class="card"><div class="l">Gecikmə</div><div class="v" style="font-size:18px"><?= mz_hm($s['gecikme_sec']) ?></div></div><div class="card"><div class="l">Çatışma</div><div class="v" style="font-size:18px"><?= mz_hm($s['gelmeme_sec']) ?></div><small class="mz-m">cərimə −<?= mz_money($s['gelmeme_pul']) ?></small></div>
+  <div class="card"><div class="l">Artıq saat</div><div class="v" style="font-size:18px"><?= mz_hm($s['artiq_sec']) ?></div><small class="pos">+<?= mz_money($s['artiq_pul']) ?> ₼</small></div><div class="card"><div class="l">İcazə çıxımı (−)</div><div class="v" style="font-size:18px"><?= mz_money($s['icaze_pul']) ?></div></div>
 </div>
-<section class="card" style="margin-top:12px;padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Gün</th><th>Vəziyyət</th><th>Giriş</th><th>Çıxış</th><th class="n">Gecikmə</th><th class="n">Çatışma</th><th class="n">Artıq</th><th class="n">İcazə</th><th class="n">Günün maaşı</th><th class="n">Ödəniş</th><th></th></tr></thead><tbody>
-<?php foreach ($days as $d): $cls = $d['future'] || $d['inactive'] ? 'mz-nw' : ($d['hol'] ? 'mz-hol' : ($d['nonwork'] ? 'mz-sun' : '')); ?>
-<tr class="<?= $cls ?>"><td data-l="Gün"><b><?= (int)substr($d['d'], 8, 2) ?></b> <small class="muted"><?= $gunlar[$d['w']] ?></small></td>
-<td data-l="Vəziyyət"><?= axca_h($d['status']) ?><?= $d['holq'] !== '' ? ' <small class="muted">· ' . axca_h($d['holq']) . '</small>' : '' ?><?= $d['src'] === 'manual' ? ' <small title="Əl ilə düzəliş">✎</small>' : '' ?></td>
-<td data-l="Giriş"><?= $d['ilk'] ?: '—' ?></td><td data-l="Çıxış"><?= $d['son'] ?: '—' ?></td>
-<td class="n" data-l="Gecikmə"><?= $d['gec_sec'] > 0 ? (int)round($d['gec_sec'] / 60) . ' dəq' : '—' ?></td>
-<td class="n" data-l="Çatışma"><?= $d['miss_sec'] > 0 && $d['final'] ? mz_hm($d['miss_sec']) . ($d['gel_pul'] > 0 ? '<br><small class="neg">−' . mz_money($d['gel_pul']) . '</small>' : '') : '—' ?></td>
-<td class="n" data-l="Artıq"><?= $d['art_sec'] > 0 ? mz_hm($d['art_sec']) . '<br><small class="pos">+' . mz_money($d['art_pul']) . '</small>' : '—' ?></td>
-<td class="n" data-l="İcazə"><?= $d['ic'] > 0 ? $d['ic'] . ' s' . ($d['ic_pul'] > 0 ? '<br><small class="neg">−' . mz_money($d['ic_pul']) . '</small>' : '') : '—' ?></td>
-<td class="n" data-l="Maaş"><?= $d['net'] === null ? '—' : '<b class="' . ($d['net'] < 0 ? 'neg' : '') . '">' . mz_money((float)$d['net']) . '</b>' ?></td>
-<td class="n" data-l="Ödəniş"><?= $d['pay'] != 0.0 ? '<b class="pos">' . mz_money($d['pay']) . '</b>' : '—' ?></td>
+<section class="card" style="margin-top:12px;padding:0"><div class="scroll"><table class="rt mzbig"><thead><tr><th>Tarix</th><th>Gün</th><th>Status</th><th class="n">Günlük (base)</th><th>Giriş</th><th>Çıxış</th><th class="n">Gecikmə</th><th class="n">Cərimə (−)</th><th class="n">Gəlməmə (−0.5)</th><th class="n">Artıq</th><th class="n">Artıq (+)</th><th class="n">İcazə (s)</th><th class="n">İcazə çıxım (−)</th><th class="n">Günün yekunu</th><th class="n">Bu gün alınan</th><th class="n">Bu günə qədər alacaq</th><th>Qeyd</th><th></th></tr></thead><tbody>
+<?php $cum = (float)$s['acilis'];
+foreach ($days as $d):
+    $live = !$d['future'] && !$d['inactive']; $cumShow = null;
+    if ($live) { if ($d['final']) $cum += (float)$d['net'] - (float)$d['pay']; else $cum -= (float)$d['pay']; $cumShow = $cum; }
+    $cls = $d['future'] || $d['inactive'] ? 'mz-nw' : ($d['hol'] ? 'mz-hol' : ($d['nonwork'] ? 'mz-sun' : ''));
+    $noteArr = []; if ($d['holq'] !== '') $noteArr[] = $d['holq']; if ($d['src'] === 'manual') $noteArr[] = 'əl ilə düzəliş'; if ($d['icq'] !== '') $noteArr[] = 'İcazə: ' . $d['icq']; if ($d['ovq'] !== '') $noteArr[] = $d['ovq'];
+    $mn = fn(float $v, int $dec = 2) => $v > 0 ? '<span class="mz-m">−' . number_format($v, $dec, '.', '') . '</span>' : '';
+?>
+<tr class="<?= $cls ?>"><td data-l="Tarix"><?= axca_h($d['d']) ?></td><td data-l="Gün"><?= $gunlar[$d['w']] ?></td><td data-l="Status"><?= axca_h($d['status']) ?></td>
+<td class="n" data-l="Günlük"><?= $d['net'] === null ? '' : number_format($d['base'], 2, '.', '') ?></td>
+<td class="n" data-l="Giriş"><?= $d['ilk'] ?></td><td class="n" data-l="Çıxış"><?= $d['son'] ?></td>
+<td class="n" data-l="Gecikmə"><?= $d['gec_sec'] > 0 ? mz_hms($d['gec_sec']) : '' ?></td>
+<td class="n" data-l="Cərimə"><?= $mn((float)$d['gec_pul'], 3) ?></td><td class="n" data-l="Gəlməmə"><?= $mn((float)$d['gel_pul'], 3) ?></td>
+<td class="n" data-l="Artıq"><?= $d['art_sec'] > 0 ? mz_hms($d['art_sec']) : '' ?></td><td class="n" data-l="Artıq +"><?= $d['art_pul'] > 0 ? '<span class="pos">+' . number_format($d['art_pul'], 2, '.', '') . '</span>' : '' ?></td>
+<td class="n" data-l="İcazə"><?= $d['ic'] > 0 ? number_format($d['ic'], 2, '.', '') : '' ?></td><td class="n" data-l="İcazə çıxım"><?= $mn((float)$d['ic_pul']) ?></td>
+<td class="n" data-l="Yekun"><?php if ($d['net'] !== null): ?><?= $d['net'] < 0 ? '<span class="mz-m">−' . number_format(-$d['net'], 2, '.', '') . '</span>' : number_format($d['net'], 2, '.', '') ?><?php endif; ?></td>
+<td class="n" data-l="Alınan"><?= $live && $d['pay'] != 0.0 ? '<span class="pos">' . number_format($d['pay'], 2, '.', '') . '</span>' : '' ?></td>
+<td class="n" data-l="Alacaq"><?php if ($cumShow !== null): ?><?= $cumShow < 0 ? '<span class="mz-m">−' . number_format(-$cumShow, 2, '.', '') . '</span>' : number_format($cumShow, 2, '.', '') ?><?php endif; ?></td>
+<td data-l="Qeyd"><small class="muted"><?= axca_h(implode(' | ', $noteArr)) ?></small></td>
 <td><?php if (!$d['future'] && !$d['inactive'] || true): ?><details class="mzd"><summary>⋯</summary><div class="mzp">
   <form method="post" class="fg" style="display:flex;gap:6px;flex-wrap:wrap;align-items:end"><?= $csrf ?><input type="hidden" name="act" value="pay_add"><input type="hidden" name="u" value="<?= $uid ?>"><input type="hidden" name="tarix" value="<?= $d['d'] ?>"><b style="width:100%">💵 Ödəniş (<?= (int)substr($d['d'], 8, 2) ?>-i)</b><input class="inp" name="mebleg" placeholder="Məbləğ ₼" style="width:110px" required><input class="inp" name="qeyd" placeholder="Qeyd" style="flex:1;min-width:90px"><button class="btn" type="submit">Əlavə et</button></form>
   <form method="post" class="fg" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><?= $csrf ?><input type="hidden" name="act" value="icaze"><input type="hidden" name="u" value="<?= $uid ?>"><input type="hidden" name="tarix" value="<?= $d['d'] ?>"><b style="width:100%">🕑 İcazə saatı (0 = sil)</b><input class="inp" name="saat" value="<?= $d['ic'] ?: '' ?>" placeholder="saat" style="width:80px"><input class="inp" name="qeyd" value="<?= axca_h($d['icq']) ?>" placeholder="Qeyd" style="flex:1;min-width:90px"><button class="btn ghost" type="submit">Saxla</button></form>
