@@ -137,10 +137,20 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
 .tim{font-variant-numeric:tabular-nums;font-size:15px;color:#9ec5ff}.tim.late{color:#ff9d9d;font-weight:700}
 .dt{padding:0 14px 10px;font-size:13px;color:#b8c4d8}.dt summary{cursor:pointer;color:var(--mut)}
 .dt .im{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.dt img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
-.pb{margin:0 14px 10px;border:1px solid #7a2a2a;background:#3a1515;border-radius:10px;padding:7px 12px;font-size:13px;color:#ffc9c9}
-.rvbox{border:2px solid #ef4444;background:#2a0f0f;border-radius:14px;padding:10px 12px;animation:pl 2s infinite}.rvh{color:#ff8a8a;font-weight:800;font-size:17px}@keyframes pl{50%{box-shadow:0 0 0 4px rgba(239,68,68,.25)}}
-.rv{margin:0 14px 10px;border:2px solid #ef4444;background:#3a1515;border-radius:12px;padding:10px 14px;font-size:14px;color:#ffd5d5}.rv b.h{color:#ff8a8a;font-size:15px}.rv .im{display:flex;gap:6px;margin:6px 0}.rv .im img{width:64px;height:64px;object-fit:cover;border-radius:8px}
-.rv form{margin:8px 0 0;display:flex;gap:8px;flex-wrap:wrap}.rv input[type=text]{flex:1;min-width:160px;font:inherit;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid #334566;background:var(--bg);color:#fff}
+.pb{margin:0 14px 10px;border:1px solid #7a5a1f;background:#2a2210;border-radius:10px;padding:8px 12px;font-size:14px;color:#fcd9a0}
+.rvbox{border:1px solid var(--line);border-left:5px solid #ef4444;background:var(--card);border-radius:14px;padding:12px 14px}
+.rvh{color:#ff6b6b;font-weight:800;font-size:16px}
+.rv{margin:10px 0 0;border:1px solid var(--line);background:#0e1830;border-radius:12px;padding:12px 14px;color:var(--tx);font-size:15px}
+.rv .t{font-size:18px;font-weight:800;color:#fff}.rv .t small{font-weight:600;color:#7dd3fc;font-size:14px;margin-left:6px}
+.rv .rw{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;margin-top:10px;align-items:baseline}
+.rv .rw .l{color:#8fb4ff;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}.rv .rw .v{color:#fff;font-size:16px;font-weight:600}.rv .rw .v small{color:var(--mut);font-weight:400;font-size:13px}
+.rv .why{background:#1a2744;border-left:4px solid #fbbf24;border-radius:8px;padding:10px 14px;font-size:17px;color:#fff;margin-top:10px;line-height:1.35}.rv .why b{color:#fbbf24;font-size:12px;text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:2px}
+.rv .im{display:flex;gap:6px;margin:8px 0}.rv .im img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.rv .acts{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}.rv .acts form{margin:0;display:flex;gap:8px;flex-wrap:wrap;flex:1}
+.rv input[type=text]{flex:1;min-width:160px;font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid #334566;background:var(--bg);color:#fff}
+.sv{display:inline-block;padding:2px 12px;border-radius:999px;font-size:13px;font-weight:800;color:#fff}.sv1{background:#4d7c0f}.sv2{background:#b45309}.sv3{background:#b91c1c}
+.chk{background:#d97706}.fix{background:#0d9488}
+@media(max-width:640px){.rv .rw{grid-template-columns:1fr}}
 .pf{padding:0 14px 10px}.pf summary{cursor:pointer;color:#f0a0a0;font-size:13px}.pf form{display:grid;gap:6px;margin-top:6px;max-width:460px}
 .pf select,.pf textarea{font:inherit;font-size:14px;padding:7px 9px;border-radius:8px;border:1px solid #334566;background:var(--bg);color:#fff}
 .nx{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);font-size:14px;color:#c4cfe2}.nx:first-of-type{border-top:0}
@@ -163,29 +173,32 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
   <?php if ($flash): ?><div class="flash <?= $flash[0] ? 'ok' : 'err' ?>"><?= axca_h($flash[1]) ?></div><?php endif; ?>
   <?php if (!$workerId && $work): ?><div class="warn">Tapşırıq var, amma masada usta yoxdur. Usta PIN ilə daxil olub başlaya bilər və ya admin masaya adam təyin edə bilər.</div><?php endif; ?>
   <?php if ($deskRevs): ?>
-  <div class="rvbox"><div class="rvh">⛔ Geri qaytarılan səhvlər (<?= count($deskRevs) ?>): əvvəlcə bunları düzəldin</div>
-  <?php foreach ($deskRevs as $rv): $rim = json_decode((string)$rv['sekiller'], true) ?: []; $chk = $rv['status'] === 'yoxlama'; $here = (int)$rv['hedef_stn'] === $sid; $hscr = st_task_screen((string)$rv['hedef_nov']); ?>
-    <div class="rv" style="margin:8px 0 0"><b class="h"><?= $chk ? 'Yoxlayın' : '🔧 Qüsur təsdiqləndi: düzəldin' ?> · Sifariş <?= axca_h($rv['kod']) ?> · «<?= axca_h($rv['hedef_ad']) ?>»</b>
-      <?= !empty($rv['pname']) ? ' <span style="color:#fca5a5">' . axca_h($rv['pname']) . '</span>' : '' ?><br>
-      «<?= axca_h($rv['src_ad'] ?? '') ?>» (<?= axca_h($rv['uad'] ?? '') ?>, <?= axca_h(o_dt((string)$rv['created_at'])) ?>): <b><?= axca_h(ie_types()[$rv['novu']] ?? '') ?></b> · <b><?= axca_h(ie_cidd()[(int)$rv['ciddilik']] ?? '') ?></b><?= trim((string)$rv['qeyd']) !== '' ? ' — ' . axca_h($rv['qeyd']) : '' ?>
+  <div class="rvbox"><div class="rvh">⛔ DİQQƏT: geri qaytarılan səhv (<?= count($deskRevs) ?>)</div>
+  <?php foreach ($deskRevs as $rv): $rim = json_decode((string)$rv['sekiller'], true) ?: []; $chk = $rv['status'] === 'yoxlama'; $here = (int)$rv['hedef_stn'] === $sid; $hscr = st_task_screen((string)$rv['hedef_nov']); $cd = (int)$rv['ciddilik']; ?>
+    <div class="rv"><div class="t">Sifariş <?= axca_h($rv['kod']) ?><small><?= axca_h($rv['pname']) ?></small></div>
+      <div class="rw">
+        <div class="l">Qaytarılan mərhələ</div><div class="v"><?= axca_h($rv['hedef_ad']) ?></div>
+        <div class="l">Bildirən</div><div class="v"><?= axca_h($rv['uad'] ?: '—') ?> <small>· «<?= axca_h($rv['src_ad'] ?? '') ?>» mərhələsi · <?= axca_h(o_dt((string)$rv['created_at'])) ?></small></div>
+        <div class="l">Növ / dərəcə</div><div class="v"><?= axca_h(ie_types()[$rv['novu']] ?? '') ?> <span class="sv sv<?= $cd ?>"><?= axca_h(ie_cidd()[$cd] ?? '') ?></span></div>
+        <div class="l">Vəziyyət</div><div class="v"><?= $chk ? '<span style="color:#fbbf24">Yoxlama gözləyir</span>' : '<span style="color:#5eead4">Qüsur təsdiqləndi: düzəliş gedir</span>' ?></div>
+      </div>
+      <div class="why"><b>Səbəb</b><?= trim((string)$rv['qeyd']) !== '' ? nl2br(axca_h($rv['qeyd'])) : '<span style="color:#94a3b8">Səbəb yazılmayıb</span>' ?></div>
       <?php if ($rim): ?><div class="im"><?php foreach ($rim as $pi): $pu = 'uploads/problem/' . rawurlencode(basename((string)$pi)); ?><a href="<?= axca_h($pu) ?>" target="_blank" rel="noopener"><img src="<?= axca_h($pu) ?>" alt=""></a><?php endforeach; ?></div><?php endif; ?>
+      <div class="acts">
       <?php if ($chk): ?>
-      <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="review"><input type="hidden" name="pid" value="<?= (int)$rv['id'] ?>"><input type="hidden" name="qerar" value="tesdiq"><button class="big fin" style="min-width:0;font-size:16px;padding:10px 18px" type="submit">✔ Qüsur doğrudur: düzəldəcəm</button></form>
-      <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="review"><input type="hidden" name="pid" value="<?= (int)$rv['id'] ?>"><input type="hidden" name="qerar" value="redd"><input type="text" name="qeyd" placeholder="Qüsur yoxdur: səbəb (məcburi)" autocomplete="off"><button class="btn" type="submit">✖ Qüsur yoxdur</button></form>
+        <form method="post" style="flex:none"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="review"><input type="hidden" name="pid" value="<?= (int)$rv['id'] ?>"><input type="hidden" name="qerar" value="tesdiq"><button class="big chk" style="min-width:0;font-size:17px;padding:12px 20px" type="submit">✔ Qüsur doğrudur: düzəldəcəm</button></form>
+        <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="review"><input type="hidden" name="pid" value="<?= (int)$rv['id'] ?>"><input type="hidden" name="qerar" value="redd"><input type="text" name="qeyd" placeholder="Qüsur yoxdursa: səbəbi yazın" autocomplete="off"><button class="btn" type="submit">✖ Qüsur yoxdur</button></form>
+      <?php elseif (!$here && (int)$rv['hedef_stn'] > 0 && isset($all[(int)$rv['hedef_stn']])): $os = $all[(int)$rv['hedef_stn']]; ?>
+        <a class="big scr" href="stansiya.php?s=<?= (int)$os['id'] ?>&k=<?= axca_h(urlencode((string)$os['token'])) ?>"><i class="bi bi-display"></i> «<?= axca_h($os['ad']) ?>» masasında düzəlt</a>
       <?php else: ?>
-      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <?php if (!$here && (int)$rv['hedef_stn'] > 0 && isset($all[(int)$rv['hedef_stn']])): $os = $all[(int)$rv['hedef_stn']]; ?>
-          <a class="big scr" href="stansiya.php?s=<?= (int)$os['id'] ?>&k=<?= axca_h(urlencode((string)$os['token'])) ?>"><i class="bi bi-display"></i> «<?= axca_h($os['ad']) ?>» masasında düzəlt</a>
-        <?php else: ?>
-        <form method="post" style="margin:0;display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$rv['hedef_id'] ?>">
+        <form method="post" style="flex:none"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$rv['hedef_id'] ?>">
           <?php if ($rv['hedef_status'] === 'aktiv'): ?><button class="big start" name="do" value="start" type="submit"><i class="bi bi-play-fill"></i> Düzəlişə başla</button>
           <?php else: ?>
             <?php if ($hscr && $here): ?><a class="big scr" href="<?= axca_h($hscr[0]) ?>?t=<?= (int)$rv['hedef_id'] ?>&s=<?= $sid ?>&k=<?= axca_h(urlencode($key)) ?>"><i class="bi bi-clipboard2-data"></i> <?= axca_h($hscr[1]) ?></a><?php endif; ?>
-            <button class="big fin" name="do" value="finish" type="submit" onclick="return confirm('Düzəliş bitdi? İş növbəti masaya qayıdacaq.')"><i class="bi bi-check2-circle"></i> Düzəliş bitdi</button>
+            <button class="big fix" name="do" value="finish" type="submit" onclick="return confirm('Düzəliş bitdi? İş növbəti masaya qayıdacaq.')"><i class="bi bi-check2-circle"></i> Düzəliş bitdi</button>
           <?php endif; ?></form>
-        <?php endif; ?>
-      </div>
       <?php endif; ?>
+      </div>
     </div>
   <?php endforeach; ?></div><?php endif; ?>
   <div class="chips"><span class="chip">İcrada <b><?= $cntRun ?></b></span><span class="chip">Başlamağa hazır <b><?= $cntGo ?></b></span><span class="chip">Növbədə <b><?= count($next) ?></b></span></div>
@@ -209,7 +222,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
           <?php if ($run): ?> · <?= axca_h(o_dt((string)$t['baslama'])) ?> başladı<?= (int)$t['icraci'] > 0 ? ' · ' . axca_h($users[(int)$t['icraci']]['login'] ?? '') : '' ?>
           · <span class="tim <?= $late ? 'late' : '' ?> tkT" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>">⏱ <?= axca_h(ie_dur($el)) ?></span><?= $nm > 0 ? ' <span style="color:var(--mut)">(adətən ~' . axca_h(ie_dur($nm)) . ')</span>' : '' ?><?php endif; ?></small></div>
       <?php $inCheck = (bool)array_filter($revs[(int)$t['id']] ?? [], fn($x) => $x['status'] === 'yoxlama'); ?>
-      <?php if ($inCheck): ?><span class="pill" style="background:#b91c1c;font-size:14px;padding:8px 16px">⛔ Əvvəl yuxarıdakı qırmızı qüsur bildirişini yoxlayın</span><?php else: ?>
+      <?php if ($inCheck): ?><span class="pill" style="background:#3a2a10;color:#fcd9a0;border:1px solid #7a5a1f;font-size:14px;padding:8px 16px">⬆ Əvvəl yuxarıdakı səhvi yoxlayın</span><?php else: ?>
       <form method="post" style="margin:0;display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
         <?php if ($run && $scr2): ?><a class="big scr" href="<?= axca_h($scr2[0]) ?>?t=<?= (int)$t['id'] ?>&s=<?= $sid ?>&k=<?= axca_h(urlencode($key)) ?>"><i class="bi bi-clipboard2-data"></i> <?= axca_h($scr2[1]) ?></a>
           <button class="btn" name="do" value="finish" type="submit" onclick="return confirm('Ekransız bitirilsin?')"><?= axca_h($scr2[2]) ?></button>
