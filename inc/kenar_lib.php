@@ -141,6 +141,7 @@ function kn_confirm(mysqli $c, array $k, ?float $qiymet, string $tarix): void {
     $td = preg_match('/^\d{4}-\d{2}-\d{2}$/', $tarix) ? $tarix : null;
     $st = $c->prepare("UPDATE kenar_is SET status='tesdiq', qiymet=?, texmini_tarix=?, tesdiq_at=NOW() WHERE id=? AND status='gonderildi'");
     if ($st) { $kid = (int)$k['id']; $st->bind_param('dsi', $qiymet, $td, $kid); $st->execute(); $st->close(); }
+    kn_event_done($c, (int)$k['sifaris_id'], (string)$k['tip'], 'tesdiq');
     kn_make_getir($c, $k, 'Təchizatçı təsdiqlədi' . ($td ? ', hazır olma tarixi: ' . $td : '') . '.', mb_substr((string)$k['tedarukcu'], 0, 80));
     kn_notify_admins($c, 'Təchizatçı təsdiqlədi: ' . $k['tedarukcu'], 'Sifariş №' . $k['sifaris_id'] . ' (' . (kn_types()[$k['tip']][0] ?? '') . ')' . ($qiymet ? ', qiymət ' . number_format($qiymet, 2) . ' ₼' : '') . ($td ? ', hazır olma: ' . $td : '') . '. Sürücüyə götürmək işi düşdü.');
 }
@@ -189,4 +190,34 @@ function kn_bolme_status(mysqli $c, int $oid, string $slug): string {
     $k = d_one($c, "SELECT status FROM kenar_is WHERE sifaris_id=$oid AND tip='" . $c->real_escape_string($slug) . "' AND status<>'legv' ORDER BY id DESC LIMIT 1");
     if (!$k) return "$n hesabat tələb olunur";
     return ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır, sürücü götürməlidir", 'yolda' => "$n yoldadır (sürücü götürdü)", 'qebul' => "$n fabrikdədir"][$k['status']] ?? $n;
+}
+
+
+/**
+ * Kateqoriyada əl ilə yaradılmış "kənar hadisə" addımları (adına görə tanınır):
+ *   "Tədarükçü sifarişi təsdiqləməlidir" -> 'tesdiq'  (təchizatçı linkdə təsdiqləyəndə avtomatik bitir)
+ *   "Sürücü sifarişi tədarükçüdən götürməlidir" -> 'gotur' (sürücü gətirib təhvil verəndə avtomatik bitir)
+ *   "… Fabrikdədir - Yığım gözlənilir" -> 'fabrik' (fabrikdə qarşılanır, usta əl ilə bitirir)
+ */
+function kn_event_of(string $nov): string {
+    $n = strtolower($nov);
+    if (strpos($n, 'tedaruk') !== false && strpos($n, 'tesdiq') !== false && strpos($n, 'surucu') === false) return 'tesdiq';
+    if (strpos($n, 'surucu') !== false && (strpos($n, 'gotur') !== false || strpos($n, 'getir') !== false)) return 'gotur';
+    if (strpos($n, 'fabrikde') !== false) return 'fabrik';
+    return '';
+}
+
+/** Kənar hadisə baş verdi: həmin növ kənar sifarişin zəncirindəki uyğun addımı bitir və sifarişi irəli apar. */
+function kn_event_done(mysqli $c, int $oid, string $tip, string $event): void {
+    if ($oid <= 0 || !d_table($c, 'sifaris_tapshiriq')) return;
+    $rows = d_rows($c, "SELECT id, nov, kateqoriya_id, status FROM sifaris_tapshiriq WHERE sifaris_id=$oid");
+    $cats = [];
+    foreach ($rows as $r) if (kn_type_of((string)$r['nov']) === $tip) $cats[(int)$r['kateqoriya_id']] = true;
+    $n = 0;
+    foreach ($rows as $r) {
+        if ($r['status'] === 'bitdi' || kn_event_of((string)$r['nov']) !== $event) continue;
+        if ($cats && !isset($cats[(int)$r['kateqoriya_id']])) continue;
+        $c->query('UPDATE sifaris_tapshiriq SET status=\'bitdi\' WHERE id=' . (int)$r['id']); $n++;
+    }
+    if ($n > 0) { require_once __DIR__ . '/tasks_lib.php'; tk_advance($c, $oid, true); }
 }

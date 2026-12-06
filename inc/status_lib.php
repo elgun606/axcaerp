@@ -194,19 +194,23 @@ function ss_open_steps(mysqli $c, array $oids): array {
     $oids = array_values(array_unique(array_filter(array_map('intval', $oids))));
     if (!$oids || !d_table($c, 'sifaris_tapshiriq')) return [];
     $in = implode(',', $oids); $out = [];
-    foreach (d_rows($c, "SELECT sifaris_id, nov, status, son FROM sifaris_tapshiriq WHERE sifaris_id IN ($in) AND status IN ('aktiv','icrada') ORDER BY son, sira, id") as $t) {
+    foreach (d_rows($c, "SELECT sifaris_id, nov, ad, status, son FROM sifaris_tapshiriq WHERE sifaris_id IN ($in) AND status IN ('aktiv','icrada') ORDER BY son, sira, id") as $t) {
         $oid = (int)$t['sifaris_id'];
         if ((int)$t['son'] === 1) { $out[$oid]['catdirilma'] = ['catdirilma', 'Çatdırılma tələb olunur']; continue; }
         $sl = ss_slug_for_nov((string)$t['nov']);
+        if ($sl === '' && kn_event_of((string)$t['nov']) !== '') { $out[$oid]['ev_' . $t['nov']] = ['ev_' . $t['nov'], (string)$t['ad']]; continue; }
         if ($sl === '') continue;
         $d = ss_def($sl);
         $out[$oid][$sl] = [$sl, $d ? $d[0] : $sl];
     }
     /* kənar sifarişlər: hesabat verilib, təchizatçıdan gözlənilir */
+    $hasEv = [];
+    foreach (d_rows($c, "SELECT DISTINCT sifaris_id, nov FROM sifaris_tapshiriq WHERE sifaris_id IN ($in)") as $t) if (kn_event_of((string)$t['nov']) !== '') $hasEv[(int)$t['sifaris_id']] = true;
     if (d_table($c, 'kenar_is')) {
         $lbl = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'];
         foreach (d_rows($c, "SELECT sifaris_id, tip, status FROM kenar_is WHERE sifaris_id IN ($in) AND status NOT IN ('qebul','legv') ORDER BY id") as $k) {
             $n = $lbl[$k['tip']] ?? 'Kənar'; $oid = (int)$k['sifaris_id'];
+            if (!empty($hasEv[$oid])) continue; // kateqoriyada kənar addımlar var: pill-lər onlardan gəlir
             $t = ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır: sürücü götürməlidir", 'yolda' => "$n yoldadır: sürücü götürdü"][$k['status']] ?? "$n: kənarda";
             $out[$oid]['kn_' . $k['tip']] = ['kn_' . $k['tip'], $t];
         }
@@ -217,7 +221,7 @@ function ss_open_steps(mysqli $c, array $oids): array {
 /** Pill-lər göstərilsin? (2+ addım və ya kənar iş mərhələsi) */
 function ss_use_pills(array $steps): bool {
     if (count($steps) >= 2) return true;
-    return $steps && str_starts_with((string)$steps[0][0], 'kn_');
+    return $steps && (str_starts_with((string)$steps[0][0], 'kn_') || str_starts_with((string)$steps[0][0], 'ev_'));
 }
 
 /** Bir sifarişin açıq addımlarını pill kimi göstər (yalnız 2 və daha çox olanda əlavə pill-lər). */
