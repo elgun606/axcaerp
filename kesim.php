@@ -168,7 +168,7 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
 .btn.o{background:#e2e8f0;color:#334155;min-width:0;padding:10px 14px;font-size:15px}.btn.b{background:#257de0}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.chip{border:2px solid #cbd5e1;background:#f8fafc;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer;font-size:15px}.chip.on{background:#0f172a;color:#fff;border-color:#0f172a}
 .imgs{display:flex;gap:8px;flex-wrap:wrap}.imgs img{width:100px;height:100px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;cursor:pointer}
-.boards{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px}.boards figure{margin:0;flex:0 0 auto}.boards figcaption{font-size:13px;color:#475569;margin-bottom:4px}
+.boards{display:flex;gap:18px;flex-wrap:wrap;padding-bottom:6px}.boards figure{margin:0;flex:0 0 auto;max-width:100%}.boards figcaption{font-size:18px;color:#334155;margin-bottom:6px}.boards svg{max-width:100%;height:auto;display:block}
 .warn{background:#fff4e5;color:#7a4b00;border:1px solid #f2c27a;padding:12px;border-radius:10px}
 #lb{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;place-items:center;z-index:50}#lb img{max-width:94vw;max-height:92vh;border-radius:10px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:12px 22px;border-radius:12px;display:none;z-index:60;font-weight:700}
@@ -190,6 +190,7 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
   <div class="warn">Bu sifariş üçün hələ <?= axca_h($typeAd) ?> hesabatı (kəsiləcək parçalar) yoxdur. Əvvəlcə hesabat doldurulmalıdır.</div>
 <?php else: ?>
   <?php if ($readonly): ?><div class="warn"><?= $task['status'] === 'bitdi' ? 'Bu kəsim artıq bitib, yalnız baxmaq mümkündür.' : 'Bu tapşırıq hələ aktiv deyil.' ?></div><?php endif; ?>
+  <div class="card"><h2>Kəsim xəritəsi <span class="muted" style="font-weight:400;font-size:14px">· mavi = kəsiləcək, yaşıl = kəsilib · hər parçada nömrə və ölçü (mm)</span></h2><div id="boards" class="boards"></div></div>
   <div class="grid2">
     <div class="card">
       <h2>Kəsiləcək parçalar</h2>
@@ -198,7 +199,6 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
       <?php if (!$readonly): ?><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn o" id="all" type="button"><i class="bi bi-check-all"></i> Hamısını kəsildi say</button></div><?php endif; ?>
     </div>
     <div style="display:grid;gap:14px">
-      <div class="card"><h2>Kəsim xəritəsi <span class="muted" style="font-weight:400;font-size:13px">(təxmini; yaşıl = kəsilib)</span></h2><div id="boards" class="boards"></div></div>
       <?php if ($imgs): ?><div class="card"><h2>Eskiz / şəkillər</h2><div class="imgs"><?php foreach ($imgs as $im): $u = 'uploads/orders/' . rawurlencode($im); ?><img src="<?= axca_h($u) ?>" alt="" data-big="<?= axca_h($u) ?>" loading="lazy"><?php endforeach; ?></div></div><?php endif; ?>
     </div>
   </div>
@@ -255,14 +255,28 @@ function pack(){
 }
 function drawMap(){
   var box=$('boards');if(!box)return;box.innerHTML='';
-  pack().forEach(function(b,i){
-    var W=280,sc=W/BW,H=Math.round(BH*sc),svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+BW+' '+BH+'" style="background:#f8fafc;border:2px solid #94a3b8;border-radius:6px">';
+  var avail=Math.max(320,box.clientWidth||900),packs=pack(),W=Math.min(avail-4,packs.length>1&&avail>1500?Math.floor((avail-24)/2):1000);
+  packs.forEach(function(b,i){
+    var sc=W/BW,H=Math.round(BH*sc),svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+BW+' '+BH+'" style="background:#f8fafc;border:3px solid #64748b;border-radius:8px">';
     b.pieces.forEach(function(p){
-      svg+='<rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" fill="'+(p.r.done?'#86efac':'#bfdbfe')+'" stroke="#1e3a8a" stroke-width="'+(3/sc/2)+'"/>';
-      if(p.w*sc>16&&p.h*sc>12)svg+='<text x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h/2)+'" font-size="'+Math.min(13/sc,p.w*0.5,p.h*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#0f172a">'+p.r.n+(p.rot?'↻':'')+'</text>';});
-    var f=document.createElement('figure');f.innerHTML='<figcaption><b>Lövhə '+(i+1)+'</b> · '+b.pieces.length+' parça</figcaption>'+svg+'</svg>';box.appendChild(f);
+      var pw=p.w*sc,ph=p.h*sc,done=p.r.done,cx=p.x+p.w/2,cy=p.y+p.h/2;
+      svg+='<rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" fill="'+(done?'#86efac':'#bfdbfe')+'" stroke="#1e3a8a" stroke-width="'+(2.5/sc)+'"/>';
+      var no=String(p.r.n)+(p.rot?'↻':''),dim=p.r.en+'×'+p.r.uz,vert=ph>pw*1.6&&pw<70;
+      var along=vert?ph:pw,across=vert?pw:ph;
+      var fs=Math.min(22,along/(dim.length*0.6),across/2.6);
+      if(fs>=9){
+        var fu=fs/sc,tr=vert?' transform="rotate(-90 '+cx+' '+cy+')"':'';
+        svg+='<text x="'+cx+'" y="'+(cy-fu*0.55)+'" font-size="'+fu*1.25+'" font-weight="800" text-anchor="middle" dominant-baseline="middle" fill="#0f172a"'+tr+'>'+no+'</text>';
+        svg+='<text x="'+cx+'" y="'+(cy+fu*0.75)+'" font-size="'+fu+'" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#1e293b"'+tr+'>'+dim+'</text>';
+      }else{
+        var f2=Math.min(20,along/(no.length*0.7),across/1.4);
+        if(f2>=8)svg+='<text x="'+cx+'" y="'+cy+'" font-size="'+(f2/sc)+'" font-weight="800" text-anchor="middle" dominant-baseline="middle" fill="#0f172a"'+tr2(vert,cx,cy)+'>'+no+'</text>';
+      }
+    });
+    var f=document.createElement('figure');f.innerHTML='<figcaption><b>Lövhə '+(i+1)+'</b> · '+b.pieces.length+' parça · '+BW+' × '+BH+' mm</figcaption>'+svg+'</svg>';box.appendChild(f);
   });
 }
+function tr2(v,cx,cy){return v?' transform="rotate(-90 '+cx+' '+cy+')"':'';}
 function post(data,cb){
   var fd=new FormData();fd.append('csrf',CSRF);fd.append('t',T);fd.append('s',S);fd.append('k',K);for(var k in data)fd.append(k,data[k]);
   fetch(location.pathname,{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json()}).then(cb).catch(function(){toast('Bağlantı xətası, yenidən cəhd edin',3000)});
