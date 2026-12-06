@@ -26,7 +26,6 @@ function axca_menu(): array {
             ['sikayetler', 'sikayetler.php', 'Müştəri problemləri', 'bi-exclamation-triangle'],
             ['muqavile',   'muqavile_sablon.php', 'Müqavilə şablonu', 'bi-file-earmark-text'],
             ['wa',         'wa_ayar.php', 'WhatsApp mesajları', 'bi-whatsapp'],
-            ['isiq',       null, 'İşıq Pulunu Hesabla','bi-lightbulb'],
         ],
         'İstehsalat (Sex)' => [
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
