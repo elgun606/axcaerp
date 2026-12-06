@@ -22,6 +22,38 @@ function mq_ensure(mysqli $c): bool {
     return $ok = (bool)($a && $b);
 }
 
+/** sifarisler.imza_tesdiq (admin imzasız buraxıb) sütunları. */
+function mq_gate_ensure(mysqli $c): void {
+    static $done = false; if ($done) return; $done = true;
+    foreach ([['imza_tesdiq', 'TINYINT NOT NULL DEFAULT 0'], ['imza_tesdiq_by', 'VARCHAR(80) NULL'], ['imza_tesdiq_at', 'DATETIME NULL']] as [$col, $def]) {
+        $q = $c->query("SHOW COLUMNS FROM sifarisler LIKE '$col'");
+        if ($q && $q->num_rows === 0) $c->query("ALTER TABLE sifarisler ADD COLUMN `$col` $def");
+    }
+}
+
+/**
+ * İstehsala (hesabata) buraxılmayıb? Müqavilə var, imzalanmayıb, admin də təsdiq etməyib və istehsal hələ başlamayıb.
+ * Müqaviləsi olmayan və ya istehsalı artıq başlamış sifarişlərə toxunmur.
+ */
+function mq_blocked(mysqli $c, int $oid): bool {
+    if ($oid <= 0 || !d_table($c, 'sifaris_muqavile')) return false;
+    $m = d_one($c, "SELECT status FROM sifaris_muqavile WHERE sifaris_id=$oid ORDER BY id DESC LIMIT 1");
+    if (!$m || $m['status'] === 'imzalandi') return false;
+    mq_gate_ensure($c);
+    $o = d_one($c, "SELECT imza_tesdiq FROM sifarisler WHERE id=$oid");
+    if (!$o || (int)$o['imza_tesdiq'] === 1) return false;
+    if (d_table($c, 'sifaris_tapshiriq') && d_one($c, "SELECT id FROM sifaris_tapshiriq WHERE sifaris_id=$oid AND status IN ('icrada','bitdi') LIMIT 1")) return false;
+    return true;
+}
+
+/** Admin imzasız buraxır və iş əmrlərini açır. */
+function mq_admin_release(mysqli $c, int $oid, string $by): void {
+    mq_gate_ensure($c);
+    $st = $c->prepare('UPDATE sifarisler SET imza_tesdiq=1, imza_tesdiq_by=?, imza_tesdiq_at=NOW() WHERE id=?');
+    if ($st) { $st->bind_param('si', $by, $oid); $st->execute(); $st->close(); }
+    if (function_exists('tk_advance')) tk_advance($c, $oid);
+}
+
 function mq_placeholders(): array {
     return [
         '{sirket}' => 'Şirkətin adı (Podratçı)', '{musteri}' => 'Müştərinin adı', '{telefon}' => 'Müştərinin telefonu', '{unvan}' => 'Ünvan',
@@ -200,5 +232,6 @@ function mq_sign(mysqli $c, array $m, string $ad, string $png, string $ip, strin
         $nt = $c->prepare("INSERT INTO admin_notifications (type, title, body, link, to_user_id) VALUES ('order_sign', ?, ?, ?, 0)");
         if ($nt) { $ttl = 'Müqavilə imzalandı: ' . $code; $body = "$ad müqaviləni onlayn imzaladı."; $lnk = 'sifaris_bax.php?id=' . (int)$m['sifaris_id']; $nt->bind_param('sss', $ttl, $body, $lnk); $nt->execute(); $nt->close(); }
     }
+    if (function_exists('tk_advance')) tk_advance($c, (int)$m['sifaris_id']);
     return [true, 'Müqavilə imzalandı. Təşəkkür edirik!'];
 }

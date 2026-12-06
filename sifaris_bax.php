@@ -14,6 +14,13 @@ $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1
 if (!$o) { http_response_code(404); axca_layout_start('Sifariş tapılmadı', 'orders'); echo '<div class="card">Sifariş tapılmadı. <a href="sifarisler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
 
 o_prio_ensure($conn);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'imza_ok' && axca_csrf_ok($_POST['csrf'] ?? '')) {
+    if (in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true)) {
+        mq_admin_release($conn, $id, (string)($_SESSION['login'] ?? ''));
+        $_SESSION['bax_flash'] = ['mq', 'Admin təsdiqi qeyd olundu: iş əmrləri ustalara açıldı.'];
+    } else $_SESSION['bax_flash'] = ['mq', 'Bu əməliyyat yalnız admin üçündür.'];
+    header('Location: sifaris_bax.php?id=' . $id); exit;
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'mq_det' && axca_csrf_ok($_POST['csrf'] ?? '')) {
     $mqr = mq_set_details($conn, $id, (string)($_POST['istek'] ?? ''), (string)($_POST['istifade'] ?? ''), !empty($_POST['sekil_on']) ? 1 : 0, (string)($_SESSION['login'] ?? ''));
     $_SESSION['bax_flash'] = ['mq', ($mqr && $mqr['status'] === 'imzalandi') ? 'Müqavilə artıq imzalanıb, dəyişmir.' : 'Detallar müqaviləyə əlavə olundu.'];
@@ -212,6 +219,13 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 <section class="card" style="margin-top:12px">
   <h3 style="margin-top:0"><i class="bi bi-pen"></i> Müqavilə və onlayn imza
     <?php if ($mqSigned): ?><span class="pill" style="background:#dff5e7;color:#116b35">✔ İmzalanıb</span><?php elseif ($mqRow): ?><span class="pill" style="background:#fff1d6;color:#8a5a00">⏳ İmza gözlənilir</span><?php endif; ?></h3>
+  <?php mq_gate_ensure($conn); $mqBlocked = mq_blocked($conn, $id); $mqAdm = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
+        if ($mqBlocked): ?>
+    <div class="warn" style="margin-bottom:10px;background:#fff1d6;color:#8a5a00;border-color:#f2d27a">⏳ Müqavilə imzalanmayıb: iş əmrləri (hesabat və s.) hələ ustalara getmir. Müştəri imzalayanda avtomatik açılır.
+      <?php if ($mqAdm): ?><form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline" onsubmit="return confirm('İmzasız davam edilsin? İş əmrləri ustalara açılacaq.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="imza_ok"><button class="btn" type="submit" style="margin-left:8px">✔ Admin təsdiqi: imzasız davam et</button></form><?php else: ?><b>Yalnız admin imzasız təsdiq edə bilər.</b><?php endif; ?></div>
+  <?php elseif ($mqRow && !$mqSigned && (int)($o['imza_tesdiq'] ?? 0) === 1): ?>
+    <div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">✔ Admin imzasız buraxıb (<?= axca_h($o['imza_tesdiq_by'] ?? '') ?>, <?= axca_h(substr((string)($o['imza_tesdiq_at'] ?? ''), 0, 16)) ?>).</div>
+  <?php endif; ?>
   <?php if ($flashOk && $flashOk[0] === 'mq'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
   <?php if (!$mqRow): ?>
     <div class="muted" style="font-size:13px;margin-bottom:8px">Müqavilə şablondan avtomatik doldurulur (müştəri, məhsul, məbləğ, tarix). Müştəri linkdən oxuyur və telefonunda imzalayır.</div>

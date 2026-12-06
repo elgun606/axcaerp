@@ -353,6 +353,9 @@ function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false)
     $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$orderId")['sifaris_id'] ?? $orderId);
     $rows = d_rows($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId ORDER BY son ASC, sira ASC, id ASC");
     if (!$rows) return;
+    /* müqavilə imzalanmayıb (və admin təsdiqi yoxdur): heç bir addım ustalara açılmır */
+    require_once __DIR__ . '/muqavile_lib.php';
+    if (mq_blocked($c, $orderId)) { $c->query("UPDATE sifaris_tapshiriq SET status='gozleyir' WHERE sifaris_id=$orderId AND status='aktiv'"); return; }
     if (tk_ensure_son_yigim($c, $orderId, $rows)) $rows = d_rows($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId ORDER BY son ASC, sira ASC, id ASC");
     $toActivate = [];
     /* Ortaq son yığım: laminant/MDF son yığım addımı metal, şüşə, CNC, membran və s. bütün digər hissələr bitəndə açılır.

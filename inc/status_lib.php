@@ -11,12 +11,16 @@
  * Slug-lar köhnə sistemlə eynidir (orders.php filtrləri işləməyə davam edir); çatışmayanlar avtomatik yaradılır.
  */
 require_once __DIR__ . '/dash_lib.php';
+require_once __DIR__ . '/muqavile_lib.php';
 require_once __DIR__ . '/station_lib.php';
 require_once __DIR__ . '/kenar_lib.php';
 
 /** slug => [başlıq, scope, nov(iş əmri addımı)] sıra ilə */
 function ss_chain(): array {
     return [
+        'muqavile' => [
+            'muqavile_imza' => ['Müqavilə imzası gözlənilir', 'muqavile', ''],
+        ],
         'laminant' => [
             'laminant_hesabat_teleb'      => ['Laminant hesabat tələb olunur', 'laminant', 'laminant_hesabat'],
             'laminant_kesim'              => ['Laminant kəsim tələb olunur', 'laminant', 'laminant_kesim'],
@@ -151,6 +155,7 @@ function ss_expected(mysqli $c, int $only = 0): array {
     foreach ($by as $oid => $ts) {
         $cur = (string)$ts[0]['status_slug'];
         if (preg_match('/catdirildi|kuryer_qebul/', $cur)) continue; // çatdırılma gedişatı: toxunma
+        if (function_exists('mq_blocked') && mq_blocked($c, (int)$oid)) { if ($cur !== 'muqavile_imza') $out[$oid] = [(string)$ts[0]['kod'], $cur, 'muqavile_imza']; continue; }
         $want = ''; $actives = [];
         foreach ($ts as $t) {
             if ((int)$t['son'] === 1 || $t['status'] === 'bitdi') continue;
