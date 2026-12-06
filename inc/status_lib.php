@@ -39,6 +39,7 @@ function ss_chain(): array {
             'cnc_hesabat_teleb'       => ['CNC hesabat tələb olunur', 'kenar', 'cnc_hesabat'],
             'suse_hesabat_teleb'      => ['Şüşə hesabat tələb olunur', 'kenar', 'suse_hesabat'],
             'membran_hesabat_teleb'   => ['Membran hesabat tələb olunur', 'kenar', 'membran_hesabat'],
+            'kenar_gozlenilir'        => ['Kənar iş gözlənilir', 'kenar', ''],
             'kenar_catdirilma_teleb'  => ['Çatdırılma tələb olunur', 'kenar', ''],
         ],
         'metal' => [
@@ -166,6 +167,7 @@ function ss_expected(mysqli $c, int $only = 0): array {
                 $want = $isMet ? 'metal_catdirilma_teleb' : ($isMdf && !$isLam ? 'mdf_catdirilmaya_hazir' : ($isLam && !$isMdf ? 'laminant_catdirilmaya_hazir' : (array_filter($ts, fn($t) => kn_type_of((string)$t['nov']) !== '') ? 'kenar_catdirilma_teleb' : '')));
             }
         }
+        if ($want === '' && d_table($c, 'kenar_is') && d_one($c, 'SELECT id FROM kenar_is WHERE sifaris_id=' . (int)$oid . " AND status NOT IN ('qebul','legv') LIMIT 1")) $want = 'kenar_gozlenilir';
         if ($want !== '' && $want !== $cur && !in_array($cur, ss_aliases($want), true)) $out[$oid] = [(string)$ts[0]['kod'], $cur, $want];
     }
     return $out;
@@ -194,9 +196,10 @@ function ss_open_steps(mysqli $c, array $oids): array {
     $oids = array_values(array_unique(array_filter(array_map('intval', $oids))));
     if (!$oids || !d_table($c, 'sifaris_tapshiriq')) return [];
     $in = implode(',', $oids); $out = [];
+    $finalAct = [];
     foreach (d_rows($c, "SELECT sifaris_id, nov, ad, status, son FROM sifaris_tapshiriq WHERE sifaris_id IN ($in) AND status IN ('aktiv','icrada') ORDER BY son, sira, id") as $t) {
         $oid = (int)$t['sifaris_id'];
-        if ((int)$t['son'] === 1) { $out[$oid]['catdirilma'] = ['catdirilma', 'Çatdırılma tələb olunur']; continue; }
+        if ((int)$t['son'] === 1) { $finalAct[$oid] = true; continue; }
         $sl = ss_slug_for_nov((string)$t['nov']);
         if ($sl === '' && kn_event_of((string)$t['nov']) !== '') { $out[$oid]['ev_' . $t['nov']] = ['ev_' . $t['nov'], (string)$t['ad']]; continue; }
         if ($sl === '') continue;
@@ -214,6 +217,11 @@ function ss_open_steps(mysqli $c, array $oids): array {
             $t = ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır: sürücü götürməlidir", 'yolda' => "$n yoldadır: sürücü götürdü"][$k['status']] ?? "$n: kənarda";
             $out[$oid]['kn_' . $k['tip']] = ['kn_' . $k['tip'], $t];
         }
+    }
+    /* çatdırılma yalnız kənar iş fabrikə gəlibsə və başqa açıq addım yoxdursa göstərilir */
+    foreach ($finalAct as $oid => $_) {
+        $wait = !empty($out[$oid]) || (d_table($c, 'kenar_is') && d_one($c, "SELECT id FROM kenar_is WHERE sifaris_id=$oid AND status NOT IN ('qebul','legv') LIMIT 1"));
+        if (!$wait) $out[$oid]['catdirilma'] = ['catdirilma', 'Çatdırılma tələb olunur'];
     }
     return array_map('array_values', $out);
 }

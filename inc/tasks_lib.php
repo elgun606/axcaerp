@@ -234,8 +234,20 @@ function tk_kenar_fix_steps(mysqli $c, int $catId): array {
 }
 
 /** Bütün açıq sifarişlərdə: kənar kateqoriya seçilib, amma hesabat tapşırığı yoxdursa yarat (60 san-də bir dəfədən çox yox). */
+function tk_regate_finals(mysqli $c): void {
+    /* kənar iş hələ gəlməyibsə və ya başqa açıq addım varsa, artıq aktiv olmuş çatdırılma tapşırığı geri gözləməyə keçir */
+    $ids = array_column(d_rows($c, "SELECT DISTINCT t.sifaris_id AS id FROM sifaris_tapshiriq t WHERE t.son=1 AND t.status='aktiv' AND (
+        (" . (d_table($c, 'kenar_is') ? "EXISTS (SELECT 1 FROM kenar_is k WHERE k.sifaris_id=t.sifaris_id AND k.status NOT IN ('qebul','legv'))" : '0') . ")
+        OR EXISTS (SELECT 1 FROM sifaris_tapshiriq n WHERE n.sifaris_id=t.sifaris_id AND n.son=0 AND n.status<>'bitdi'))"), 'id');
+    foreach ($ids as $oid) {
+        $c->query("UPDATE sifaris_tapshiriq SET status='gozleyir' WHERE sifaris_id=" . (int)$oid . " AND son=1 AND status='aktiv'");
+        require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, (int)$oid);
+    }
+}
+
 function tk_backfill_kenar(mysqli $c, bool $force = false): int {
     if (!tk_ensure($c) || !function_exists('st_ensure') || !st_ensure($c) || !d_col($c, 'sifarisler', 'kateqoriya_id')) return 0;
+    tk_regate_finals($c);
     if (!$force) { $t = (int)(d_one($c, "SELECT v FROM stansiya_ayar WHERE k='kenar_bf_t'")['v'] ?? 0); if (time() - $t < 60) return 0; }
     $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('kenar_bf_t', '" . time() . "') ON DUPLICATE KEY UPDATE v='" . time() . "'");
     $ids = []; foreach (cat_all($c) as $x) if (array_intersect((array)$x['scopes'], ['cnc', 'suse', 'membran'])) $ids[] = (int)$x['id'];
