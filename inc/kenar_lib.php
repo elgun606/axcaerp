@@ -19,7 +19,9 @@ function kn_types(): array {
 function kn_type_of(string $nov): string {
     if (!str_ends_with($nov, '_hesabat')) return '';
     $t = substr($nov, 0, -8);
-    return isset(kn_types()[$t]) ? $t : '';
+    if (isset(kn_types()[$t])) return $t;
+    foreach (['cnc' => ['cnc'], 'membran' => ['membran'], 'suse' => ['suse', 'sushe', 'sus_', 'guzgu']] as $k => $pre) foreach ($pre as $p) if (strpos($t, $p) === 0) return $k;
+    return '';
 }
 
 function kn_ensure(mysqli $c): bool {

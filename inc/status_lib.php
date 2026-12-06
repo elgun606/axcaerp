@@ -12,6 +12,7 @@
  */
 require_once __DIR__ . '/dash_lib.php';
 require_once __DIR__ . '/station_lib.php';
+require_once __DIR__ . '/kenar_lib.php';
 
 /** slug => [başlıq, scope, nov(iş əmri addımı)] sıra ilə */
 function ss_chain(): array {
@@ -116,7 +117,7 @@ function ss_normalize(mysqli $c): array {
 
 /** İş əmri addımı (nov) -> "bu addım tələb olunur" statusu */
 function ss_slug_for_nov(string $nov): string {
-    if (in_array($nov, ['cnc_hesabat', 'suse_hesabat', 'membran_hesabat'], true)) return $nov . '_teleb';
+    if (($kt = kn_type_of($nov)) !== '') return $kt . '_hesabat_teleb';
     if (str_ends_with($nov, '_hesabat')) { $t = substr($nov, 0, -8); return in_array($t, ['laminant', 'mdf', 'metal'], true) ? $t . '_hesabat_teleb' : ''; }
     if (in_array($nov, ['metal_kesim', 'metal_on_cila', 'metal_qaynaq', 'metal_son_cila', 'metal_son_yigim'], true)) return $nov;
     if ($nov === 'metal_boya' || $nov === 'metal_toz_boya') return 'metal_boya';

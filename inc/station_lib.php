@@ -10,6 +10,7 @@
  * (davamiyyət: köhnə isci_giris_cixis cədvəli); 3) heç kim yoxdursa boş, monitorda PIN ilə giriş olur.
  */
 require_once __DIR__ . '/dash_lib.php';
+require_once __DIR__ . '/kenar_lib.php';
 
 function st_ensure(mysqli $c): bool {
     static $ok = null;
@@ -217,7 +218,7 @@ function st_task_screen(string $nov): ?array {
     if (in_array($nov, ['metal_kesim', 'metal_on_cila', 'metal_qaynaq', 'metal_son_cila', 'metal_son_yigim'], true)) return ['metal.php', 'Mərhələ siyahısını aç', 'Əl ilə bitir'];
     if (st_paint_stage($nov) !== null) return ['boya.php', 'Mərhələni aç', 'Əl ilə bitir'];
     if ($nov === 'metal_hesabat') return ['metal_hesabat.php', 'Metal hesabatını doldur', 'Hesabatsız bitir'];
-    if (in_array($nov, ['cnc_hesabat', 'suse_hesabat', 'membran_hesabat'], true)) return ['kenar_hesabat.php', 'Kənar sifariş hesabatını doldur', 'Hesabatsız bitir'];
+    if (function_exists('kn_type_of') && kn_type_of($nov) !== '') return ['kenar_hesabat.php', 'Kənar sifariş hesabatını doldur', 'Hesabatsız bitir'];
     if ($nov === 'metal_toz_boya') return ['catdirilma.php', 'Sürücü işlərini aç', 'Əl ilə bitir'];
     if (str_contains($nov, 'catdirilma')) return ['catdirilma.php', 'Çatdırılma masasını aç', 'Əl ilə bitir'];
     if (str_ends_with($nov, '_yigim')) return ['yigim.php', 'Yığım təlimatını aç', 'Yığımı əl ilə bitir'];

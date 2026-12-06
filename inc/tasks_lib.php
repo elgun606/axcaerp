@@ -269,13 +269,29 @@ function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false)
     $rows = d_rows($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId ORDER BY son ASC, sira ASC, id ASC");
     if (!$rows) return;
     $toActivate = [];
+    /* Ortaq son yığım: laminant/MDF son yığım addımı metal, şüşə, CNC, membran və s. bütün digər hissələr bitəndə açılır.
+       Bu halda metal öz ayrıca "son yığım" addımını keçir (yığım ortaq mərhələdə edilir). */
+    $joinNov = ['laminant_yigim', 'mdf_son_yigim'];
+    $hasJoin = false; foreach ($rows as $r) if ((int)$r['son'] !== 1 && in_array($r['nov'], $joinNov, true)) $hasJoin = true;
+    if ($hasJoin) foreach ($rows as $k => $r) if ((int)$r['son'] !== 1 && $r['nov'] === 'metal_son_yigim' && $r['status'] === 'gozleyir') {
+        $c->query("UPDATE sifaris_tapshiriq SET status='bitdi' WHERE id=" . (int)$r['id'] . " AND status='gozleyir'"); $rows[$k]['status'] = 'bitdi';
+    }
+    $othersDone = true;
+    if ($hasJoin) {
+        foreach ($rows as $r) if ((int)$r['son'] !== 1 && !in_array($r['nov'], $joinNov, true) && $r['status'] !== 'bitdi') { $othersDone = false; break; }
+        if ($othersDone && d_table($c, 'kenar_is') && d_one($c, "SELECT id FROM kenar_is WHERE sifaris_id=$orderId AND status NOT IN ('qebul','legv') LIMIT 1")) $othersDone = false;
+    }
     $byChain = []; $finals = []; $nonFinalOpen = 0;
     foreach ($rows as $r) {
         if ((int)$r['son'] === 1) { $finals[] = $r; continue; }
         $byChain[(int)$r['kateqoriya_id']][] = $r;
         if ($r['status'] !== 'bitdi') $nonFinalOpen++;
     }
-    foreach ($byChain as $chain) foreach ($chain as $r) { if ($r['status'] === 'bitdi') continue; if ($r['status'] === 'gozleyir') $toActivate[] = $r; break; }
+    foreach ($byChain as $chain) foreach ($chain as $r) {
+        if ($r['status'] === 'bitdi') continue;
+        if ($r['status'] === 'gozleyir' && (!$hasJoin || $othersDone || !in_array($r['nov'], $joinNov, true))) $toActivate[] = $r;
+        break;
+    }
     if ($nonFinalOpen === 0) foreach ($finals as $r) { if ($r['status'] === 'bitdi') continue; if ($r['status'] === 'gozleyir') $toActivate[] = $r; break; }
     foreach ($toActivate as $r) {
         $id = (int)$r['id'];

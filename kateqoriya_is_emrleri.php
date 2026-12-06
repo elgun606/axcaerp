@@ -24,6 +24,9 @@ $presetQrup = ['Metal maşın boyası' => ['metal_boya', 'boya'], 'Metal toz boy
 $presets = [
     'laminant' => ['Laminant hesabat', 'Laminant kəsim', 'Laminant PVS', 'Laminant yığım'],
     'mdf'      => ['MDF hesabat', 'MDF kəsim', 'MDF kənar band', 'MDF ön yığım', 'MDF ön cila', 'MDF ön boya', 'MDF son cila', 'MDF son boya', 'MDF son yığım'],
+    'cnc'      => ['CNC hesabat'],
+    'suse'     => ['Şüşə hesabat'],
+    'membran'  => ['Membran hesabat'],
     'metal'    => ['Metal hesabat', 'Metal kəsim', 'Metal ön cila', 'Metal qaynaq', 'Metal son cila', 'Metal maşın boyası', 'Metal toz boya', 'Metal son yığım'],
 ];
 
