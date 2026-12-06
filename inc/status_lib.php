@@ -221,6 +221,11 @@ function ss_open_steps(mysqli $c, array $oids): array {
             $out[$oid]['kn_' . $k['tip']] = ['kn_' . $k['tip'], $t];
         }
     }
+    /* son yığım / yığım / fabrikdədir mərhələsi açılıbsa, kənar işin köhnə mərhələ yazıları göstərilmir */
+    foreach ($out as $oid => $items) {
+        if (isset($items['son_yigim_teleb']) || isset($items['laminant_yigim']) || isset($items['mdf_son_yigim']) || array_filter(array_keys($items), fn($k) => str_starts_with((string)$k, 'ev_')))
+            foreach (array_keys($items) as $key) if (str_starts_with((string)$key, 'kn_')) unset($out[$oid][$key]);
+    }
     /* çatdırılma yalnız kənar iş fabrikə gəlibsə və başqa açıq addım yoxdursa göstərilir */
     foreach ($finalAct as $oid => $_) {
         $wait = !empty($out[$oid]) || (d_table($c, 'kenar_is') && d_one($c, "SELECT id FROM kenar_is WHERE sifaris_id=$oid AND status NOT IN ('qebul','legv') LIMIT 1"));

@@ -245,3 +245,26 @@ function kn_event_done(mysqli $c, int $oid, string $tip, string $event): void {
     }
     if ($n > 0) { require_once __DIR__ . '/tasks_lib.php'; tk_advance($c, $oid, true); }
 }
+
+
+/**
+ * Addımlar əl ilə bitirilibsə, kənar işin vəziyyətini onlara uyğunlaşdır:
+ *   "Tədarükçü ... təsdiqləməlidir" bitib, amma kənar iş hələ "göndərilib" -> təsdiqlənmiş sayılır
+ *   "Sürücü ... götürməlidir" bitib, amma mal "qəbul" olunmayıb -> fabrikdədir (sürücü işi də bağlanır)
+ */
+function kn_sync_from_tasks(mysqli $c, int $oid): void {
+    static $busy = false; if ($busy || $oid <= 0 || !d_table($c, 'kenar_is')) return;
+    $busy = true;
+    $tasks = d_rows($c, "SELECT nov, kateqoriya_id, status FROM sifaris_tapshiriq WHERE sifaris_id=$oid");
+    $done = []; foreach ($tasks as $t) if ($t['status'] === 'bitdi' && ($e = kn_event_of((string)$t['nov'])) !== '') $done[$e] = true;
+    if ($done) foreach (d_rows($c, "SELECT * FROM kenar_is WHERE sifaris_id=$oid AND status NOT IN ('qebul','legv')") as $k) {
+        if (!empty($done['gotur'])) {
+            $c->query('UPDATE kenar_is SET status=\'qebul\', qebul_at=NOW() WHERE id=' . (int)$k['id']);
+            if ((int)$k['getir_is_id'] > 0) $c->query('UPDATE surucu_isler SET status=\'bitdi\', bitme=NOW() WHERE id=' . (int)$k['getir_is_id'] . " AND status<>'bitdi'");
+        } elseif (!empty($done['tesdiq']) && $k['status'] === 'gonderildi') {
+            $c->query('UPDATE kenar_is SET status=\'tesdiq\', tesdiq_at=NOW() WHERE id=' . (int)$k['id']);
+            kn_make_getir($c, $k, 'Təchizatçı təsdiqi qeyd olundu.', 'sistem');
+        }
+    }
+    $busy = false;
+}

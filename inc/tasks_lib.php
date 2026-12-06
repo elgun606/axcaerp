@@ -349,6 +349,7 @@ function tk_ensure_son_yigim(mysqli $c, int $orderId, array $rows): bool {
 
 function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false): void {
     if (!tk_ensure($c)) return;
+    require_once __DIR__ . '/kenar_lib.php'; kn_sync_from_tasks($c, $orderId);
     $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$orderId")['sifaris_id'] ?? $orderId);
     $rows = d_rows($c, "SELECT * FROM sifaris_tapshiriq WHERE sifaris_id=$orderId ORDER BY son ASC, sira ASC, id ASC");
     if (!$rows) return;
