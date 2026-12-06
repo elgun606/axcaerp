@@ -12,6 +12,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $msg = [false, 'Sessiya xətası, səhifəni yeniləyin.'];
     else {
         $a = (string)($_POST['act'] ?? ''); $mid = (int)($_POST['mid'] ?? 0);
+        if ($a === 'inline') {
+            header('Content-Type: application/json; charset=utf-8'); $f = (string)($_POST['f'] ?? ''); $v = trim((string)($_POST['v'] ?? '')); $v = str_replace(',', '.', $v);
+            if (!is_numeric($v) || (float)$v < 0 || $mid <= 0) { echo json_encode(['ok' => false, 'msg' => 'Düzgün rəqəm yazın.']); exit; }
+            if ($f === 'stok') $r = an_adjust($conn, $mid, 'sayim', (int)round((float)$v), 'Sürətli düzəliş (cədvəldən)', $uid);
+            elseif ($f === 'limit') { $n = (int)round((float)$v); $st = $conn->prepare('UPDATE materiallar SET limit_say=? WHERE id=?'); $st->bind_param('ii', $n, $mid); $st->execute(); $st->close(); $r = [true, 'OK']; }
+            elseif ($f === 'qiymet') { $n = (float)$v; $st = $conn->prepare('UPDATE materiallar SET vahid_qiymet=? WHERE id=?'); $st->bind_param('di', $n, $mid); $st->execute(); $st->close(); $r = [true, 'OK']; }
+            else $r = [false, 'Tanınmadı.'];
+            echo json_encode(['ok' => (bool)$r[0], 'msg' => (string)$r[1]]); exit;
+        }
         if ($a === 'add') {
             $r = an_add_material($conn, (string)($_POST['ad'] ?? ''), (int)($_POST['kat'] ?? 0), (string)($_POST['kat_new'] ?? ''), trim((string)($_POST['olcu'] ?? '')), (string)($_POST['vahid'] ?? 'eded'), (int)($_POST['stok'] ?? 0), (int)($_POST['limit'] ?? 0), (float)str_replace(',', '.', (string)($_POST['qiymet'] ?? '0')), $uid);
             $_SESSION['an_flash'] = [$r[0], $r[0] ? 'Material əlavə olundu.' : $r[1]];
@@ -103,11 +112,11 @@ axca_layout_start('Anbar', 'anbar');
 <?php foreach ($rows as $m): [$sl, $sb, $sf] = $stLab[$m['st']]; $d = $dem[(int)$m['id']] ?? null; ?>
 <tr><td data-l="Material"><b><?= axca_h($m['ad']) ?></b><?= trim((string)($m['olcu'] ?? '')) !== '' ? '<br><small class="muted">' . axca_h($m['olcu']) . '</small>' : '' ?></td>
 <td data-l="Kateqoriya"><?= axca_h($m['kat_ad']) ?></td>
-<td class="n" data-l="Qalıq"><b><?= (int)$m['stok_say'] ?></b></td>
+<td class="n ed" data-l="Qalıq" data-f="stok" data-m="<?= (int)$m['id'] ?>" data-v="<?= (int)$m['stok_say'] ?>" title="Dəyişmək üçün basın"><b><?= (int)$m['stok_say'] ?></b></td>
 <td class="n" data-l="Ayrılıb"><?= $m['res'] > 0 ? '<span title="' . axca_h(implode(', ', array_map(fn($l) => $l['kod'] . ' ×' . $l['need'], $d['lines'] ?? []))) . '">' . (int)$m['res'] . '</span>' : '—' ?></td>
 <td class="n" data-l="Əlçatan"><b style="color:<?= $m['free'] > 0 ? '#166534' : '#991b1b' ?>"><?= (int)$m['free'] ?></b></td>
-<td class="n" data-l="Limit"><?= (int)$m['limit_say'] ?: '—' ?></td>
-<td class="n" data-l="Qiymət"><?= (float)($m['vahid_qiymet'] ?? 0) > 0 ? axca_h(number_format((float)$m['vahid_qiymet'], 2, '.', ' ')) : '—' ?></td>
+<td class="n ed" data-l="Limit" data-f="limit" data-m="<?= (int)$m['id'] ?>" data-v="<?= (int)$m['limit_say'] ?>" title="Dəyişmək üçün basın"><?= (int)$m['limit_say'] ?: '—' ?></td>
+<td class="n ed" data-l="Qiymət" data-f="qiymet" data-m="<?= (int)$m['id'] ?>" data-v="<?= axca_h((string)(float)($m['vahid_qiymet'] ?? 0)) ?>" title="Dəyişmək üçün basın"><?= (float)($m['vahid_qiymet'] ?? 0) > 0 ? axca_h(number_format((float)$m['vahid_qiymet'], 2, '.', ' ')) : '—' ?></td>
 <td data-l="Vəziyyət"><span class="pill" style="background:<?= $sb ?>;color:<?= $sf ?>"><?= $sl ?></span><?= $m['short'] > 0 ? '<br><small style="color:#991b1b">çatmır: ' . (int)$m['short'] . '</small>' : '' ?><?= $m['way'] > 0 ? '<br><small class="muted">yolda: ' . (int)$m['way'] . '</small>' : '' ?></td>
 <td><details><summary style="cursor:pointer;color:var(--accent,#257de0)">Əməliyyat</summary>
   <form method="post" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="adjust"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
@@ -140,4 +149,20 @@ axca_layout_start('Anbar', 'anbar');
     <label>Limit (az qalanda xəbərdar)<input class="inp" type="number" name="limit" min="0" value="0"></label>
     <label>Qiymət ₼<input class="inp" name="qiymet" value="0"></label>
     <button class="btn" type="submit">Əlavə et</button></form></section>
+<style>td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}td.ed input{width:84px;text-align:right}</style>
+<script>
+document.addEventListener('click',function(e){
+  const td=e.target.closest('td.ed'); if(!td||td.querySelector('input')) return;
+  const old=td.dataset.v, inp=document.createElement('input'); inp.className='inp'; inp.type='text'; inp.inputMode='decimal'; inp.value=old; td.innerHTML=''; td.appendChild(inp); inp.focus(); inp.select();
+  let done=false;
+  const restore=()=>{ location.reload(); };
+  const save=async()=>{ if(done) return; done=true;
+    if(inp.value.trim()===String(old)){ restore(); return; }
+    const fd=new FormData(); fd.append('csrf',<?= json_encode(axca_csrf()) ?>); fd.append('act','inline'); fd.append('mid',td.dataset.m); fd.append('f',td.dataset.f); fd.append('v',inp.value);
+    try{ const r=await (await fetch('anbar.php',{method:'POST',body:fd,credentials:'same-origin'})).json(); if(!r.ok){ alert(r.msg||'Xəta'); } }catch(x){ alert('Şəbəkə xətası'); }
+    restore(); };
+  inp.addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ev.preventDefault();save();} if(ev.key==='Escape'){done=true;restore();} });
+  inp.addEventListener('blur',save);
+});
+</script>
 <?php axca_layout_end();
