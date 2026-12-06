@@ -66,6 +66,7 @@ function sc_types(): array {
         'duz_art' => ['Düzəliş (+ borc)',        1, false, 'Səhvi düzəltmək: sürücünün borcu artır'],
         'teslim'  => ['Pul təhvil verdi',        -1, false, 'Sürücünün mənə verdiyi pul'],
         'haqq'    => ['Çatdırılma haqqı',        -1, true,  'Çatdırılma üçün ona hesablanan haqq'],
+        'xerc'    => ['İş xərci (mən ödəyirəm)', -1, false, 'Sürücünün iş üçün öz cibindən çəkdiyi xərc, ona qaytarılır'],
         'bonus'   => ['Bonus',                   -1, false, 'Əlavə mükafat'],
         'duz_az'  => ['Düzəliş (− borc)',        -1, false, 'Səhvi düzəltmək: sürücünün borcu azalır'],
     ];

@@ -54,6 +54,11 @@ function tk_ensure(mysqli $c): bool {
         if ($q && $q->num_rows === 0) $c->query("ALTER TABLE `$t` ADD COLUMN `$col` $def");
     }
     st_ensure($c);
+    // Metal boya: maşın boyası -> Boyaxana masası, toz boya -> Çatdırılma masası (masa seçilməyibsə avtomatik)
+    $bx = d_one($c, "SELECT id FROM stansiyalar WHERE aktiv=1 AND ad LIKE '%boya%' ORDER BY id LIMIT 1");
+    if ($bx) $c->query("UPDATE kateqoriya_is_emrleri SET stansiya_id=" . (int)$bx['id'] . " WHERE nov='metal_boya' AND stansiya_id=0");
+    $cd = d_one($c, "SELECT id FROM stansiyalar WHERE aktiv=1 AND ad LIKE '%tdırılma%' ORDER BY id LIMIT 1");
+    if ($cd) $c->query("UPDATE kateqoriya_is_emrleri SET stansiya_id=" . (int)$cd['id'] . " WHERE nov='metal_toz_boya' AND stansiya_id=0");
     // şablonda sonradan masa seçilibsə, hələ bitməmiş mövcud tapşırıqlar da həmin masaya düşsün
     if ($a && $b) {
         // şablon silinib yenidən yaradılıbsa (id dəyişib), eyni kateqoriya + eyni ad (slug) ilə tap

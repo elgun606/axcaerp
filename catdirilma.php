@@ -12,6 +12,8 @@ axca_guard_session();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/surucu_lib.php';
+require_once __DIR__ . '/inc/surucu_is_lib.php';
+require_once __DIR__ . '/inc/tasks_lib.php';
 
 $isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
 $sid = (int)($_GET['s'] ?? ($_POST['s'] ?? 0)); $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
@@ -32,7 +34,8 @@ if ($key !== '') {
 
 // masada daxil olan şəxs özü sürücüdür (monitor: PIN ilə girən usta; admin: öz hesabı varsa)
 $meDrv = $kiosk ? sc_driver_for_user($conn, $actor, $by) : (int)(d_one($conn, "SELECT id FROM surucular WHERE user_id=$actor AND aktiv=1 LIMIT 1")['id'] ?? 0);
-$tab = in_array(($_GET['tab'] ?? $_POST['tab'] ?? ''), ['hazir', 'hazirlanir', 'yolda', 'catdi'], true) ? (string)($_GET['tab'] ?? $_POST['tab']) : 'hazir';
+$tab = in_array(($_GET['tab'] ?? $_POST['tab'] ?? ''), ['hazir', 'hazirlanir', 'yolda', 'catdi', 'isler'], true) ? (string)($_GET['tab'] ?? $_POST['tab']) : ((int)($_GET['t'] ?? 0) > 0 && d_one($conn, 'SELECT id FROM sifaris_tapshiriq WHERE id=' . (int)$_GET['t'] . " AND nov='metal_toz_boya'") ? 'isler' : 'hazir');
+si_ensure($conn);
 $q = trim((string)($_GET['q'] ?? ''));
 $today = date('Y-m-d');
 $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : date('Y-m-d', strtotime('-6 days'));
@@ -57,6 +60,22 @@ if ($isPost) {
         $res = sc_deliver($conn, (int)($_POST['lid'] ?? 0), o_float($_POST['got'] ?? 0), 0, $actor, $by);
     } elseif ($do === 'qayitdi') {
         $res = sc_return($conn, (int)($_POST['lid'] ?? 0), (string)($_POST['why'] ?? ''));
+    } elseif ($do === 'is_yarat') {
+        $res = $isStaff ? si_create($conn, (string)($_POST['tip'] ?? ''), (string)($_POST['basliq'] ?? ''), (string)($_POST['yer'] ?? ''), (string)($_POST['sifaris'] ?? ''), (int)($_POST['surucu'] ?? 0), (string)($_POST['tarix'] ?? ''), (string)($_POST['qeyd'] ?? ''), $by) : [false, 'İşi yalnız admin verə bilər.'];
+        $tab = 'isler';
+    } elseif ($do === 'is_gotur') {
+        $res = si_take($conn, (int)($_POST['iid'] ?? 0), $kiosk ? $meDrv : ((int)($_POST['surucu'] ?? 0) ?: $meDrv)); $tab = 'isler';
+    } elseif ($do === 'is_bitdi') {
+        $res = si_done($conn, (int)($_POST['iid'] ?? 0), o_float($_POST['xerc'] ?? 0), (string)($_POST['note'] ?? ''), $by); $tab = 'isler';
+    } elseif ($do === 'is_legv') {
+        $res = $isStaff ? si_cancel($conn, (int)($_POST['iid'] ?? 0)) : [false, 'Bunu yalnız admin edə bilər.']; $tab = 'isler';
+    } elseif ($do === 'toz_apar' || $do === 'toz_getir') {
+        $tid = (int)($_POST['tid'] ?? 0);
+        $ok0 = d_one($conn, "SELECT id FROM sifaris_tapshiriq WHERE id=$tid AND nov='metal_toz_boya' LIMIT 1");
+        if (!$ok0) $res = [false, 'Tapşırıq tapılmadı.'];
+        elseif ($do === 'toz_apar') $res = tk_action($conn, $tid, 'start', $actor, true);
+        else $res = tk_action($conn, $tid, 'finish', $actor, true);
+        $tab = 'isler';
     } elseif ($do === 'geri_al') {
         $res = $isStaff ? sc_undo($conn, (int)($_POST['lid'] ?? 0)) : [false, 'Bunu yalnız admin edə bilər.'];
     }
@@ -165,10 +184,12 @@ if ($kiosk) {
   <div class="card kpi"><div class="l">Hazırlanır</div><div class="v"><?= count($prep) ?></div><div class="d">istehsalda</div></div>
 </div>
 
+<?php $siOpenN = si_open($conn); $tozN = si_toz_tasks($conn); ?>
 <div class="cdtabs">
   <a class="<?= $tab === 'hazir' ? 'on' : '' ?>" href="<?= axca_h(cd_url(['tab' => 'hazir'])) ?>"><i class="bi bi-box-seam"></i> Hazırdır <b><?= count($ready) ?></b></a>
   <a class="<?= $tab === 'yolda' ? 'on' : '' ?>" href="<?= axca_h(cd_url(['tab' => 'yolda'])) ?>"><i class="bi bi-truck"></i> Yolda <b><?= count($road) ?></b></a>
   <a class="<?= $tab === 'hazirlanir' ? 'on' : '' ?>" href="<?= axca_h(cd_url(['tab' => 'hazirlanir'])) ?>"><i class="bi bi-hourglass-split"></i> Hazırlanır <b><?= count($prep) ?></b></a>
+  <a class="<?= $tab === 'isler' ? 'on' : '' ?>" href="<?= axca_h(cd_url(['tab' => 'isler'])) ?>"><i class="bi bi-clipboard-check"></i> Sürücü işləri <b><?= count($siOpenN) + count($tozN) ?></b></a>
   <a class="<?= $tab === 'catdi' ? 'on' : '' ?>" href="<?= axca_h(cd_url(['tab' => 'catdi'])) ?>"><i class="bi bi-check2-circle"></i> Çatdırıldı <b><?= count($done) ?></b></a>
 </div>
 
@@ -207,6 +228,9 @@ if ($kiosk) {
     </div>
   </form>
   <?php endif; ?>
+
+<?php elseif ($tab === 'isler'): ?>
+  <?php include __DIR__ . '/inc/surucu_is_view.php'; ?>
 
 <?php elseif ($tab === 'yolda'): ?>
   <?php if (!$road): ?><div class="card empty">Yolda sifariş yoxdur.</div><?php endif; $lastD = null;
