@@ -34,6 +34,11 @@ function ss_chain(): array {
             'mdf_son_yigim'          => ['MDF son yığım tələb olunur', 'mdf', 'mdf_son_yigim'],
             'mdf_catdirilmaya_hazir' => ['MDF çatdırılma tələb olunur', 'mdf', ''],
         ],
+        'kenar' => [
+            'cnc_hesabat_teleb'       => ['CNC hesabat tələb olunur', 'kenar', 'cnc_hesabat'],
+            'suse_hesabat_teleb'      => ['Şüşə hesabat tələb olunur', 'kenar', 'suse_hesabat'],
+            'membran_hesabat_teleb'   => ['Membran hesabat tələb olunur', 'kenar', 'membran_hesabat'],
+        ],
         'metal' => [
             'metal_hesabat_teleb'     => ['Metal hesabat tələb olunur', 'metal', 'metal_hesabat'],
             'metal_kesim'             => ['Metal kəsim tələb olunur', 'metal', 'metal_kesim'],
@@ -111,6 +116,7 @@ function ss_normalize(mysqli $c): array {
 
 /** İş əmri addımı (nov) -> "bu addım tələb olunur" statusu */
 function ss_slug_for_nov(string $nov): string {
+    if (in_array($nov, ['cnc_hesabat', 'suse_hesabat', 'membran_hesabat'], true)) return $nov . '_teleb';
     if (str_ends_with($nov, '_hesabat')) { $t = substr($nov, 0, -8); return in_array($t, ['laminant', 'mdf', 'metal'], true) ? $t . '_hesabat_teleb' : ''; }
     if (in_array($nov, ['metal_kesim', 'metal_on_cila', 'metal_qaynaq', 'metal_son_cila', 'metal_son_yigim'], true)) return $nov;
     if ($nov === 'metal_boya' || $nov === 'metal_toz_boya') return 'metal_boya';
@@ -139,11 +145,13 @@ function ss_expected(mysqli $c, int $only = 0): array {
     foreach ($by as $oid => $ts) {
         $cur = (string)$ts[0]['status_slug'];
         if (preg_match('/catdirildi|kuryer_qebul/', $cur)) continue; // çatdırılma gedişatı: toxunma
-        $want = '';
+        $want = ''; $actives = [];
         foreach ($ts as $t) {
             if ((int)$t['son'] === 1 || $t['status'] === 'bitdi') continue;
-            if (in_array($t['status'], ['aktiv', 'icrada'], true)) { $want = ss_slug_for_nov((string)$t['nov']); if ($want !== '') break; }
+            if (in_array($t['status'], ['aktiv', 'icrada'], true)) { $sl = ss_slug_for_nov((string)$t['nov']); if ($sl !== '') { $actives[] = $sl; if ($want === '') $want = $sl; } }
         }
+        /* eyni anda bir neçə şey tələb olunursa, cari status onlardan biridirsə toxunma */
+        foreach ($actives as $sl) if ($sl === $cur || in_array($cur, ss_aliases($sl), true)) { $want = $cur; break; }
         if ($want === '') {
             $open = array_filter($ts, fn($t) => (int)$t['son'] !== 1 && $t['status'] !== 'bitdi');
             $fin = array_filter($ts, fn($t) => (int)$t['son'] === 1);
@@ -172,4 +180,41 @@ function ss_auto_once(mysqli $c): void {
 function ss_sync_order(mysqli $c, int $oid): void {
     $x = ss_expected($c, $oid);
     if (isset($x[$oid])) ss_set($c, $oid, $x[$oid][2]);
+}
+
+
+/**
+ * Sifarişdə İNDİ eyni anda tələb olunan bütün addımlar (hər kateqoriya zənciri paralel gedir).
+ * Qaytarır: [oid => [[slug, başlıq], ...]]. Məs. Metal kəsim + Laminant kəsim + CNC hesabat.
+ */
+function ss_open_steps(mysqli $c, array $oids): array {
+    $oids = array_values(array_unique(array_filter(array_map('intval', $oids))));
+    if (!$oids || !d_table($c, 'sifaris_tapshiriq')) return [];
+    $in = implode(',', $oids); $out = [];
+    foreach (d_rows($c, "SELECT sifaris_id, nov, status, son FROM sifaris_tapshiriq WHERE sifaris_id IN ($in) AND status IN ('aktiv','icrada') ORDER BY son, sira, id") as $t) {
+        $oid = (int)$t['sifaris_id'];
+        if ((int)$t['son'] === 1) { $out[$oid]['catdirilma'] = ['catdirilma', 'Çatdırılma tələb olunur']; continue; }
+        $sl = ss_slug_for_nov((string)$t['nov']);
+        if ($sl === '') continue;
+        $d = ss_def($sl);
+        $out[$oid][$sl] = [$sl, $d ? $d[0] : $sl];
+    }
+    /* kənar sifarişlər: hesabat verilib, təchizatçıdan gözlənilir */
+    if (d_table($c, 'kenar_is')) {
+        $lbl = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'];
+        foreach (d_rows($c, "SELECT sifaris_id, tip, status FROM kenar_is WHERE sifaris_id IN ($in) AND status NOT IN ('qebul','legv') ORDER BY id") as $k) {
+            $n = $lbl[$k['tip']] ?? 'Kənar'; $oid = (int)$k['sifaris_id'];
+            $t = ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır: sürücü götürməlidir"][$k['status']] ?? "$n: kənarda";
+            $out[$oid]['kn_' . $k['tip']] = ['kn_' . $k['tip'], $t];
+        }
+    }
+    return array_map('array_values', $out);
+}
+
+/** Bir sifarişin açıq addımlarını pill kimi göstər (yalnız 2 və daha çox olanda əlavə pill-lər). */
+function ss_open_pills(array $steps, string $primarySlug = ''): string {
+    if (count($steps) < 2) return '';
+    $h = '';
+    foreach ($steps as $st) $h .= '<span class="pill" style="background:#fff4e0;color:#8a4b00;border:1px solid #f2d27a;font-weight:600;white-space:normal">' . htmlspecialchars((string)$st[1], ENT_QUOTES, 'UTF-8') . '</span> ';
+    return '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px" title="Eyni anda tələb olunur">' . $h . '</div>';
 }

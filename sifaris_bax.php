@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/status_lib.php';
 
 $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
@@ -156,7 +157,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <a class="btn ghost" href="sifarisler.php"><i class="bi bi-arrow-left"></i> Sifarişlər</a>
   <h1 style="margin:0">Sifariş <?= axca_h($code) ?></h1>
-  <?= o_pill((string)($o['status_slug'] ?? ''), $stMap) ?>
+  <?php $os = ss_open_steps($conn, [$id])[$id] ?? []; echo count($os) >= 2 ? ss_open_pills($os) : o_pill((string)($o['status_slug'] ?? ''), $stMap); ?>
   <?php if (($o['order_type'] ?? '') === 'ready'): ?><span class="tag">Hazır</span><?php elseif (($o['order_type'] ?? '') === 'custom'): ?><span class="tag alt">Xüsusi</span><?php endif; ?>
 </div>
 

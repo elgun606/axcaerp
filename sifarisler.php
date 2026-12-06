@@ -80,6 +80,7 @@ $off = ($page - 1) * $PER;
 $rows = d_rows($conn, "SELECT t.* FROM ($inner) t $outerW ORDER BY t.id DESC LIMIT $PER OFFSET $off");
 
 $stMap = o_status_map($conn);
+$openSteps = ss_open_steps($conn, array_column($rows, 'id'));
 $catNames = [];
 if (d_table($conn, 'kateqoriyalar')) foreach (d_rows($conn, 'SELECT id, ad FROM kateqoriyalar') as $r) $catNames[(int)$r['id']] = (string)$r['ad'];
 
@@ -163,7 +164,7 @@ axca_layout_start('Sifarişlər', 'orders');
           <?= axca_h($o['ad'] !== '' ? $o['ad'] : '—') ?><?= (int)$o['miqdar'] > 1 ? ' × ' . (int)$o['miqdar'] : '' ?>
           <?php if ($kn): ?><br><small class="muted"><?= axca_h(implode(', ', $kn)) ?></small><?php endif; ?>
         </td>
-        <td data-l="Status"><?= o_pill($o['st'], $stMap) ?></td>
+        <td data-l="Status"><?php $os = $openSteps[(int)$o['id']] ?? []; if (count($os) >= 2): echo ss_open_pills($os); else: echo o_pill($o['st'], $stMap); endif; ?></td>
         <td class="n" data-l="Məbləğ"><?= axca_h(d_money($tot)) ?></td>
         <td class="n" data-l="Ödənilən"><?= axca_h(d_money($paid)) ?></td>
         <td class="n" data-l="Qalıq"><b style="color:var(<?= $left > 0.009 ? '--bad' : '--good' ?>)"><?= $left > 0.009 ? axca_h(d_money($left)) : '✓ ödənilib' ?></b></td>
