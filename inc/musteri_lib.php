@@ -15,14 +15,23 @@ function cu_key(string $phone): string {
 function cu_ensure(mysqli $c): bool {
     static $ok = null; if ($ok !== null) return $ok;
     $q = [
-        "CREATE TABLE IF NOT EXISTS musteri_profil (tel9 VARCHAR(12) PRIMARY KEY, ad VARCHAR(160) NULL, qeyd TEXT NULL, token VARCHAR(40) NULL, created_at DATETIME NULL, UNIQUE KEY tk (token))",
-        "CREATE TABLE IF NOT EXISTS musteri_seviye (id INT AUTO_INCREMENT PRIMARY KEY, ad VARCHAR(60) NOT NULL, min_say INT NOT NULL DEFAULT 1, endirim DECIMAL(5,2) NOT NULL DEFAULT 0, hediyye VARCHAR(255) NOT NULL DEFAULT '', reng VARCHAR(9) NOT NULL DEFAULT '#64748b')",
-        "CREATE TABLE IF NOT EXISTS musteri_ball (id INT AUTO_INCREMENT PRIMARY KEY, tel9 VARCHAR(12) NOT NULL, say INT NOT NULL, sebeb VARCHAR(255) NOT NULL DEFAULT '', sifaris_id INT NOT NULL DEFAULT 0, user_login VARCHAR(80) NOT NULL DEFAULT '', created_at DATETIME NULL, KEY t (tel9))",
-        "CREATE TABLE IF NOT EXISTS musteri_hediyye (id INT AUTO_INCREMENT PRIMARY KEY, tel9 VARCHAR(12) NOT NULL, aciqlama VARCHAR(255) NOT NULL, sifaris_id INT NOT NULL DEFAULT 0, user_login VARCHAR(80) NOT NULL DEFAULT '', created_at DATETIME NULL, KEY t (tel9))",
-        "CREATE TABLE IF NOT EXISTS musteri_mesaj (id INT AUTO_INCREMENT PRIMARY KEY, tel9 VARCHAR(12) NOT NULL, sifaris_id INT NOT NULL DEFAULT 0, kim VARCHAR(8) NOT NULL, metn TEXT NOT NULL, oxundu TINYINT NOT NULL DEFAULT 0, user_login VARCHAR(80) NOT NULL DEFAULT '', created_at DATETIME NULL, KEY t (tel9), KEY o (kim, oxundu))",
-        "CREATE TABLE IF NOT EXISTS musteri_ayar (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255) NOT NULL DEFAULT '')",
+        "CREATE TABLE IF NOT EXISTS musteri_profil (tel9 VARCHAR(12) PRIMARY KEY, ad VARCHAR(160) NULL, qeyd TEXT NULL, token VARCHAR(40) NULL, created_at DATETIME NULL, UNIQUE KEY tk (token)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS musteri_seviye (id INT AUTO_INCREMENT PRIMARY KEY, ad VARCHAR(60) NOT NULL, min_say INT NOT NULL DEFAULT 1, endirim DECIMAL(5,2) NOT NULL DEFAULT 0, hediyye VARCHAR(255) NOT NULL DEFAULT '', reng VARCHAR(9) NOT NULL DEFAULT '#64748b') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS musteri_ball (id INT AUTO_INCREMENT PRIMARY KEY, tel9 VARCHAR(12) NOT NULL, say INT NOT NULL, sebeb VARCHAR(255) NOT NULL DEFAULT '', sifaris_id INT NOT NULL DEFAULT 0, user_login VARCHAR(80) NOT NULL DEFAULT '', created_at DATETIME NULL, KEY t (tel9)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS musteri_hediyye (id INT AUTO_INCREMENT PRIMARY KEY, tel9 VARCHAR(12) NOT NULL, aciqlama VARCHAR(255) NOT NULL, sifaris_id INT NOT NULL DEFAULT 0, user_login VARCHAR(80) NOT NULL DEFAULT '', created_at DATETIME NULL, KEY t (tel9)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS musteri_mesaj (id INT AUTO_INCREMENT PRIMARY KEY, tel9 VARCHAR(12) NOT NULL, sifaris_id INT NOT NULL DEFAULT 0, kim VARCHAR(8) NOT NULL, metn TEXT NOT NULL, oxundu TINYINT NOT NULL DEFAULT 0, user_login VARCHAR(80) NOT NULL DEFAULT '', created_at DATETIME NULL, KEY t (tel9), KEY o (kim, oxundu)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS musteri_ayar (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255) NOT NULL DEFAULT '') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     ];
     $all = true; foreach ($q as $sql) if (!$c->query($sql)) $all = false;
+    // Əvvəlki versiyada cədvəllər serverin standart (latin1) kodlaşdırması ilə yaranıb: Azərbaycan hərfləri '?' olurdu. utf8mb4-ə çeviririk.
+    foreach (['musteri_profil', 'musteri_seviye', 'musteri_ball', 'musteri_hediyye', 'musteri_mesaj', 'musteri_ayar'] as $tb) {
+        $cl = d_one($c, "SELECT TABLE_COLLATION AS cl FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='$tb'");
+        if ($cl && stripos((string)$cl['cl'], 'utf8mb4') !== 0) $c->query("ALTER TABLE `$tb` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    }
+    // Standart səviyyə adları artıq '?' ilə yazılıbsa düzəlt
+    foreach ([1 => 'Yeni müştəri', 2 => 'Təkrar müştəri', 5 => 'Daimi müştəri'] as $mn => $nm) {
+        $q = $c->prepare("UPDATE musteri_seviye SET ad=? WHERE min_say=? AND ad LIKE '%?%'"); if ($q) { $q->bind_param('si', $nm, $mn); $q->execute(); $q->close(); }
+    }
     if ($all && !d_one($c, 'SELECT id FROM musteri_seviye LIMIT 1')) {
         foreach ([['Yeni müştəri', 1, 0, '', '#64748b'], ['Təkrar müştəri', 2, 3, '', '#2563eb'], ['Daimi müştəri', 5, 5, '', '#16a34a'], ['VIP', 10, 8, '', '#d97706']] as [$a, $m, $e, $h, $r]) {
             $st = $c->prepare('INSERT INTO musteri_seviye (ad, min_say, endirim, hediyye, reng) VALUES (?,?,?,?,?)'); $st->bind_param('sidss', $a, $m, $e, $h, $r); $st->execute(); $st->close();
