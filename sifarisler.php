@@ -128,8 +128,25 @@ if (d_table($conn, 'kenar_is')) {
 asort($overdue); arsort($overdue); arsort($stuck);
 $fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun'], true) ? (string)$_GET['f'] : '';
 
+/* ---- aylıq bölgü: yaradılan / əvvəlki aydan qalan / təhvil verilən ---- */
+$ay = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['ay'] ?? '')) ? (string)$_GET['ay'] : date('Y-m');
+$mf = in_array(($_GET['m'] ?? ''), ['yeni', 'qalan', 'teslim'], true) ? (string)$_GET['m'] : '';
+$mStart = $ay . '-01'; $mEnd = date('Y-m-d', strtotime($mStart . ' +1 month'));
+$delivAt = [];
+if (d_table($conn, 'sifaris_tapshiriq')) foreach (d_rows($conn, "SELECT t.sifaris_id AS id, MAX(t.bitme) AS d FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id=t.sifaris_id WHERE 1=1$delOnly GROUP BY t.sifaris_id HAVING SUM(t.status<>'bitdi')=0 AND MAX(t.bitme) IS NOT NULL") as $r) $delivAt[(int)$r['id']] = (string)$r['d'];
+$mSet = ['yeni' => [], 'qalan' => [], 'teslim' => []];
+foreach (d_rows($conn, "SELECT s.id, DATE(s.tarix) AS d FROM sifarisler s WHERE 1=1$delOnly") as $r) {
+    $id = (int)$r['id']; $cd = (string)$r['d'];
+    if ($cd >= $mStart && $cd < $mEnd) $mSet['yeni'][] = $id;
+    if ($cd !== '' && $cd < $mStart && (isset($act[$id]) || (isset($delivAt[$id]) && substr($delivAt[$id], 0, 10) >= $mStart))) $mSet['qalan'][] = $id;
+}
+foreach ($delivAt as $id => $d) { $dd = substr($d, 0, 10); if ($dd >= $mStart && $dd < $mEnd) $mSet['teslim'][] = $id; }
+$azAy = ['01' => 'Yanvar', '02' => 'Fevral', '03' => 'Mart', '04' => 'Aprel', '05' => 'May', '06' => 'İyun', '07' => 'İyul', '08' => 'Avqust', '09' => 'Sentyabr', '10' => 'Oktyabr', '11' => 'Noyabr', '12' => 'Dekabr'];
+$ayName = fn(string $ym) => ($azAy[substr($ym, 5, 2)] ?? $ym) . ' ' . substr($ym, 0, 4);
+
 /* ---- filtrlər ---- */
-$w = "1=1" . ($arx ? "$delOnly AND s.arxiv=1" : $del);
+$w = "1=1" . ($arx ? "$delOnly AND s.arxiv=1" : ($mf !== '' ? $delOnly : $del));
+if ($mf !== '') $w .= $mSet[$mf] ? ' AND s.id IN (' . implode(',', array_map('intval', $mSet[$mf])) . ')' : ' AND 0';
 if ($fl !== '') {
     $pool = $fl === 'aktiv' ? array_keys($act) : ($fl === 'gec' ? array_keys($overdue) : ($fl === 'dayan' ? array_keys($stuck) : array_keys($dueToday)));
     $w .= $pool ? ' AND s.id IN (' . implode(',', array_map('intval', $pool)) . ')' : ' AND 0';
@@ -255,7 +272,20 @@ axca_layout_start('Sifarişlər', 'orders');
 </div>
 <?php endif; ?>
 
+<div class="card" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  <b><i class="bi bi-calendar3"></i> Ay:</b>
+  <select onchange="location.href=this.value" aria-label="Ay">
+    <?php for ($i = 0; $i < 13; $i++): $ym = date('Y-m', strtotime(date('Y-m-01') . " -$i month")); ?>
+      <option value="<?= axca_h(qs(['ay' => $ym, 'p' => ''])) ?>" <?= $ym === $ay ? 'selected' : '' ?>><?= axca_h($ayName($ym)) ?></option>
+    <?php endfor; ?>
+  </select>
+  <a class="chip <?= $mf === 'yeni' ? 'on' : '' ?>" href="<?= axca_h(qs(['m' => $mf === 'yeni' ? '' : 'yeni', 'ay' => $ay, 'p' => ''])) ?>"><?= axca_h($ayName($ay)) ?>-da yaradılan <b><?= count($mSet['yeni']) ?></b></a>
+  <a class="chip <?= $mf === 'qalan' ? 'on' : '' ?>" href="<?= axca_h(qs(['m' => $mf === 'qalan' ? '' : 'qalan', 'ay' => $ay, 'p' => ''])) ?>">Əvvəlki aylardan qalan <b><?= count($mSet['qalan']) ?></b></a>
+  <a class="chip <?= $mf === 'teslim' ? 'on' : '' ?>" href="<?= axca_h(qs(['m' => $mf === 'teslim' ? '' : 'teslim', 'ay' => $ay, 'p' => ''])) ?>"><?= axca_h($ayName($ay)) ?>-da təhvil verilən <b><?= count($mSet['teslim']) ?></b></a>
+</div>
+
 <form method="get" action="sifarisler.php" class="card filterbar">
+  <?php if ($mf !== ''): ?><input type="hidden" name="m" value="<?= axca_h($mf) ?>"><input type="hidden" name="ay" value="<?= axca_h($ay) ?>"><?php endif; ?>
   <?php if ($fl !== ''): ?><input type="hidden" name="f" value="<?= axca_h($fl) ?>"><?php endif; ?>
   <input type="search" name="q" value="<?= axca_h($q) ?>" placeholder="Axtar: kod, müştəri, telefon, məhsul, ünvan…" class="grow">
   <?php if ($hasStatus && $stOptions): ?>
@@ -276,7 +306,7 @@ axca_layout_start('Sifarişlər', 'orders');
   <?php if ($debtOnly): ?><input type="hidden" name="borc" value="1"><?php endif; ?>
   <?php if ($katF > 0): ?><input type="hidden" name="kat" value="<?= $katF ?>"><span class="tag">Kateqoriya: <?= axca_h($catNames[$katF] ?? $katF) ?></span><?php endif; ?>
   <button type="submit" class="btn">Axtar</button>
-  <?php if ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0 || $fl !== ''): ?>
+  <?php if ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0 || $fl !== '' || $mf !== ''): ?>
     <a href="sifarisler.php" class="btn ghost">Təmizlə</a>
   <?php endif; ?>
 </form>
