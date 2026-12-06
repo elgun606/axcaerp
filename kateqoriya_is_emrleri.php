@@ -27,6 +27,7 @@ $presets = [
     'cnc'      => ['CNC hesabat'],
     'suse'     => ['Şüşə hesabat'],
     'membran'  => ['Membran hesabat'],
+    'shpon'    => ['Şpon hesabat'],
     'metal'    => ['Metal hesabat', 'Metal kəsim', 'Metal ön cila', 'Metal qaynaq', 'Metal son cila', 'Metal maşın boyası', 'Metal toz boya', 'Metal son yığım'],
 ];
 

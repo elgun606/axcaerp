@@ -12,15 +12,19 @@ function kn_types(): array {
         'cnc'     => ['CNC', 'cnc_apar', 'cnc_getir'],
         'suse'    => ['Şüşə / güzgü', 'detal_apar', 'sushe_getir'],
         'membran' => ['Membran', 'detal_apar', 'membran_getir'],
+        'shpon'   => ['Şpon', 'detal_apar', 'shpon_getir'],
     ];
 }
 
 /** nov (məs. "cnc_hesabat") -> növ açarı və ya '' */
+/** növ açarı => qısa ad (statuslarda {n}) */
+function kn_type_names(): array { return ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran', 'shpon' => 'Şpon']; }
+
 function kn_type_of(string $nov): string {
     if (!str_ends_with($nov, '_hesabat')) return '';
     $t = substr($nov, 0, -8);
     if (isset(kn_types()[$t])) return $t;
-    foreach (['cnc' => ['cnc'], 'membran' => ['membran'], 'suse' => ['suse', 'sushe', 'sus_', 'guzgu']] as $k => $pre) foreach ($pre as $p) if (strpos($t, $p) === 0) return $k;
+    foreach (['cnc' => ['cnc'], 'membran' => ['membran'], 'suse' => ['suse', 'sushe', 'sus_', 'guzgu'], 'shpon' => ['shpon', 'spon']] as $k => $pre) foreach ($pre as $p) if (strpos($t, $p) === 0) return $k;
     return '';
 }
 
@@ -162,7 +166,7 @@ function kn_ensure_bolme(mysqli $c): void {
     static $done = false; if ($done) return; $done = true;
     if (!d_table($c, 'hesabat_bolmeleri') || !d_col($c, 'hesabat_bolmeleri', 'slug')) return;
     $ad = d_pick($c, 'hesabat_bolmeleri', ['ad', 'title', 'name']);
-    foreach (['cnc' => 'CNC', 'suse' => 'Şüşə / güzgü', 'membran' => 'Membran'] as $slug => $name) {
+    foreach (['cnc' => 'CNC', 'suse' => 'Şüşə / güzgü', 'membran' => 'Membran', 'shpon' => 'Şpon'] as $slug => $name) {
         if (d_one($c, "SELECT id FROM hesabat_bolmeleri WHERE LOWER(slug)='$slug' LIMIT 1")) continue;
         $cols = ['slug']; $vals = ["'$slug'"];
         if ($ad !== '') { $cols[] = $ad; $vals[] = "'" . $c->real_escape_string($name) . "'"; }
@@ -196,24 +200,32 @@ function kn_label_defaults(): array {
     ];
 }
 
-function kn_label(mysqli $c, string $key, string $n = ''): string {
+function kn_label(mysqli $c, string $key, string $n = '', string $tip = ''): string {
     static $db = null;
     if ($db === null) {
         $db = [];
-        $c->query("CREATE TABLE IF NOT EXISTS kenar_status_ad (k VARCHAR(20) NOT NULL PRIMARY KEY, ad VARCHAR(160) NOT NULL DEFAULT '') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $c->query("CREATE TABLE IF NOT EXISTS kenar_status_ad (k VARCHAR(40) NOT NULL PRIMARY KEY, ad VARCHAR(160) NOT NULL DEFAULT '') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $col = d_one($c, "SHOW COLUMNS FROM kenar_status_ad LIKE 'k'");
+        if ($col && stripos((string)$col['Type'], 'varchar(20)') !== false) $c->query('ALTER TABLE kenar_status_ad MODIFY k VARCHAR(40) NOT NULL');
+        $rows = d_rows($c, 'SELECT k, ad FROM kenar_status_ad');
+        /* köhnə (növsüz) yazılar şüşə üçün yazılmışdı: şüşəyə köçür */
+        foreach ($rows as $r) if (strpos((string)$r['k'], '.') === false && $r['k'] !== 'yigim') {
+            $c->query("INSERT IGNORE INTO kenar_status_ad (k, ad) VALUES ('suse." . $c->real_escape_string((string)$r['k']) . "', '" . $c->real_escape_string((string)$r['ad']) . "')");
+            $c->query("DELETE FROM kenar_status_ad WHERE k='" . $c->real_escape_string((string)$r['k']) . "'");
+        }
         foreach (d_rows($c, 'SELECT k, ad FROM kenar_status_ad') as $r) if (trim((string)$r['ad']) !== '') $db[(string)$r['k']] = (string)$r['ad'];
     }
-    $t = $db[$key] ?? (kn_label_defaults()[$key][1] ?? $key);
+    $t = ($tip !== '' ? ($db[$tip . '.' . $key] ?? null) : null) ?? ($db[$key] ?? (kn_label_defaults()[$key][1] ?? $key));
     return str_replace('{n}', $n, $t);
 }
 
 /** Kənar bölmənin mətn statusu (mətnlər kenar_status_ad cədvəlindən) */
 function kn_bolme_status(mysqli $c, int $oid, string $slug): string {
-    $n = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'][$slug] ?? '';
+    $n = kn_type_names()[$slug] ?? '';
     if ($n === '') return '';
     $k = d_one($c, "SELECT status FROM kenar_is WHERE sifaris_id=$oid AND tip='" . $c->real_escape_string($slug) . "' AND status<>'legv' ORDER BY id DESC LIMIT 1");
-    if (!$k) return kn_label($c, 'hesabat', $n);
-    return kn_label($c, (string)$k['status'], $n);
+    if (!$k) return kn_label($c, 'hesabat', $n, $slug);
+    return kn_label($c, (string)$k['status'], $n, $slug);
 }
 
 

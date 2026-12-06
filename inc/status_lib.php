@@ -39,6 +39,7 @@ function ss_chain(): array {
             'cnc_hesabat_teleb'       => ['CNC hesabat tələb olunur', 'kenar', 'cnc_hesabat'],
             'suse_hesabat_teleb'      => ['Şüşə hesabat tələb olunur', 'kenar', 'suse_hesabat'],
             'membran_hesabat_teleb'   => ['Membran hesabat tələb olunur', 'kenar', 'membran_hesabat'],
+            'shpon_hesabat_teleb'     => ['Şpon hesabat tələb olunur', 'kenar', 'shpon_hesabat'],
             'son_yigim_teleb'         => ['Son yığım tələb olunur', 'kenar', 'son_yigim'],
             'kenar_gozlenilir'        => ['Kənar iş gözlənilir', 'kenar', ''],
             'kenar_catdirilma_teleb'  => ['Çatdırılma tələb olunur', 'kenar', ''],
@@ -98,7 +99,7 @@ function ss_set(mysqli $c, int $oid, string $slug): bool {
 function ss_init_order(mysqli $c, int $oid, array $scopes): void {
     foreach ($scopes as $s) {
         $b = function_exists('wf_base_scope') ? wf_base_scope((string)$s) : (string)$s;
-        if (in_array($b, ['laminant', 'mdf', 'metal', 'cnc', 'suse', 'membran'], true)) { ss_set($c, $oid, $b . '_hesabat_teleb'); return; }
+        if (in_array($b, ['laminant', 'mdf', 'metal', 'cnc', 'suse', 'membran', 'shpon'], true)) { ss_set($c, $oid, $b . '_hesabat_teleb'); return; }
     }
 }
 
@@ -206,7 +207,7 @@ function ss_open_steps(mysqli $c, array $oids): array {
         if ($sl === '' && kn_event_of((string)$t['nov']) === 'fabrik') { $out[$oid]['ev_' . $t['nov']] = ['ev_' . $t['nov'], (string)$t['ad']]; continue; }
         if ($sl === '') continue;
         $d = ss_def($sl); $ttl = $d ? $d[0] : $sl;
-        if (($kt = kn_type_of((string)$t['nov'])) !== '') $ttl = kn_label($c, 'hesabat', ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'][$kt] ?? 'Kənar');
+        if (($kt = kn_type_of((string)$t['nov'])) !== '') $ttl = kn_label($c, 'hesabat', kn_type_names()[$kt] ?? 'Kənar', $kt);
         elseif ($sl === 'son_yigim_teleb') $ttl = kn_label($c, 'yigim');
         $out[$oid][$sl] = [$sl, $ttl];
     }
@@ -214,10 +215,10 @@ function ss_open_steps(mysqli $c, array $oids): array {
     $hasEv = [];
     foreach (d_rows($c, "SELECT DISTINCT sifaris_id, nov FROM sifaris_tapshiriq WHERE sifaris_id IN ($in)") as $t) if (kn_event_of((string)$t['nov']) !== '') $hasEv[(int)$t['sifaris_id']] = true;
     if (d_table($c, 'kenar_is')) {
-        $lbl = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'];
+        $lbl = kn_type_names();
         foreach (d_rows($c, "SELECT sifaris_id, tip, status FROM kenar_is WHERE sifaris_id IN ($in) AND status NOT IN ('qebul','legv') ORDER BY id") as $k) {
             $n = $lbl[$k['tip']] ?? 'Kənar'; $oid = (int)$k['sifaris_id'];
-            $t = kn_label($c, (string)$k['status'], $n);
+            $t = kn_label($c, (string)$k['status'], $n, (string)$k['tip']);
             $out[$oid]['kn_' . $k['tip']] = ['kn_' . $k['tip'], $t];
         }
     }

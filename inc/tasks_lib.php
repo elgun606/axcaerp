@@ -222,7 +222,7 @@ function tk_kenar_fix_steps(mysqli $c, int $catId): array {
     $cat = null; foreach (cat_all($c) as $x) if ((int)$x['id'] === $catId) { $cat = $x; break; }
     if (!$cat) return [];
     $made = [];
-    foreach (['cnc' => 'CNC hesabat', 'suse' => 'Şüşə hesabat', 'membran' => 'Membran hesabat'] as $sc => $ad) {
+    foreach (['cnc' => 'CNC hesabat', 'suse' => 'Şüşə hesabat', 'membran' => 'Membran hesabat', 'shpon' => 'Şpon hesabat'] as $sc => $ad) {
         if (!in_array($sc, (array)$cat['scopes'], true)) continue;
         $has = false; foreach (d_rows($c, "SELECT nov, ad FROM kateqoriya_is_emrleri WHERE kateqoriya_id=$catId") as $r) if (kn_type_of((string)($r['nov'] !== '' ? $r['nov'] : tk_slug((string)$r['ad']))) === $sc) { $has = true; break; }
         if ($has) continue;
@@ -250,7 +250,7 @@ function tk_backfill_kenar(mysqli $c, bool $force = false): int {
     tk_regate_finals($c);
     if (!$force) { $t = (int)(d_one($c, "SELECT v FROM stansiya_ayar WHERE k='kenar_bf_t'")['v'] ?? 0); if (time() - $t < 60) return 0; }
     $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('kenar_bf_t', '" . time() . "') ON DUPLICATE KEY UPDATE v='" . time() . "'");
-    $ids = []; foreach (cat_all($c) as $x) if (array_intersect((array)$x['scopes'], ['cnc', 'suse', 'membran'])) $ids[] = (int)$x['id'];
+    $ids = []; foreach (cat_all($c) as $x) if (array_intersect((array)$x['scopes'], ['cnc', 'suse', 'membran', 'shpon'])) $ids[] = (int)$x['id'];
     if (!$ids) return 0;
     $cond = implode(' OR ', array_map(fn($i) => "FIND_IN_SET($i, REPLACE(s.kateqoriya_id,' ',''))>0", $ids));
     $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';

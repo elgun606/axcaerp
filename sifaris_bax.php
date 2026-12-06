@@ -326,7 +326,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <?php if ($bolme): ?>
   <section class="card"><h3>Bölmələr üzrə status</h3>
     <?php foreach ($bolme as $b): ?>
-      <div class="kv"><span><?= axca_h($b['ad']) ?></span><b><?php $kt = in_array($b['bslug'] ?? '', ['cnc', 'suse', 'membran'], true) ? kn_bolme_status($conn, (int)$id, $b['bslug']) : ''; echo $kt !== '' ? '<span class="pill" style="background:var(--border);color:var(--text)">' . axca_h($kt) . '</span>' : o_pill((string)$b['st'], $stMap); ?></b></div>
+      <div class="kv"><span><?= axca_h($b['ad']) ?></span><b><?php $kt = isset(kn_type_names()[$b['bslug'] ?? '']) ? kn_bolme_status($conn, (int)$id, $b['bslug']) : ''; echo $kt !== '' ? '<span class="pill" style="background:var(--border);color:var(--text)">' . axca_h($kt) . '</span>' : o_pill((string)$b['st'], $stMap); ?></b></div>
     <?php endforeach; ?>
   </section>
   <?php endif; ?>

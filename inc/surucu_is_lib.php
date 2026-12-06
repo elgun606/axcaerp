@@ -31,6 +31,7 @@ function si_types(): array {
         'cnc_getir'     => ['CNC-dən hazır detal gətir',                 'bi-box-arrow-in-down',  'Haradan (CNC yeri)'],
         'sushe_getir'   => ['Şüşədən detal gətir',                       'bi-box-arrow-in-down',  'Haradan (şüşə ustası)'],
         'membran_getir' => ['Membran gətir',                             'bi-box-arrow-in-down',  'Haradan'],
+        'shpon_getir'   => ['Şpon gətir',                                'bi-box-arrow-in-down',  'Haradan'],
         'material_getir'=> ['Laminant / MDF gətir',                      'bi-box-arrow-in-down',  'Haradan (təchizatçı)'],
         'detal_apar'    => ['Detalları təchizatçıya apar',           'bi-box-arrow-up-right', 'Haraya (təchizatçı)'],
         'diger'         => ['Digər iş',                                  'bi-clipboard-check',    'Harada'],
