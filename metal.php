@@ -101,12 +101,24 @@ if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri')) {
 }
 $total = count($rows); $done = count(array_filter($rows, fn($r) => (string)$r['st'] === $DONEV));
 $pieces = array_sum(array_map(fn($r) => (int)$r['adet'], $rows));
-/* çubuq planı (kəsim üçün): profil üzrə 6 m, mişar 3 mm */
-$barTxt = [];
-if ($stg === $STAGES['metal_kesim']) {
-    $by = []; foreach ($rows as $r) for ($i = 0; $i < (int)$r['adet'] && $i < 3000; $i++) $by[(string)$r['profil']][] = (int)$r['uzunluq'] * 10;
-    foreach ($by as $pf => $list) { rsort($list); $bins = []; foreach ($list as $p) { $ok = false; foreach ($bins as &$b) if ($b >= $p + 3) { $b -= $p + 3; $ok = true; break; } unset($b); if (!$ok) $bins[] = 6000 - $p - 3; } $barTxt[] = $pf . ': ' . count($bins) . ' çubuq (6 m)'; }
+/* çubuq planı: hesabatdakı çubuq uzunluğu və mişar qalınlığı ilə (yoxdursa 6 m / 3 mm) */
+$plan = []; $sumLen = 0.0; $sumBars = 0; $sumLeft = 0.0; $sumMk = 0; $bl = 6000; $kf = 3; $rowBar = [];
+foreach ($extra as $e) { if (!empty($e['cubuq_mm'])) { $bl = (int)$e['cubuq_mm']; $kf = (int)($e['mishar_mm'] ?? 3); break; } }
+$by = [];
+foreach ($rows as $r) {
+    $sumLen += (float)$r['uzunluq'] * (int)$r['adet'] / 100; if ((int)$r['matkap'] === 1) $sumMk += (int)$r['adet'];
+    for ($i = 0; $i < (int)$r['adet'] && $i < 3000; $i++) $by[(string)$r['profil']][] = [(int)round((float)$r['uzunluq'] * 10), (int)$r['id']];
 }
+foreach ($by as $pf => $list) {
+    usort($list, fn($a, $b) => $b[0] <=> $a[0]); $bins = []; $big = 0;
+    foreach ($list as $pc) { $p = $pc[0]; if ($p > $bl) { $big++; continue; } $ok = false;
+        foreach ($bins as $bi => &$b) if ($b['left'] >= $p + $kf) { $b['left'] -= $p + $kf; $b['p'][] = $p; $rowBar[$pc[1]][$bi + 1] = true; $ok = true; break; } unset($b);
+        if (!$ok) { $bins[] = ['left' => $bl - $p - $kf, 'p' => [$p]]; $rowBar[$pc[1]][count($bins)] = true; } }
+    $left = array_sum(array_map(fn($b) => max(0, $b['left']), $bins)) / 1000;
+    $plan[$pf] = ['bins' => $bins, 'big' => $big, 'left' => $left, 'pcs' => count($list)];
+    $sumBars += count($bins); $sumLeft += $left;
+}
+$ordPf = array_keys($plan);
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 ?><!DOCTYPE html>
 <html lang="az"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?= $h($title) ?></title>
@@ -125,9 +137,29 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
   <div class="card"><b style="font-size:19px"><?= $h($task['pname'] !== '' ? $task['pname'] : 'Sifariş ' . $task['kod']) ?></b>
     <span class="muted"><?= $h($task['musteri_adi']) ?><?= trim((string)$task['metal_rengi']) !== '' ? ' · metal rəngi: ' . $h($task['metal_rengi']) : '' ?><?= trim((string)$task['laminant_rengi']) !== '' ? ' · laminant: ' . $h($task['laminant_rengi']) : '' ?></span>
     <div class="muted" style="margin-top:6px"><?= $h($hint) ?></div>
-    <?php if ($barTxt): ?><div style="margin-top:8px"><?php foreach ($barTxt as $b): ?><span class="tag a"><?= $h($b) ?></span><?php endforeach; ?></div><?php endif; ?>
+    <?php if ($stg === $STAGES['metal_kesim'] && $rows): ?>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <span class="tag a" style="font-size:15px"><?= $pieces ?> parça</span>
+      <span class="tag" style="font-size:15px">cəmi <?= number_format($sumLen, 2, '.', '') ?> m metal</span>
+      <span class="tag" style="font-size:15px"><?= $sumBars ?> çubuq × <?= rtrim(rtrim(number_format($bl / 1000, 2, '.', ''), '0'), '.') ?> m = <?= number_format($sumBars * $bl / 1000, 1, '.', '') ?> m götürülür</span>
+      <span class="tag" style="font-size:15px">qalıq <?= number_format($sumLeft, 2, '.', '') ?> m</span>
+      <?php if ($sumMk): ?><span class="tag m" style="font-size:15px"><?= $sumMk ?> parça matkap</span><?php endif; ?>
+      <span class="tag" style="font-size:15px">mişar <?= $kf ?> mm</span>
+    </div>
+    <?php endif; ?>
     <?php if (trim((string)$task['aciqlama']) !== ''): ?><details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Sifariş qeydi</summary><div style="white-space:pre-wrap;margin-top:6px"><?= $h(trim((string)$task['aciqlama'])) ?></div></details><?php endif; ?>
     <div class="pb" style="margin-top:10px"><i id="pbar" style="width:<?= $total ? round($done / $total * 100) : 0 ?>%"></i></div></div>
+<?php if ($stg === $STAGES['metal_kesim'] && $plan): ?>
+  <div class="card"><b style="font-size:18px">Çubuq planı</b> <span class="muted">(<?= rtrim(rtrim(number_format($bl / 1000, 2, '.', ''), '0'), '.') ?> m çubuq, mişar <?= $kf ?> mm)</span>
+  <?php $cl = ['#93c5fd', '#86efac', '#fde68a', '#fca5a5', '#c4b5fd']; foreach ($plan as $pf => $pl): ?>
+    <div style="margin-top:12px"><b><?= $h($pf) ?></b> · <?= count($pl['bins']) ?> çubuq · <?= $pl['pcs'] ?> parça · qalıq <?= number_format($pl['left'], 2, '.', '') ?> m<?php if ($pl['big']): ?> <span style="color:#b91c1c">(<?= $pl['big'] ?> parça çubuqdan uzundur)</span><?php endif; ?></div>
+    <?php foreach (array_slice($pl['bins'], 0, 40) as $bi => $b): ?>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:4px"><span class="muted" style="width:34px;font-size:13px">#<?= $bi + 1 ?></span>
+        <div style="flex:1;display:flex;height:22px;border-radius:6px;background:#e2e8f0;overflow:hidden"><?php foreach ($b['p'] as $k => $pv): ?><i title="<?= $pv ?> mm" style="width:<?= ($pv + $kf) / $bl * 100 ?>%;background:<?= $cl[$k % 5] ?>;border-right:2px solid #fff;font:700 11px/22px system-ui;text-align:center;overflow:hidden;font-style:normal;white-space:nowrap"><?= round($pv / 10, 1) ?></i><?php endforeach; ?></div>
+        <span class="muted" style="width:105px;font-size:13px;text-align:right;white-space:nowrap">qalıq <?= number_format(max(0, $b['left']) / 1000, 2, '.', '') ?> m</span></div>
+    <?php endforeach; if (count($pl['bins']) > 40): ?><div class="muted">… və daha <?= count($pl['bins']) - 40 ?> çubuq</div><?php endif; ?>
+  <?php endforeach; ?></div>
+<?php endif; ?>
 <?php if (!$rows): ?>
   <div class="card">Bu sifariş üçün metal hesabatı sətirləri tapılmadı. <?php if (!$readonly): ?>Əgər mərhələ hesabatsız bitirilməlidirsə, aşağıdakı düyməni basın.<?php endif; ?></div>
 <?php endif; ?>
@@ -135,7 +167,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
   <div class="card piece<?= $isDone ? ' done' : '' ?>" data-id="<?= (int)$r['id'] ?>">
     <div class="no"><?= $i + 1 ?></div>
     <div><div class="big"><?= $h($r['profil']) ?> · <?= $h($r['uzunluq']) ?> sm <span class="muted" style="font-size:19px">× <?= (int)$r['adet'] ?></span></div>
-      <div><?php if (!empty($ex['qeyd'])): ?><b><?= $h($ex['qeyd']) ?></b> <?php endif; ?><?php if ((int)($ex['bucaq'] ?? 90) === 45): ?><span class="tag a">45° kəsim</span><?php endif; ?><?php if ((int)$r['matkap'] === 1): ?><span class="tag m">Matkap deşik</span><?php endif; ?></div></div>
+      <div><?php if (!empty($ex['qeyd'])): ?><b><?= $h($ex['qeyd']) ?></b> <?php endif; ?><?php if ((int)($ex['bucaq'] ?? 90) === 45): ?><span class="tag a">45° kəsim</span><?php endif; ?><span class="tag"><?= number_format((float)$r['uzunluq'] * (int)$r['adet'] / 100, 2, '.', '') ?> m cəmi</span><?php if ($stg === $STAGES['metal_kesim'] && !empty($rowBar[(int)$r['id']])): ?><span class="tag a">çubuq #<?= $h(implode(', #', array_keys($rowBar[(int)$r['id']]))) ?></span><?php endif; ?><?php if ((int)$r['matkap'] === 1): ?><span class="tag m">Matkap deşik</span><?php endif; ?></div></div>
     <div><?php if ($readonly): ?><?= $isDone ? '<span class="tag">✔ ' . $h($btnTxt) . '</span>' : '' ?><?php elseif ($isDone): ?><button class="btn o sm" data-undo="<?= (int)$r['id'] ?>">Geri al</button><?php else: ?><button class="btn" data-done="<?= (int)$r['id'] ?>">✔ <?= $h($btnTxt) ?></button><?php endif; ?></div>
   </div>
 <?php endforeach; ?>

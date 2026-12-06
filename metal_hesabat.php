@@ -49,7 +49,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $pf = mb_substr(trim((string)($r['profil'] ?? '')), 0, 40); $mm = (int)round((float)($r['uz'] ?? 0) * 10); $ad = (int)($r['adet'] ?? 0);
             if ($pf === '' || $mm < 1 || $mm > 12000 || $ad < 1 || $ad > 999) continue;
             $items[] = ['profil' => $pf, 'uzunluq_mm' => $mm, 'uzunluk' => (int)round($mm / 10), 'adet' => $ad, 'matkap' => !empty($r['matkap']) ? 1 : 0,
-                'bucaq' => ((string)($r['bucaq'] ?? '90')) === '45' ? 45 : 90, 'qeyd' => mb_substr(trim((string)($r['q'] ?? '')), 0, 200)];
+                'cubuq_mm' => max(500, min(12000, (int)($r['blen'] ?? 6000))), 'mishar_mm' => max(0, min(20, (int)($r['kerf'] ?? 3))), 'bucaq' => ((string)($r['bucaq'] ?? '90')) === '45' ? 45 : 90, 'qeyd' => mb_substr(trim((string)($r['q'] ?? '')), 0, 200)];
         }
         $qeyd = mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 1000); $oid = (int)$task['sifaris_id'];
         if (!$items) $postErr = 'Ən azı bir kəsim sətri əlavə edin.';
@@ -195,7 +195,7 @@ $('draftdel').onclick=function(){if(confirm('Qaralama və bütün sətirlər sil
 $('send').onclick=function(){
   if(!rows.length){alert('Ən azı bir kəsim sətri əlavə edin.');return;}
   var t=totals();if(!confirm(rows.length+' sıra, cəmi '+t.p+' parça ('+t.m.toFixed(1)+' m) hesabatı göndərilsin və tapşırıq bitirilsin?'))return;
-  $('items').value=JSON.stringify(rows);try{localStorage.removeItem(KEY)}catch(e){}$('f').submit();
+  var bl0=+$('blen').value||6000,kf0=Math.max(0,+$('kerf').value||0);$('items').value=JSON.stringify(rows.map(function(r){return Object.assign({},r,{blen:bl0,kerf:kf0});}));try{localStorage.removeItem(KEY)}catch(e){}$('f').submit();
 };
 try{var d=JSON.parse(localStorage.getItem(KEY)||'null');if(d&&d.rows&&d.rows.length){rows=d.rows;$('blen').value=d.blen||'6000';$('kerf').value=d.kerf||3;$('qeyd').value=d.q||'';if(d.prof){var c=document.querySelector('#pchips .chip[data-p="'+d.prof+'"]');if(c)c.click();$('pcustom').value=d.pc||'';}$('vmsg').textContent='Yarımçıq qaralama bərpa olundu ('+rows.length+' sıra).';}}catch(e){}
 refresh();
