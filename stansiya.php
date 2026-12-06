@@ -11,6 +11,7 @@ require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
+require_once __DIR__ . '/inc/isemri_lib.php';
 
 $sid = (int)($_GET['s'] ?? 0); $key = (string)($_GET['k'] ?? '');
 $all = tk_ensure($conn) ? st_all($conn) : [];
@@ -44,6 +45,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             else { $_SESSION['st_fail'] = (int)($_SESSION['st_fail'] ?? 0) + 1; if ($_SESSION['st_fail'] >= 5) { $_SESSION['st_lock'] = time() + 60; $_SESSION['st_fail'] = 0; } $flash = [false, 'PIN səhvdir və ya bu masaya aid deyil.']; }
         }
     } elseif ($do === 'logout') { unset($_SESSION['st_pin'][$sid]); $flash = [true, 'Çıxış edildi.']; }
+    elseif ($do === 'problem') {
+        $tid = (int)($_POST['id'] ?? 0); $t = d_one($conn, "SELECT stansiya_id FROM sifaris_tapshiriq WHERE id=$tid");
+        if (!$t || (int)$t['stansiya_id'] !== $sid) $flash = [false, 'Bu tapşırıq bu masaya aid deyil.'];
+        elseif ($workerId <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun.'];
+        else $flash = ie_problem_add($conn, $tid, $workerId, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'));
+    }
     elseif (in_array($do, ['start', 'finish'], true)) {
         $tid = (int)($_POST['id'] ?? 0);
         $t = d_one($conn, "SELECT stansiya_id FROM sifaris_tapshiriq WHERE id=$tid");
@@ -70,6 +77,10 @@ $rows = d_rows($conn, "SELECT t.*, s.prioritet AS prio, s.sifaris_id AS kod, s.a
     ORDER BY FIELD(t.status,'icrada','aktiv','gozleyir'), s.prioritet DESC, t.sifaris_id ASC, t.sira ASC LIMIT 60");
 $work = array_values(array_filter($rows, fn($r) => $r['status'] !== 'gozleyir'));
 $next = array_values(array_filter($rows, fn($r) => $r['status'] === 'gozleyir'));
+ie_ensure($conn); $probs = ie_open_problems($conn, array_map(fn($r) => (int)$r['id'], $rows));
+$wGroups = []; foreach ($work as $r) $wGroups[(int)$r['sifaris_id']][] = $r;
+$nGroups = []; foreach ($next as $r) $nGroups[(int)$r['sifaris_id']][] = $r;
+$cntRun = count(array_filter($work, fn($r) => $r['status'] === 'icrada')); $cntGo = count($work) - $cntRun;
 
 /* bu günkü iş: bu masada, işçi üzrə */
 $todaySec = 0; $todayN = 0;
@@ -87,104 +98,113 @@ $t0 = $workerId > 0 && isset($present[$workerId]) ? substr($present[$workerId], 
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#0b1220;color:#e8edf5;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:18px}
-.top{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:16px 24px;background:#111a2e;border-bottom:1px solid #22304d}
-.top h1{margin:0;font-size:28px}
-.clock{margin-left:auto;font-size:34px;font-variant-numeric:tabular-nums;font-weight:700}
-.who{display:flex;align-items:center;gap:14px;padding:14px 24px;background:#0f1a31;border-bottom:1px solid #22304d;flex-wrap:wrap}
-.av{width:58px;height:58px;border-radius:50%;background:#257de0;display:grid;place-items:center;font-size:26px;font-weight:700}
-.av.none{background:#475569}
-.who b{font-size:26px;display:block}
-.who small{color:#94a3b8;font-size:14px}
-.stat{margin-left:auto;text-align:right;color:#94a3b8;font-size:15px}.stat b{font-size:22px;color:#e8edf5;display:inline}
-.main{padding:20px 24px;display:grid;gap:16px;max-width:1300px;margin:0 auto}
-.task{background:#14203a;border:2px solid #22304d;border-radius:18px;padding:20px}
-.task.run{border-color:#257de0;background:#10294d}
-.task.go{border-color:#f47230}
-.task h2{margin:0;font-size:30px}
-.meta{color:#b8c4d8;margin-top:8px;line-height:1.5}
-.pill{display:inline-block;padding:3px 12px;border-radius:999px;font-size:14px;font-weight:700;vertical-align:middle}
-.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.big{border:0;border-radius:14px;padding:18px 34px;font-size:26px;font-weight:700;cursor:pointer;color:#fff;min-width:220px}
-.start{background:#16a34a}.fin{background:#dc2626}
-.next{opacity:.8;border-style:dashed}
-.next h3{margin:0;font-size:20px}
-.warn{background:#3a2a10;color:#fcd9a0;border:1px solid #7a5a1f;border-radius:14px;padding:16px 18px}
-.flash{padding:12px 18px;border-radius:12px;font-weight:600}
-.ok{background:#12351f;color:#8de5ae}.err{background:#3a1515;color:#ffb4b4}
-.pin{display:flex;gap:10px;align-items:center}
-.pin input{font-size:26px;padding:12px 16px;width:200px;border-radius:12px;border:2px solid #334566;background:#0b1220;color:#fff;text-align:center;letter-spacing:6px}
-.pin button,.sm{border:0;border-radius:12px;padding:14px 22px;font-size:20px;font-weight:700;background:#334566;color:#fff;cursor:pointer}
-h4{margin:6px 0 0;color:#94a3b8;font-weight:600;font-size:16px;text-transform:uppercase;letter-spacing:.5px}
+:root{--bg:#0b1220;--card:#131d33;--line:#243251;--mut:#94a3b8;--tx:#e8edf5;--blue:#257de0;--green:#16a34a;--red:#dc2626;--org:#f47230}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px}
+.bar{display:flex;align-items:center;gap:12px;padding:8px 16px;background:#101a2f;border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;z-index:5}
+.bar h1{margin:0;font-size:20px;white-space:nowrap}
+.av{width:38px;height:38px;border-radius:50%;background:var(--blue);display:grid;place-items:center;font-size:18px;font-weight:700;flex:none}.av.none{background:#475569}
+.wn{line-height:1.15}.wn b{font-size:16px;display:block}.wn small{color:var(--mut);font-size:12px}
+.today{color:var(--mut);font-size:13px;line-height:1.15;text-align:right}.today b{color:var(--tx);font-size:16px}
+.clock{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.sp{flex:1}
+.pinf{display:flex;gap:6px;align-items:center}
+.pinf input{font-size:16px;padding:7px 10px;width:96px;border-radius:9px;border:1px solid #334566;background:var(--bg);color:#fff;text-align:center;letter-spacing:3px}
+.btn{border:0;border-radius:10px;padding:8px 14px;font-size:14px;font-weight:700;background:#334566;color:#fff;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.main{padding:12px 16px 30px;display:grid;gap:12px;max-width:1100px;margin:0 auto}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:14px;color:var(--mut)}.chip b{color:var(--tx);font-size:16px}
+.flash{padding:9px 14px;border-radius:10px;font-weight:600;font-size:15px}.ok{background:#12351f;color:#8de5ae}.err{background:#3a1515;color:#ffb4b4}
+.warn{background:#3a2a10;color:#fcd9a0;border:1px solid #7a5a1f;border-radius:10px;padding:10px 14px;font-size:14px}
+.sec{margin:6px 0 0;color:var(--mut);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.6px}
+.og{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.og.run{border-color:var(--blue)}.og.go{border-color:var(--org)}
+.oh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:10px 14px;background:rgba(255,255,255,.03);border-bottom:1px solid var(--line)}
+.oh .code{font-size:20px;font-weight:800}.oh .pn{color:#cbd5e6}.oh .sp2{color:var(--mut);font-size:13px}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;vertical-align:middle;color:#fff;white-space:nowrap}
+.tr{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}.tr:first-of-type{border-top:0}
+.tr .nm{font-size:19px;font-weight:700;flex:1;min-width:180px}
+.tr .nm small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-top:2px}
+.big{border:0;border-radius:12px;padding:12px 26px;font-size:20px;font-weight:800;cursor:pointer;color:#fff;min-width:150px;text-decoration:none;text-align:center;display:inline-block}
+.start{background:var(--green)}.fin{background:var(--red)}.scr{background:var(--blue)}
+.tim{font-variant-numeric:tabular-nums;font-size:15px;color:#9ec5ff}.tim.late{color:#ff9d9d;font-weight:700}
+.dt{padding:0 14px 10px;font-size:13px;color:#b8c4d8}.dt summary{cursor:pointer;color:var(--mut)}
+.dt .im{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.dt img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.pb{margin:0 14px 10px;border:1px solid #7a2a2a;background:#3a1515;border-radius:10px;padding:7px 12px;font-size:13px;color:#ffc9c9}
+.pf{padding:0 14px 10px}.pf summary{cursor:pointer;color:#f0a0a0;font-size:13px}.pf form{display:grid;gap:6px;margin-top:6px;max-width:460px}
+.pf select,.pf textarea{font:inherit;font-size:14px;padding:7px 9px;border-radius:8px;border:1px solid #334566;background:var(--bg);color:#fff}
+.nx{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);font-size:14px;color:#c4cfe2}.nx:first-of-type{border-top:0}
+.empty{text-align:center;padding:36px 16px;background:var(--card);border:1px dashed var(--line);border-radius:14px;color:var(--mut)}
+.empty i{font-size:40px}.empty h2{margin:8px 0 2px;color:var(--tx);font-size:22px}
+@media(max-width:640px){.big{width:100%}.bar h1{font-size:17px}.tr .nm{font-size:17px}}
 </style></head><body>
-<div class="top">
-  <i class="bi bi-display" style="font-size:34px;color:#257de0"></i>
-  <h1><?= axca_h($st['ad']) ?></h1>
-  <div class="clock" id="clk"><?= date('H:i') ?></div>
-</div>
-<div class="who">
+<div class="bar">
+  <i class="bi bi-display" style="font-size:24px;color:var(--blue)"></i><h1><?= axca_h($st['ad']) ?></h1>
   <div class="av <?= $workerId ? '' : 'none' ?>"><?= $workerId ? axca_h(mb_strtoupper(mb_substr($wName, 0, 1))) : '?' ?></div>
-  <div>
-    <?php if ($workerId): ?><b><?= axca_h($wName) ?></b><small><?= axca_h($srcLabel) ?><?= $t0 ? ' · giriş ' . $t0 : '' ?></small>
-    <?php else: ?><b>Usta təyin olunmayıb</b><small>Bu gün bu masanın heç bir işçisi işə gəlməyib. PIN ilə daxil olun.</small><?php endif; ?>
-  </div>
-  <?php if ($workerId): ?><div class="stat">Bu gün bu masada<br><b><?= axca_h(st_dur($todaySec)) ?></b> · <?= $todayN ?> iş</div><?php endif; ?>
-  <form method="post" class="pin" style="<?= $workerId ? 'margin-left:12px' : 'margin-left:auto' ?>">
-    <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="pin">
-    <input type="password" name="pin" inputmode="numeric" autocomplete="off" placeholder="PIN" maxlength="16">
-    <button type="submit"><?= $workerId ? 'Dəyiş' : 'Daxil ol' ?></button>
-  </form>
-  <?php if ($pinUid): ?><form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="logout"><button class="sm" type="submit">Çıxış</button></form><?php endif; ?>
+  <div class="wn"><?php if ($workerId): ?><b><?= axca_h($wName) ?></b><small><?= axca_h($srcLabel) ?><?= $t0 ? ' · giriş ' . $t0 : '' ?></small><?php else: ?><b>Usta yoxdur</b><small>PIN ilə daxil olun</small><?php endif; ?></div>
+  <?php if ($workerId): ?><div class="today">Bu gün<br><b><?= axca_h(st_dur($todaySec)) ?></b> · <?= $todayN ?> iş</div><?php endif; ?>
+  <div class="sp"></div>
+  <form method="post" class="pinf"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="pin"><input type="password" name="pin" inputmode="numeric" autocomplete="off" placeholder="PIN" maxlength="16"><button class="btn" type="submit"><?= $workerId ? 'Dəyiş' : 'Daxil ol' ?></button></form>
+  <?php if ($pinUid): ?><form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="logout"><button class="btn" type="submit">Çıxış</button></form><?php endif; ?>
+  <div class="clock" id="clk"><?= date('H:i') ?></div>
 </div>
 <div class="main">
   <?php if ($flash): ?><div class="flash <?= $flash[0] ? 'ok' : 'err' ?>"><?= axca_h($flash[1]) ?></div><?php endif; ?>
-  <?php if (!$workerId && $work): ?><div class="warn">Tapşırıq var, amma masada usta yoxdur. Usta öz PIN-i ilə daxil olub başlaya bilər və ya admin masaya adam təyin edə bilər.</div><?php endif; ?>
+  <?php if (!$workerId && $work): ?><div class="warn">Tapşırıq var, amma masada usta yoxdur. Usta PIN ilə daxil olub başlaya bilər və ya admin masaya adam təyin edə bilər.</div><?php endif; ?>
+  <div class="chips"><span class="chip">İcrada <b><?= $cntRun ?></b></span><span class="chip">Başlamağa hazır <b><?= $cntGo ?></b></span><span class="chip">Növbədə <b><?= count($next) ?></b></span></div>
 
-  <?php if (!$work): ?><div class="task" style="text-align:center;padding:50px"><i class="bi bi-cup-hot" style="font-size:52px;color:#94a3b8"></i><h2 style="margin-top:10px">İndi gözləyən iş yoxdur</h2><div class="meta">Yeni tapşırıq çatanda burada avtomatik görünəcək.</div></div><?php endif; ?>
+  <?php if (!$work): ?><div class="empty"><i class="bi bi-cup-hot"></i><h2>İndi gözləyən iş yoxdur</h2><div>Yeni tapşırıq çatanda burada avtomatik görünəcək.</div></div><?php endif; ?>
 
-  <?php foreach ($work as $t):
-    $run = $t['status'] === 'icrada';
-    $specs = []; foreach (['en' => 'En', 'derinlik' => 'Dər.', 'hundurluk' => 'Hünd.'] as $k => $l) if ((float)($t[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$t[$k], 1, '.', ''), '0'), '.');
-    $col = array_filter([trim((string)($t['metal_rengi'] ?? '')), trim((string)($t['laminant_rengi'] ?? ''))]);
-  ?>
-  <?php $ps = st_paint_stage((string)$t['nov']); ?>
-  <div class="task <?= $run ? 'run' : 'go' ?>"<?= $ps ? ' style="border-left:12px solid ' . axca_h($ps['color']) . '"' : '' ?>>
-    <div class="row"><h2><?= axca_h($t['ad']) ?></h2>
-      <?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><i class="bi <?= axca_h($ps['icon']) ?>"></i> <?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?>
-      <span class="pill" style="background:<?= $run ? '#1d4f9a' : '#7a3a10' ?>"><?= $run ? 'İcrada' : 'Sırası çatıb' ?></span>
-      <span style="margin-left:auto;font-size:22px"><?= (int)($t['prio'] ?? 0) === 1 ? '<span class="pill" style="background:#c0392b;color:#fff">🔥 TƏCİLİ</span> ' : '' ?>Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
-    <div class="meta">
-      <?= axca_h($t['pname'] !== '' ? $t['pname'] : '') ?>
-      <?= $specs ? ' · ' . axca_h(implode(', ', $specs)) . ' sm' : '' ?>
-      <?= $col ? ' · ' . axca_h(implode(' / ', $col)) : '' ?>
-      <?php if (trim((string)$t['aciqlama']) !== ''): ?><br><i class="bi bi-chat-left-text"></i> <?= axca_h(mb_substr(trim((string)$t['aciqlama']), 0, 300)) ?><?php endif; ?>
-      <?php if ($run): ?><br>Başladı: <?= axca_h(substr((string)$t['baslama'], 11, 5)) ?><?php if ((int)$t['icraci'] > 0): ?> · icraçı: <b><?= axca_h($users[(int)$t['icraci']]['login'] ?? '—') ?></b><?php endif; ?><?php endif; ?>
+  <?php foreach ($wGroups as $oid => $grp): $g0 = $grp[0]; $isRun = (bool)array_filter($grp, fn($r) => $r['status'] === 'icrada');
+    $specs = []; foreach (['en' => 'En', 'derinlik' => 'Dər.', 'hundurluk' => 'Hünd.'] as $k => $l) if ((float)($g0[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$g0[$k], 1, '.', ''), '0'), '.');
+    $col = array_filter([trim((string)($g0['metal_rengi'] ?? '')), trim((string)($g0['laminant_rengi'] ?? ''))]);
+    $inf = ie_order_info($conn, (int)$oid); $note = trim((string)$g0['aciqlama']); ?>
+  <div class="og <?= $isRun ? 'run' : 'go' ?>">
+    <div class="oh"><span class="code">Sifariş <?= axca_h($g0['kod']) ?></span><?= (int)($g0['prio'] ?? 0) === 1 ? '<span class="pill" style="background:#c0392b">🔥 TƏCİLİ</span>' : '' ?>
+      <span class="pn"><?= axca_h($g0['pname']) ?></span><span class="sp2"><?= axca_h(implode(' · ', array_filter([$specs ? implode(', ', $specs) . ' sm' : '', $col ? implode(' / ', $col) : '']))) ?></span></div>
+    <?php if ($note !== ''): ?><div class="dt" style="padding-top:8px"><i class="bi bi-chat-left-text"></i> <?= axca_h(mb_substr($note, 0, 220)) ?></div><?php endif; ?>
+    <?php foreach ($grp as $t): $run = $t['status'] === 'icrada'; $ps = st_paint_stage((string)$t['nov']); $scr2 = st_task_screen((string)$t['nov']);
+      $nm = $run ? ie_norm($conn, (string)$t['nov'], (string)$t['ad']) : 0; $el = $run && $t['baslama'] ? max(0, time() - (int)strtotime((string)$t['baslama'])) : 0; $late = $nm > 0 && $el > $nm * 1.5; ?>
+    <div class="tr"<?= $ps ? ' style="border-left:6px solid ' . axca_h($ps['color']) . '"' : '' ?>>
+      <div class="nm"><?= axca_h($t['ad']) ?>
+        <small><span class="pill" style="background:<?= $run ? '#1d4f9a' : '#7a3a10' ?>"><?= $run ? 'İcrada' : 'Sırası çatıb' ?></span>
+          <?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><i class="bi <?= axca_h($ps['icon']) ?>"></i> <?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?>
+          <?php if ($run): ?> · <?= axca_h(substr((string)$t['baslama'], 11, 5)) ?> başladı<?= (int)$t['icraci'] > 0 ? ' · ' . axca_h($users[(int)$t['icraci']]['login'] ?? '') : '' ?>
+          · <span class="tim <?= $late ? 'late' : '' ?> tkT" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>">⏱ <?= axca_h(ie_dur($el)) ?></span><?= $nm > 0 ? ' <span style="color:var(--mut)">(adətən ~' . axca_h(ie_dur($nm)) . ')</span>' : '' ?><?php endif; ?></small></div>
+      <form method="post" style="margin:0;display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
+        <?php if ($run && $scr2): ?><a class="big scr" href="<?= axca_h($scr2[0]) ?>?t=<?= (int)$t['id'] ?>&s=<?= $sid ?>&k=<?= axca_h(urlencode($key)) ?>"><i class="bi bi-clipboard2-data"></i> <?= axca_h($scr2[1]) ?></a>
+          <button class="btn" name="do" value="finish" type="submit" onclick="return confirm('Ekransız bitirilsin?')"><?= axca_h($scr2[2]) ?></button>
+        <?php elseif ($run): ?><button class="big fin" name="do" value="finish" type="submit"><i class="bi bi-check2-circle"></i> Bitir</button>
+        <?php else: ?><button class="big start" name="do" value="start" type="submit"><i class="bi bi-play-fill"></i> Başla</button><?php endif; ?></form>
     </div>
-    <form method="post" class="row" style="margin-top:16px">
-      <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
-      <?php $scr2 = st_task_screen((string)$t['nov']); if ($run && $scr2): ?>
-        <a class="big start" style="text-decoration:none;display:inline-block;text-align:center" href="<?= axca_h($scr2[0]) ?>?t=<?= (int)$t['id'] ?>&s=<?= $sid ?>&k=<?= axca_h(urlencode($key)) ?>"><i class="bi bi-clipboard2-data"></i> <?= axca_h($scr2[1]) ?></a>
-        <button class="sm" name="do" value="finish" type="submit" onclick="return confirm('Ekransız bitirilsin?')" style="background:#334566"><?= axca_h($scr2[2]) ?></button>
-      <?php elseif ($run): ?><button class="big fin" name="do" value="finish" type="submit"><i class="bi bi-check2-circle"></i> Bitir</button>
-      <?php else: ?><button class="big start" name="do" value="start" type="submit"><i class="bi bi-play-fill"></i> Başla</button><?php endif; ?>
-    </form>
+    <?php foreach (($probs[(int)$t['id']] ?? []) as $pr): ?><div class="pb">⚠️ <b>Problem bildirilib:</b> <?= axca_h(ie_types()[$pr['novu']] ?? '') ?><?= trim((string)$pr['qeyd']) !== '' ? ' — ' . axca_h($pr['qeyd']) : '' ?></div><?php endforeach; ?>
+    <details class="pf"><summary>⚠️ Problem bildir</summary><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="problem"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
+      <select name="novu"><?php foreach (ie_types() as $k => $l): ?><option value="<?= axca_h($k) ?>"><?= axca_h($l) ?></option><?php endforeach; ?></select><textarea name="qeyd" rows="2" placeholder="Qısa izah"></textarea><input type="file" name="sekil[]" accept="image/*" capture="environment" multiple><button class="btn" style="background:#c0392b" type="submit">İdarəyə bildir</button></form></details>
+    <?php endforeach; ?>
+    <?php if ($inf['imgs'] || $inf['acc'] || $inf['istek'] !== '' || $inf['istifade'] !== ''): ?>
+    <details class="dt"><summary>📋 Təfərrüatlar<?= $inf['imgs'] ? ' · ' . count($inf['imgs']) . ' şəkil' : '' ?><?= $inf['acc'] ? ' · ' . count($inf['acc']) . ' aksesuar' : '' ?></summary>
+      <?php if ($inf['imgs']): ?><div class="im"><?php foreach ($inf['imgs'] as $im): $u = 'uploads/orders/' . rawurlencode($im); ?><a href="<?= axca_h($u) ?>" target="_blank" rel="noopener"><img src="<?= axca_h($u) ?>" alt="" loading="lazy"></a><?php endforeach; ?></div><?php endif; ?>
+      <?php if ($inf['acc']): ?><div><b>Aksesuar:</b> <?= axca_h(implode(', ', array_map(fn($a) => $a['ad'] . ($a['miq'] > 0 ? ' ×' . (int)$a['miq'] : ''), $inf['acc']))) ?></div><?php endif; ?>
+      <?php if ($inf['istek'] !== ''): ?><div><b>Müştəri istəyi:</b> <?= axca_h($inf['istek']) ?></div><?php endif; ?>
+      <?php if ($inf['istifade'] !== ''): ?><div><b>İstifadə olunacaq:</b> <?= axca_h($inf['istifade']) ?></div><?php endif; ?></details>
+    <?php endif; ?>
   </div>
   <?php endforeach; ?>
 
-  <?php if ($next): ?><h4>Növbəti işlər (<?= count($next) ?>)</h4>
-  <?php foreach ($next as $t): ?>
-    <?php $ps = st_paint_stage((string)$t['nov']); ?>
-    <div class="task next"<?= $ps ? ' style="border-left:12px solid ' . axca_h($ps['color']) . '"' : '' ?>><div class="row"><h3><?= axca_h($t['ad']) ?></h3><?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?><span class="pill" style="background:#334155">Gözləyir</span>
-      <span style="margin-left:auto"><?= (int)($t['prio'] ?? 0) === 1 ? '<span class="pill" style="background:#c0392b;color:#fff">🔥 TƏCİLİ</span> ' : '' ?>Sifariş <b><?= axca_h($t['kod']) ?></b></span></div>
-      <div class="meta" style="font-size:15px"><?= axca_h($t['pname']) ?> · əvvəlki mərhələ bitəndən sonra aktiv olacaq</div></div>
-  <?php endforeach; endif; ?>
+  <?php if ($nGroups): ?><div class="sec">Növbəti işlər (<?= count($next) ?>)</div>
+  <div class="og"><?php foreach ($nGroups as $oid => $grp): $g0 = $grp[0]; ?>
+    <div class="nx"><b>Sifariş <?= axca_h($g0['kod']) ?></b><?= (int)($g0['prio'] ?? 0) === 1 ? ' <span class="pill" style="background:#c0392b">🔥</span>' : '' ?><span style="color:var(--mut)"><?= axca_h($g0['pname']) ?></span>
+      <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><?php foreach ($grp as $t): $ps = st_paint_stage((string)$t['nov']); ?><span class="pill" style="background:<?= $ps ? axca_h($ps['color']) : '#475569' ?>"><?= axca_h($t['ad']) ?><?= $ps ? ' · ' . (int)$ps['no'] . '/' . (int)$ps['total'] : '' ?></span><?php endforeach; ?></span></div>
+  <?php endforeach; ?></div>
+  <div style="color:var(--mut);font-size:12px">Əvvəlki mərhələ bitəndən sonra aktiv olacaq.</div><?php endif; ?>
 </div>
 <script>
 (function(){
   var c=document.getElementById('clk');
-  setInterval(function(){var d=new Date();c.textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);},15000);
-  // 20 saniyədən bir yenilə (PIN yazılırkən yox)
-  setInterval(function(){ var a=document.activeElement; if(a&&a.tagName==='INPUT'&&a.value) return; location.reload(); }, 20000);
+  function p(n){return ('0'+n).slice(-2)}
+  setInterval(function(){var d=new Date();c.textContent=p(d.getHours())+':'+p(d.getMinutes());var n=Math.floor(d.getTime()/1000);
+    document.querySelectorAll('.tkT').forEach(function(e){var s=Math.max(0,n-(+e.dataset.t0)),m=Math.floor(s/60),h=Math.floor(m/60);e.textContent='⏱ '+(h>0?h+' saat '+(m%60)+' dəq':m+' dəq '+p(s%60)+' san')})},1000);
+  // 20 saniyədən bir yenilə (PIN/problem yazılarkən və ya problem forması açıqkən yox)
+  setInterval(function(){var a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&a.value)return;if(document.querySelector('details.pf[open]'))return;location.reload()},20000);
 })();
 </script>
 </body></html>
