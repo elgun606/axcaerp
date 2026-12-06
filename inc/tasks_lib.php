@@ -444,6 +444,20 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
         tk_notify($c, (string)$t['usta_ids'], 'Yeni tapşırıq: ' . $t['ad'], 'Admin tapşırığı aktiv etdi. Başlaya bilərsiniz.', (string)$t['rollar'], (int)$t['stansiya_id']);
         return [true, 'Tapşırıq aktiv edildi (sıra gözlənmədən).'];
     }
+    if ($act === 'reopen') {
+        if ($t['status'] !== 'bitdi') return [false, 'Tapşırıq bitməyib, geri almaq lazım deyil.'];
+        if (function_exists('kn_event_of') && kn_event_of((string)$t['nov']) !== '') return [false, 'Kənar sifariş mərhələsi geri alınmır.'];
+        $kid = (int)$t['kateqoriya_id']; $sr = (int)$t['sira'];
+        /* sonrakı mərhələ artıq başlayıbsa və ya bitibsə geri almaq olmaz */
+        $blk = d_one($c, "SELECT ad FROM sifaris_tapshiriq WHERE sifaris_id=$oid AND id<>$taskId AND status IN ('icrada','bitdi')
+            AND (son=1 OR (kateqoriya_id=$kid AND (sira>$sr OR (sira=$sr AND id>$taskId)))) LIMIT 1");
+        if ($blk) return [false, 'Sonrakı mərhələ (' . $blk['ad'] . ') artıq başlayıb və ya bitib. Əvvəl onu geri alın.'];
+        $c->query("UPDATE sifaris_tapshiriq SET status='aktiv', bitme=NULL, bitirdi_user=NULL WHERE id=$taskId AND status='bitdi'");
+        $c->query("UPDATE sifaris_tapshiriq SET status='gozleyir' WHERE sifaris_id=$oid AND id<>$taskId AND status='aktiv'
+            AND (son=1 OR (kateqoriya_id=$kid AND (sira>$sr OR (sira=$sr AND id>$taskId))))");
+        tk_advance($c, $oid);
+        return [true, 'Geri alındı, tapşırıq yenidən aktivdir: ' . $t['ad']];
+    }
     if ($act === 'assign') {
         if ($t['status'] === 'bitdi') return [false, 'Bitmiş tapşırığın alıcısı dəyişmir.'];
         $roles = tk_roles_pack((array)($opt['roles'] ?? []));

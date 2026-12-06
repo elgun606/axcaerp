@@ -330,7 +330,8 @@ axca_layout_start('Sifariş ' . $code, 'orders');
             <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
               <?php if ($t['status'] === 'gozleyir'): ?><button class="btn ghost" name="act" value="force" type="submit" title="Sıranı gözləmədən aktiv et"><i class="bi bi-lightning"></i></button><?php endif; ?>
               <?php if ($t['status'] !== 'gozleyir'): ?><button class="btn ghost" name="act" value="finish" type="submit" onclick="return confirm('Bitmiş say?')" title="Bitdi"><i class="bi bi-check2"></i></button><?php endif; ?>
-            </form><?php endif; ?></b>
+            </form><?php else: ?>
+            <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>"><button class="btn ghost" name="act" value="reopen" type="submit" onclick="return confirm('Bu addım geri alınsın? Tapşırıq yenidən aktiv olacaq.')" title="Geri al"><i class="bi bi-arrow-counterclockwise"></i></button></form><?php endif; ?></b>
         </div>
         <?php if (trim((string)($t['qrup'] ?? '')) !== '' && !in_array($t['status'], ['icrada', 'bitdi'], true)):
           $alts = d_rows($conn, "SELECT id, ad FROM kateqoriya_is_emrleri WHERE kateqoriya_id=" . (int)$t['kateqoriya_id'] . " AND aktiv=1 AND qrup='" . $conn->real_escape_string((string)$t['qrup']) . "' ORDER BY sira, id");
