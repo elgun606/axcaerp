@@ -12,6 +12,7 @@ function hz_ensure(mysqli $c): void {
     $c->query("CREATE TABLE IF NOT EXISTS product_reservations (id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, product_id INT NOT NULL, anbar_id INT NOT NULL, qty INT NOT NULL, state ENUM('reserved','picked','delivered','cancelled') NOT NULL DEFAULT 'reserved', created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_prod_anbar_state (product_id, anbar_id, state), KEY idx_order (order_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     foreach (['en' => 'DECIMAL(10,2) NULL', 'derinlik' => 'DECIMAL(10,2) NULL', 'hundurluk' => 'DECIMAL(10,2) NULL', 'metal_rengi' => 'VARCHAR(80) NULL', 'laminant_rengi' => 'VARCHAR(80) NULL', 'kod' => 'VARCHAR(80) NULL', 'sekil' => 'VARCHAR(255) NULL'] as $col => $def)
         if (!d_col($c, 'products', $col)) $c->query("ALTER TABLE products ADD COLUMN $col $def");
+    if (!d_col($c, 'products', 'arxiv')) $c->query("ALTER TABLE products ADD COLUMN arxiv TINYINT(1) NOT NULL DEFAULT 0");
     if (!d_col($c, 'product_history', 'tarix')) $c->query("ALTER TABLE product_history ADD COLUMN tarix DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
     if (!(int)(d_one($c, 'SELECT COUNT(*) n FROM anbarlar')['n'] ?? 0)) $c->query("INSERT INTO anbarlar (ad) VALUES ('Əsas anbar')");
 }

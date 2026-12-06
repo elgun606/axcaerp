@@ -67,6 +67,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $r = $ok ? [true, 'Anbar silindi' . ($to > 0 ? ' (qalıq və rezervlər seçilən anbara köçürüldü).' : '.')] : [false, 'Silinmədi: ' . $err];
                 }
             }
+        } elseif ($a === 'arxiv') {
+            $v = (int)($_POST['v'] ?? 1) ? 1 : 0; $conn->query("UPDATE products SET arxiv=$v WHERE id=$pid");
+            $r = [true, $v ? 'Məhsul arxivə atıldı: siyahıda və yeni sifarişlərdə görünmür, köhnə sifarişlər dəyişmir.' : 'Məhsul arxivdən qaytarıldı.'];
         } elseif ($a === 'res_cancel') {
             $rid = (int)($_POST['rid'] ?? 0);
             if ($rid > 0) { $conn->query("UPDATE product_reservations SET state='cancelled' WHERE id=$rid AND state='reserved'"); $r = [true, 'Rezerv ləğv edildi.']; } else { $conn->query("UPDATE product_reservations SET state='cancelled' WHERE product_id=$pid AND state='reserved'"); $r = [true, 'Bu məhsulun bütün rezervləri ləğv edildi.']; }
@@ -75,7 +78,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $ord = d_table($conn, 'sifarisler') && d_col($conn, 'sifarisler', 'product_id') ? (int)(d_one($conn, "SELECT COUNT(*) n FROM sifarisler WHERE product_id=$pid")['n'] ?? 0) : 0;
             $rvd = (int)(d_one($conn, "SELECT COALESCE(SUM(qty),0) n FROM product_reservations WHERE product_id=$pid AND state='reserved'")['n'] ?? 0);
             if ($rvd > 0) $r = [false, 'Bu məhsul üçün sifarişlərdə ' . $rvd . ' ədəd rezerv var. Məhsulun «Əməliyyat» menyusunda «Rezervlər» siyahısından ləğv edin, sonra silin.'];
-            elseif ($ord > 0) $r = [false, 'Bu məhsul ' . $ord . ' sifarişdə istifadə olunub, silinə bilməz.'];
+            elseif ($ord > 0) $r = [false, 'Bu məhsul ' . $ord . ' sifarişdə istifadə olunub, silinə bilməz. Əvəzinə «📦 Arxivə at» düyməsini istifadə edin: məhsul siyahıdan və yeni sifarişlərdən yox olur, köhnə sifarişlər pozulmur.'];
             else { $conn->query("DELETE FROM product_stock WHERE product_id=$pid"); $conn->query("DELETE FROM product_history WHERE product_id=$pid"); $conn->query("DELETE FROM products WHERE id=$pid"); $r = [true, 'Məhsul silindi' . ($tot > 0 ? ' (anbardakı ' . $tot . ' ədəd qalıq da silindi).' : '.')]; }
         }
     }
@@ -87,9 +90,11 @@ $resList = []; $hasOrd = d_table($conn, 'sifarisler');
 foreach (d_rows($conn, "SELECT r.id, r.order_id, r.product_id, r.qty, " . ($hasOrd ? "s.sifaris_id AS kod, s.musteri_adi" : "'' AS kod, '' AS musteri_adi") . " FROM product_reservations r " . ($hasOrd ? "LEFT JOIN sifarisler s ON s.id=r.order_id " : '') . "WHERE r.state='reserved' ORDER BY r.id") as $rr) $resList[(int)$rr['product_id']][] = $rr;
 $kats = []; foreach (d_rows($conn, 'SELECT id, ad FROM kateqoriyalar ORDER BY ad') as $r0) $kats[(int)$r0['id']] = (string)$r0['ad'];
 $q = trim((string)($_GET['q'] ?? '')); $kat = (int)($_GET['kat'] ?? 0); $f = (string)($_GET['f'] ?? ''); $hid = (int)($_GET['h'] ?? 0);
-$all = d_rows($conn, 'SELECT * FROM products ORDER BY id DESC'); $rows = []; $tot = 0; $totRes = 0; $nZero = 0; $val = 0.0;
+$all = d_rows($conn, 'SELECT * FROM products ORDER BY id DESC'); $nArx = count(array_filter($all, fn($x) => (int)($x['arxiv'] ?? 0) === 1)); $rows = []; $tot = 0; $totRes = 0; $nZero = 0; $val = 0.0;
 foreach ($all as $p) {
     $id = (int)$p['id']; $per = $stock[$id] ?? []; $ph = array_sum($per); $rs = $resv[$id] ?? 0; $p['per'] = $per; $p['ph'] = $ph; $p['rs'] = $rs; $p['free'] = $ph - $rs;
+    $isArx = (int)($p['arxiv'] ?? 0) === 1;
+    if ($f === 'arxiv') { if (!$isArx) continue; } elseif ($isArx) continue;
     $tot += $ph; $totRes += $rs; if ($ph <= 0) $nZero++; $val += $ph * (float)$p['qiymet'];
     if ($kat > 0 && (int)($p['kateqoriya_id'] ?? 0) !== $kat) continue;
     if ($q !== '' && mb_stripos((string)$p['ad'] . ' ' . (string)($p['kod'] ?? ''), $q) === false) continue;
@@ -112,7 +117,7 @@ axca_layout_start('Hazır məhsullar', 'products');
 <section class="card" style="margin-top:12px"><form method="get" style="display:flex;gap:8px;flex-wrap:wrap">
   <select class="inp" name="kat" style="width:auto" onchange="this.form.submit()"><option value="0">Bütün kateqoriyalar</option><?php foreach ($kats as $id => $ad): ?><option value="<?= $id ?>" <?= $kat === $id ? 'selected' : '' ?>><?= axca_h($ad) ?></option><?php endforeach; ?></select>
   <input class="inp" type="search" name="q" value="<?= axca_h($q) ?>" placeholder="Ad və ya kod ilə axtar" style="flex:1;min-width:180px">
-  <select class="inp" name="f" style="width:auto" onchange="this.form.submit()"><option value="">Hamısı</option><option value="var" <?= $f === 'var' ? 'selected' : '' ?>>Stokda olanlar</option><option value="bos" <?= $f === 'bos' ? 'selected' : '' ?>>Stoku bitənlər</option><option value="rezerv" <?= $f === 'rezerv' ? 'selected' : '' ?>>Sifarişə ayrılanlar</option></select>
+  <select class="inp" name="f" style="width:auto" onchange="this.form.submit()"><option value="">Hamısı</option><option value="var" <?= $f === 'var' ? 'selected' : '' ?>>Stokda olanlar</option><option value="bos" <?= $f === 'bos' ? 'selected' : '' ?>>Stoku bitənlər</option><option value="rezerv" <?= $f === 'rezerv' ? 'selected' : '' ?>>Sifarişə ayrılanlar</option><option value="arxiv" <?= $f === 'arxiv' ? 'selected' : '' ?>>📦 Arxiv (<?= $nArx ?>)</option></select>
   <button class="btn" type="submit">Axtar</button></form></section>
 
 <?php if ($hid > 0): $hp = null; foreach ($all as $x) if ((int)$x['id'] === $hid) $hp = $x; if ($hp): ?>
@@ -152,6 +157,7 @@ axca_layout_start('Hazır məhsullar', 'products');
       <form method="post" style="margin-left:auto" onsubmit="return confirm('Bu sifarişin rezervi ləğv edilsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="res_cancel"><input type="hidden" name="rid" value="<?= (int)$rr['id'] ?>"><button class="btn ghost" type="submit">Ləğv</button></form></div><?php endforeach; ?>
     <form method="post" style="margin-top:6px" onsubmit="return confirm('Bütün rezervlər ləğv edilsin? Sifarişlər bu məhsulsuz qalacaq.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="res_cancel"><input type="hidden" name="pid" value="<?= $id ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">Hamısını ləğv et</button></form></div><?php endif; ?>
   <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><a href="hazir_mehsullar.php?h=<?= $id ?>">📜 Tarixçə</a>
+  <form method="post" onsubmit="return confirm('<?= (int)($p['arxiv'] ?? 0) ? 'Arxivdən qaytarılsın?' : 'Arxivə atılsın? Siyahıdan və yeni sifarişlərdən yox olacaq, köhnə sifarişlər dəyişməyəcək.' ?>')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="arxiv"><input type="hidden" name="pid" value="<?= $id ?>"><input type="hidden" name="v" value="<?= (int)($p['arxiv'] ?? 0) ? 0 : 1 ?>"><button class="btn ghost" type="submit"><?= (int)($p['arxiv'] ?? 0) ? '↩ Bərpa et' : '📦 Arxivə at' ?></button></form>
   <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($p['ad'])) ?>» silinsin?<?= (int)$p['ph'] > 0 ? ' Anbardakı ' . (int)$p['ph'] . ' ədəd qalıq da silinəcək.' : '' ?>')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="del"><input type="hidden" name="pid" value="<?= $id ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div></details></td></tr>
 <?php endforeach; if (!$rows): ?><tr><td colspan="<?= 9 + count($ans) ?>" class="muted" style="padding:16px">Hazır məhsul tapılmadı.</td></tr><?php endif; ?></tbody></table></div></section>
 

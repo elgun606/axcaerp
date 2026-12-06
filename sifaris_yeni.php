@@ -50,7 +50,7 @@ if (d_table($conn, 'products')) {
     $stockJoin = d_table($conn, 'product_stock') ? 'LEFT JOIN product_stock ps ON ps.product_id = p.id' : '';
     $stockCol = d_table($conn, 'product_stock') ? 'COALESCE(SUM(ps.say),0)' : '0';
     $ready = d_rows($conn, "SELECT p.id, p.ad, p.qiymet, $stockCol AS phys, $rsCol AS rs
-                            FROM products p $stockJoin $reservedSql GROUP BY p.id ORDER BY p.ad ASC");
+                            FROM products p $stockJoin $reservedSql " . (d_col($conn, 'products', 'arxiv') ? 'WHERE p.arxiv=0 ' : '') . "GROUP BY p.id ORDER BY p.ad ASC");
 }
 
 $matsByCat = function (string $like) use ($conn): array {
