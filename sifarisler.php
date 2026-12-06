@@ -67,8 +67,37 @@ if (d_table($conn, 'satis_odenisleri') && d_col($conn, 'satis_odenisleri', 'sati
     }
 }
 
+/* ---- idarəetmə: aktiv / gecikən / dayanan sifarişlər ---- */
+$STUCK_DAYS = 2;
+$today = date('Y-m-d');
+$act = []; $etaMap = []; $overdue = []; $stuck = []; $dueToday = [];
+if (d_table($conn, 'sifaris_tapshiriq')) {
+    foreach (d_rows($conn, "SELECT t.sifaris_id AS id, SUM(t.status IN ('gozleyir','aktiv','icrada')) AS acik,
+            GREATEST(COALESCE(MAX(t.created_at),'2000-01-01'), COALESCE(MAX(t.baslama),'2000-01-01'), COALESCE(MAX(t.bitme),'2000-01-01')) AS last
+            FROM sifaris_tapshiriq t JOIN sifarisler s ON s.id = t.sifaris_id WHERE 1=1$del GROUP BY t.sifaris_id HAVING acik > 0") as $r) $act[(int)$r['id']] = (string)$r['last'];
+}
+if ($act && o_eta_ensure($conn)) {
+    foreach (d_rows($conn, "SELECT sifaris_id, hazir_tarix FROM sifaris_eta WHERE hazir_tarix IS NOT NULL") as $r) {
+        $id = (int)$r['sifaris_id']; if (!isset($act[$id])) continue;
+        $etaMap[$id] = (string)$r['hazir_tarix'];
+        if ($etaMap[$id] < $today) $overdue[$id] = (int)floor((strtotime($today) - strtotime($etaMap[$id])) / 86400);
+        elseif ($etaMap[$id] === $today) $dueToday[$id] = 1;
+    }
+}
+foreach ($act as $id => $last) {
+    if ($last < '2001-01-01') continue;
+    $days = (int)floor((time() - strtotime($last)) / 86400);
+    if ($days >= $STUCK_DAYS) $stuck[$id] = $days;
+}
+asort($overdue); arsort($overdue); arsort($stuck);
+$fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun'], true) ? (string)$_GET['f'] : '';
+
 /* ---- filtrlər ---- */
 $w = "1=1$del";
+if ($fl !== '') {
+    $pool = $fl === 'aktiv' ? array_keys($act) : ($fl === 'gec' ? array_keys($overdue) : ($fl === 'dayan' ? array_keys($stuck) : array_keys($dueToday)));
+    $w .= $pool ? ' AND s.id IN (' . implode(',', array_map('intval', $pool)) . ')' : ' AND 0';
+}
 if ($q !== '') {
     $l = '%' . $esc($q) . '%';
     $or = ["s.telefon LIKE '$l'", "s.unvan LIKE '$l'"];
@@ -109,6 +138,15 @@ $openSteps = ss_open_steps($conn, array_column($rows, 'id'));
 $catNames = [];
 if (d_table($conn, 'kateqoriyalar')) foreach (d_rows($conn, 'SELECT id, ad FROM kateqoriyalar') as $r) $catNames[(int)$r['id']] = (string)$r['ad'];
 
+/* aktiv sifarişlərin status say-ı və "diqqət tələb edir" siyahısı */
+$stCnt = [];
+if ($act && $hasStatus) foreach (d_rows($conn, "SELECT LOWER(s.status_slug) AS sl, COUNT(*) AS c FROM sifarisler s WHERE 1=1$del AND s.id IN (" . implode(',', array_keys($act)) . ") GROUP BY LOWER(s.status_slug) ORDER BY c DESC") as $r) if ($r['sl'] !== '') $stCnt[$r['sl']] = (int)$r['c'];
+$attIds = array_slice(array_unique(array_merge(array_keys($overdue), array_keys($stuck))), 0, 8);
+$attRows = [];
+if ($attIds) {
+    foreach (d_rows($conn, "SELECT s.id, " . ($hasCode ? 's.sifaris_id' : 'CAST(s.id AS CHAR)') . " AS kod, " . ($hasMusteri ? 's.musteri_adi' : "''") . " AS musteri FROM sifarisler s WHERE s.id IN (" . implode(',', array_map('intval', $attIds)) . ")") as $r) $attRows[(int)$r['id']] = $r;
+    $attSteps = ss_open_steps($conn, $attIds);
+}
 $stOptions = [];
 foreach ($stMap as $slug => $m) $stOptions[$m['scope'] !== '' ? $m['scope'] : 'digər'][$slug] = $m['title'];
 
@@ -132,7 +170,44 @@ axca_layout_start('Sifarişlər', 'orders');
   <div class="card kpi"><div class="l">Qalıq borc</div><div class="v"><?= axca_h(d_money(max(0, (float)($sum['tot'] ?? 0) - (float)($sum['paid'] ?? 0)))) ?></div></div>
 </div>
 
+<div class="kpis" style="margin-top:10px">
+  <a class="card kpi" href="<?= axca_h(qs(['f' => $fl === 'aktiv' ? '' : 'aktiv', 'p' => ''])) ?>" style="text-decoration:none;color:inherit<?= $fl === 'aktiv' ? ';outline:2px solid var(--accent,#2563eb)' : '' ?>"><div class="l">Aktiv sifariş</div><div class="v"><?= count($act) ?></div></a>
+  <a class="card kpi" href="<?= axca_h(qs(['f' => $fl === 'bugun' ? '' : 'bugun', 'p' => ''])) ?>" style="text-decoration:none;color:inherit<?= $fl === 'bugun' ? ';outline:2px solid var(--accent,#2563eb)' : '' ?>"><div class="l">Bu gün hazır olmalı</div><div class="v"><?= count($dueToday) ?></div></a>
+  <a class="card kpi" href="<?= axca_h(qs(['f' => $fl === 'gec' ? '' : 'gec', 'p' => ''])) ?>" style="text-decoration:none;color:inherit<?= $fl === 'gec' ? ';outline:2px solid var(--accent,#2563eb)' : '' ?>"><div class="l">Gecikən</div><div class="v" style="color:var(--bad)"><?= count($overdue) ?></div></a>
+  <a class="card kpi" href="<?= axca_h(qs(['f' => $fl === 'dayan' ? '' : 'dayan', 'p' => ''])) ?>" style="text-decoration:none;color:inherit<?= $fl === 'dayan' ? ';outline:2px solid var(--accent,#2563eb)' : '' ?>"><div class="l"><?= $STUCK_DAYS ?>+ gün dayanan</div><div class="v" style="color:#b45309"><?= count($stuck) ?></div></a>
+</div>
+
+<?php if ($attRows): ?>
+<div class="card" style="margin-top:10px;border-left:4px solid #c0392b">
+  <b><i class="bi bi-exclamation-triangle"></i> Diqqət tələb edir</b>
+  <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
+  <?php foreach ($attIds as $id): if (!isset($attRows[$id])) continue; $r = $attRows[$id];
+        $why = [];
+        if (isset($overdue[$id])) $why[] = 'hazır olma tarixi ' . $overdue[$id] . ' gün keçib';
+        if (isset($stuck[$id])) $why[] = $stuck[$id] . ' gündür heç bir addım atılmayıb';
+        $os = $attSteps[$id] ?? []; ?>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <a href="sifaris_bax.php?id=<?= (int)$id ?>"><b><?= axca_h($r['kod']) ?></b></a>
+      <span><?= axca_h($r['musteri'] !== '' ? $r['musteri'] : '') ?></span>
+      <span class="muted"><?= axca_h(implode(' · ', $why)) ?></span>
+      <span><?= ss_use_pills($os) ? ss_open_pills($os) : '' ?></span>
+    </div>
+  <?php endforeach; ?>
+  </div>
+</div>
+<?php endif; ?>
+
+<?php if ($stCnt): ?>
+<div class="filters" style="margin-top:10px">
+  <span class="muted" style="align-self:center">Aktiv sifarişlər statusa görə:</span>
+  <?php foreach (array_slice($stCnt, 0, 10, true) as $sl => $c): ?>
+    <a class="chip <?= $status === $sl ? 'on' : '' ?>" href="<?= axca_h(qs(['status' => $status === $sl ? '' : $sl, 'p' => ''])) ?>"><?= axca_h($stMap[$sl]['title'] ?? $sl) ?> <b><?= $c ?></b></a>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
+
 <form method="get" action="sifarisler.php" class="card filterbar">
+  <?php if ($fl !== ''): ?><input type="hidden" name="f" value="<?= axca_h($fl) ?>"><?php endif; ?>
   <input type="search" name="q" value="<?= axca_h($q) ?>" placeholder="Axtar: kod, müştəri, telefon, məhsul, ünvan…" class="grow">
   <?php if ($hasStatus && $stOptions): ?>
   <select name="status" aria-label="Status">
@@ -152,7 +227,7 @@ axca_layout_start('Sifarişlər', 'orders');
   <?php if ($debtOnly): ?><input type="hidden" name="borc" value="1"><?php endif; ?>
   <?php if ($katF > 0): ?><input type="hidden" name="kat" value="<?= $katF ?>"><span class="tag">Kateqoriya: <?= axca_h($catNames[$katF] ?? $katF) ?></span><?php endif; ?>
   <button type="submit" class="btn">Axtar</button>
-  <?php if ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0): ?>
+  <?php if ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0 || $fl !== ''): ?>
     <a href="sifarisler.php" class="btn ghost">Təmizlə</a>
   <?php endif; ?>
 </form>
@@ -188,14 +263,17 @@ axca_layout_start('Sifarişlər', 'orders');
       <tr class="clickable" onclick="location.href='<?= axca_h($url) ?>'">
         <?php if ($canDel): ?><td onclick="event.stopPropagation()"><input type="checkbox" class="chk" value="<?= (int)$o['id'] ?>"></td><?php endif; ?>
         <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a></td>
-        <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?></td>
+        <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?>
+          <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
+          <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>
         <td data-l="Müştəri"><?= axca_h($o['musteri'] !== '' ? $o['musteri'] : '—') ?><br><small class="muted"><?= axca_h($o['telefon']) ?></small></td>
         <td data-l="Sifariş">
           <?= $o['tip'] === 'ready' ? '<span class="tag">Hazır</span> ' : ($o['tip'] === 'custom' ? '<span class="tag alt">Xüsusi</span> ' : '') ?>
           <?= axca_h($o['ad'] !== '' ? $o['ad'] : '—') ?><?= (int)$o['miqdar'] > 1 ? ' × ' . (int)$o['miqdar'] : '' ?>
           <?php if ($kn): ?><br><small class="muted"><?= axca_h(implode(', ', $kn)) ?></small><?php endif; ?>
         </td>
-        <td data-l="Status"><?php $os = $openSteps[(int)$o['id']] ?? []; if (ss_use_pills($os)): echo ss_open_pills($os); else: echo o_pill($o['st'], $stMap); endif; ?></td>
+        <td data-l="Status"><?php $os = $openSteps[(int)$o['id']] ?? []; if (ss_use_pills($os)): echo ss_open_pills($os); else: echo o_pill($o['st'], $stMap); endif; ?>
+          <?php if (isset($stuck[(int)$o['id']])): ?><br><small style="color:#b45309;font-weight:600">⚠ <?= $stuck[(int)$o['id']] ?> gündür dayanıb</small><?php endif; ?></td>
         <td class="n" data-l="Məbləğ"><?= axca_h(d_money($tot)) ?></td>
         <td class="n" data-l="Ödənilən"><?= axca_h(d_money($paid)) ?></td>
         <td class="n" data-l="Qalıq"><b style="color:var(<?= $left > 0.009 ? '--bad' : '--good' ?>)"><?= $left > 0.009 ? axca_h(d_money($left)) : '✓ ödənilib' ?></b></td>
