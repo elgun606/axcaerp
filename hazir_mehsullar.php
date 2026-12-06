@@ -5,7 +5,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/hazir_lib.php';
-hz_ensure($conn); $msg = $_SESSION['hz_flash'] ?? null; unset($_SESSION['hz_flash']);
+hz_ensure($conn); $msg = $_SESSION['hz_flash'] ?? null; $msgAt = (string)($_SESSION['hz_where'] ?? ''); unset($_SESSION['hz_flash'], $_SESSION['hz_where']);
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $r = [false, 'Sessiya xətası, səhifəni yeniləyin.'];
@@ -75,7 +75,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             else { $conn->query("DELETE FROM product_stock WHERE product_id=$pid"); $conn->query("DELETE FROM product_history WHERE product_id=$pid"); $conn->query("DELETE FROM products WHERE id=$pid"); $r = [true, 'Məhsul silindi.']; }
         }
     }
-    $_SESSION['hz_flash'] = $r; header('Location: hazir_mehsullar.php' . (($_GET['kat'] ?? '') !== '' ? '?kat=' . (int)$_GET['kat'] : '')); exit;
+    $_SESSION['hz_flash'] = $r; $_SESSION['hz_where'] = strpos((string)($_POST['act'] ?? ''), 'anbar_') === 0 ? 'anbarlar' : ''; header('Location: hazir_mehsullar.php' . (($_GET['kat'] ?? '') !== '' ? '?kat=' . (int)$_GET['kat'] : '') . ($_SESSION['hz_where'] !== '' ? '#anbarlar' : '')); exit;
 }
 
 $ans = hz_anbarlar($conn); $stock = hz_stock($conn); $resv = hz_reserved($conn);
@@ -95,7 +95,7 @@ $tipL = ['artim' => '▲ Artım', 'azalma' => '▼ Azalma', 'kocurme' => '⇄ K�
 axca_layout_start('Hazır məhsullar', 'products');
 ?>
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">Hazır məhsullar</h1><span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="#anbarlar">🏬 Anbarlar</a><a class="btn" href="#yeni">+ Yeni hazır məhsul</a></span></div>
-<?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
+<?php if ($msg && $msgAt !== 'anbarlar'): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
 <div class="kpis" style="margin-top:12px">
   <div class="card kpi"><div class="l">Məhsul növü</div><div class="v"><?= count($all) ?></div></div>
   <div class="card kpi"><div class="l">Anbarda cəmi</div><div class="v"><?= $tot ?></div></div>
@@ -156,6 +156,7 @@ axca_layout_start('Hazır məhsullar', 'products');
     <label>Şəkil<input class="inp" type="file" name="sekil" accept="image/*"></label><button class="btn" type="submit">Əlavə et</button></form></section>
 
 <section class="card" id="anbarlar" style="margin-top:12px"><h3 style="margin-top:0">Anbarlar</h3>
+  <?php if ($msg && $msgAt === 'anbarlar'): ?><div class="warn" style="margin-bottom:10px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
   <?php foreach ($ans as $aid => $an): $sm = 0; foreach ($stock as $per) $sm += (int)($per[$aid] ?? 0); ?>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #e5e7eb">
     <form method="post" style="display:flex;gap:6px;flex:1;min-width:220px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_ren"><input type="hidden" name="aid" value="<?= $aid ?>"><input class="inp" name="ad" value="<?= axca_h($an) ?>"><button class="btn ghost" type="submit">Adı dəyiş</button></form>
