@@ -22,6 +22,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $st = $conn->prepare('UPDATE materiallar SET limit_say=?, vahid_qiymet=?, olcu=? WHERE id=?'); $st->bind_param('idsi', $lim, $qy, $ol, $mid); $st->execute(); $st->close();
             $_SESSION['an_flash'] = [true, 'Yadda saxlandı.'];
         }
+        elseif ($a === 'kat_add') {
+            $n = trim((string)($_POST['ad'] ?? ''));
+            if (mb_strlen($n) < 2) $_SESSION['an_flash'] = [false, 'Kateqoriya adını yazın.'];
+            elseif (d_one($conn, "SELECT id FROM material_kateqoriyalar WHERE ad='" . $conn->real_escape_string($n) . "' LIMIT 1")) $_SESSION['an_flash'] = [false, 'Bu kateqoriya artıq var.'];
+            else { $st = $conn->prepare('INSERT INTO material_kateqoriyalar (ad) VALUES (?)'); $st->bind_param('s', $n); $st->execute(); $st->close(); $_SESSION['an_flash'] = [true, 'Kateqoriya yaradıldı.']; }
+        } elseif ($a === 'kat_ren') {
+            $n = trim((string)($_POST['ad'] ?? '')); $kid = (int)($_POST['kid'] ?? 0);
+            if (mb_strlen($n) < 2 || $kid <= 0) $_SESSION['an_flash'] = [false, 'Ad yazın.'];
+            else { $st = $conn->prepare('UPDATE material_kateqoriyalar SET ad=? WHERE id=?'); $st->bind_param('si', $n, $kid); $st->execute(); $st->close(); $_SESSION['an_flash'] = [true, 'Kateqoriya adı dəyişdi.']; }
+        } elseif ($a === 'kat_del') {
+            $kid = (int)($_POST['kid'] ?? 0); $cc = an_catcol($conn);
+            $cnt = $kid > 0 && $cc !== '' ? (int)(d_one($conn, "SELECT COUNT(*) n FROM materiallar WHERE $cc=$kid")['n'] ?? 0) : 0;
+            if ($cnt > 0) $_SESSION['an_flash'] = [false, 'Kateqoriyada ' . $cnt . ' material var. Əvvəl onları silin və ya başqa kateqoriyaya keçirin.'];
+            else { $conn->query("DELETE FROM material_kateqoriyalar WHERE id=$kid"); $_SESSION['an_flash'] = [true, 'Kateqoriya silindi.']; }
+        } elseif ($a === 'mat_cat') {
+            $cc = an_catcol($conn); $kid = (int)($_POST['kid'] ?? 0);
+            if ($cc !== '' && $mid > 0) { $kv = $kid > 0 ? (string)$kid : 'NULL'; $conn->query("UPDATE materiallar SET $cc=$kv WHERE id=$mid"); }
+            $_SESSION['an_flash'] = [true, 'Kateqoriya dəyişdi.'];
+        } elseif ($a === 'mat_del') {
+            $used = (int)(d_one($conn, "SELECT COUNT(*) n FROM sifaris_aksesuar WHERE material_id=$mid AND status='gozleyir' AND miqdar>verilen")['n'] ?? 0);
+            if ($used > 0) $_SESSION['an_flash'] = [false, 'Bu material ' . $used . ' sifarişdə hələ gözlənilir. Əvvəl sifarişdən çıxarın.'];
+            else {
+                $conn->query("DELETE FROM anbar_alis WHERE material_id=$mid AND status<>'yolda'"); $conn->query("UPDATE anbar_alis SET status='legv' WHERE material_id=$mid AND status='yolda'");
+                $conn->query("DELETE FROM materiallar WHERE id=$mid"); $conn->query("DELETE FROM material_history WHERE material_id=$mid");
+                $_SESSION['an_flash'] = [true, 'Material silindi.'];
+            }
+        }
     }
     if ($msg === null || ($_SESSION['an_flash'] ?? null)) { header('Location: anbar.php' . (($_GET['kat'] ?? '') !== '' ? '?kat=' . (int)$_GET['kat'] : '')); exit; }
 }
@@ -46,7 +73,7 @@ $hist = $hid > 0 ? d_rows($conn, "SELECT h.*, " . (d_col($conn, 'material_histor
 axca_layout_start('Anbar', 'anbar');
 ?>
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">Anbar</h1>
-  <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="alinmalilar.php">🛒 Alınmalılar<?= $nShort ? ' <b style="color:#c0392b">' . $nShort . '</b>' : '' ?></a><a class="btn" href="#yeni">+ Yeni material</a></span></div>
+  <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="alinmalilar.php">🛒 Alınmalılar<?= $nShort ? ' <b style="color:#c0392b">' . $nShort . '</b>' : '' ?></a><a class="btn ghost" href="#kateqoriyalar">🗂 Kateqoriyalar</a><a class="btn" href="#yeni">+ Yeni material</a></span></div>
 <?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
 <div class="kpis" style="margin-top:12px">
   <div class="card kpi"><div class="l">Cəmi material</div><div class="v"><?= count($mats) ?></div></div>
@@ -88,8 +115,19 @@ axca_layout_start('Anbar', 'anbar');
     <input class="inp" type="number" name="q" min="0" style="width:84px" placeholder="Say" required><input class="inp" name="qeyd" placeholder="Qeyd" style="width:120px"><button class="btn" type="submit">OK</button></form>
   <form method="post" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="meta"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
     <input class="inp" type="number" name="limit" min="0" value="<?= (int)$m['limit_say'] ?>" style="width:84px" title="Limit"><input class="inp" name="qiymet" value="<?= axca_h((string)($m['vahid_qiymet'] ?? 0)) ?>" style="width:84px" title="Qiymət"><input class="inp" name="olcu" value="<?= axca_h((string)($m['olcu'] ?? '')) ?>" placeholder="Ölçü" style="width:100px"><button class="btn ghost" type="submit">Saxla</button></form>
-  <a href="anbar.php?h=<?= (int)$m['id'] ?><?= $kat ? '&kat=' . $kat : '' ?>" style="display:inline-block;margin-top:6px">📜 Tarixçə</a></details></td></tr>
+  <form method="post" style="display:flex;gap:4px;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="mat_cat"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
+    <select class="inp" name="kid" style="width:auto"><option value="0">Kateqoriyasız</option><?php foreach ($cats as $cid => $cad): ?><option value="<?= $cid ?>" <?= $cid === $m['kat_id'] ? 'selected' : '' ?>><?= axca_h($cad) ?></option><?php endforeach; ?></select><button class="btn ghost" type="submit">Köçür</button></form>
+  <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><a href="anbar.php?h=<?= (int)$m['id'] ?><?= $kat ? '&kat=' . $kat : '' ?>">📜 Tarixçə</a>
+  <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($m['ad'])) ?>» silinsin? Tarixçəsi də silinəcək.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="mat_del"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div></details></td></tr>
 <?php endforeach; if (!$rows): ?><tr><td colspan="9" class="muted" style="padding:16px">Material tapılmadı.</td></tr><?php endif; ?></tbody></table></div></section>
+
+<section class="card" id="kateqoriyalar" style="margin-top:12px"><h3 style="margin-top:0">Kateqoriyalar</h3>
+  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="kat_add"><input class="inp" name="ad" placeholder="Yeni əsas kateqoriya (məs. Aksesuar, Menteşə, Tutacaq, MDF)" required style="flex:1;min-width:220px"><button class="btn" type="submit">+ Kateqoriya yarat</button></form>
+  <?php foreach ($cats as $cid => $cad): ?><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #e5e7eb">
+    <form method="post" style="display:flex;gap:6px;flex:1;min-width:220px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="kat_ren"><input type="hidden" name="kid" value="<?= $cid ?>"><input class="inp" name="ad" value="<?= axca_h($cad) ?>"><button class="btn ghost" type="submit">Adı dəyiş</button></form>
+    <span class="muted"><?= (int)($byCat[$cid] ?? 0) ?> material</span>
+    <form method="post" onsubmit="return confirm('Kateqoriya silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="kat_del"><input type="hidden" name="kid" value="<?= $cid ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div><?php endforeach; ?>
+  <?php if (!$cats): ?><div class="muted">Hələ kateqoriya yoxdur.</div><?php endif; ?></section>
 
 <section class="card" id="yeni" style="margin-top:12px"><h3 style="margin-top:0">+ Yeni material / aksesuar / detal</h3>
   <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:end"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="add">
