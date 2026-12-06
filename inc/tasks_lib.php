@@ -453,6 +453,8 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
         $c->query("UPDATE sifaris_tapshiriq SET status='bitdi', bitme=NOW(), baslama=COALESCE(baslama, NOW()), icraci=COALESCE(icraci, $userId), bitirdi_user=$userId WHERE id=$taskId");
         /* düzəldilmiş (qüsuru təsdiqlənmiş) mərhələ bitdi: problem həll olunur, hold açılır, iş bildirən mərhələyə qayıdır */
         if (tk_prob_table($c)) $c->query("UPDATE is_emri_problem SET status='hell', hell_at=NOW(), hell_by=$userId, hell_qeyd='Qüsur düzəldildi, mərhələ yenidən təhvil verildi' WHERE hedef_id=$taskId AND status='duzelir'");
+        /* çatdırılma (son mərhələ) bitəndə sifarişə ayrılmış materiallar avtomatik anbardan verilmiş sayılır */
+        if ((int)$t['son'] === 1) { try { require_once __DIR__ . '/anbar_lib.php'; an_issue_order($c, $oid, $userId); } catch (Throwable $e) { error_log('anbar auto-issue: ' . $e->getMessage()); } }
         tk_advance($c, $oid);
         return [true, 'Tapşırıq bitdi: ' . $t['ad']];
     }

@@ -65,6 +65,8 @@ $membrans  = $matsByCat('membran');
 $cncTex    = $matsByCat('cnc');
 $akCats = d_table($conn, 'material_kateqoriyalar') ? d_rows($conn, 'SELECT id, ad FROM material_kateqoriyalar ORDER BY ad ASC') : [];
 $akMats = d_table($conn, 'materiallar') ? d_rows($conn, 'SELECT id, ad, kateqoriya_id FROM materiallar ORDER BY ad ASC') : [];
+$anFree = []; $anStok = [];
+if ($akMats) { try { require_once __DIR__ . '/inc/anbar_lib.php'; $anM = an_materials($conn); $anD = an_demand($conn, $anM); foreach ($anM as $anId => $anR) { $anFree[$anId] = an_free($anM, $anD, $anId); $anStok[$anId] = (int)$anR['stok_say']; } } catch (Throwable $e) { error_log('anbar: ' . $e->getMessage()); } }
 
 /* ---------- POST ---------- */
 $err = '';
@@ -219,10 +221,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     tk_create_for_order($conn, $newId, $ids, array_map('intval', (array)($_POST['tk_alt'] ?? [])));
                     kn_link_order($conn, $newId);
 
-                    $ak = array_filter(array_map('intval', (array)($_POST['aksesuar_material_id'] ?? [])), fn($v) => $v > 0);
+                    $ak = []; $akQ = (array)($_POST['aksesuar_miqdar'] ?? []);
+                    foreach ((array)($_POST['aksesuar_material_id'] ?? []) as $akI => $akM) { $akM = (int)$akM; if ($akM > 0) $ak[$akM] = ($ak[$akM] ?? 0) + max(1, (int)($akQ[$akI] ?? 1)); }
                     if ($ak && d_table($conn, 'sifaris_aksesuar')) {
-                        $ia = $conn->prepare("INSERT INTO sifaris_aksesuar (sifaris_id, material_id, custom_ad, custom_sekil, miqdar, qeyd, status) VALUES (?, ?, NULL, NULL, 0, '', 'gozleyir')");
-                        if ($ia) { foreach (array_unique($ak) as $m) { $ia->bind_param('ii', $newId, $m); $ia->execute(); } $ia->close(); }
+                        require_once __DIR__ . '/inc/anbar_lib.php'; an_ensure($conn);
+                        foreach ($ak as $akM => $akN) an_order_add($conn, $newId, (int)$akM, (int)$akN);
                         $hb = d_table($conn, 'hesabat_bolmeleri') ? d_one($conn, "SELECT id FROM hesabat_bolmeleri WHERE slug='aksesuar' LIMIT 1") : [];
                         if ($hb && d_table($conn, 'sifaris_hesabat_bolmeleri')) $conn->query('INSERT IGNORE INTO sifaris_hesabat_bolmeleri (sifaris_id, bolme_id) VALUES (' . $newId . ', ' . (int)$hb['id'] . ')');
                     }
@@ -373,7 +376,7 @@ axca_layout_start('Yeni sifariş', 'orders');
         <?php foreach ($akCats as $c): ?><option value="<?= (int)$c['id'] ?>"><?= axca_h($c['ad']) ?></option><?php endforeach; ?>
       </select>
       <select id="ak_mat"><option value="">Aksesuar seçin</option>
-        <?php foreach ($akMats as $m): ?><option value="<?= (int)$m['id'] ?>" data-cat="<?= (int)$m['kateqoriya_id'] ?>"><?= axca_h($m['ad']) ?></option><?php endforeach; ?>
+        <?php foreach ($akMats as $m): ?><option value="<?= (int)$m['id'] ?>" data-cat="<?= (int)$m['kateqoriya_id'] ?>" data-free="<?= (int)($anFree[(int)$m['id']] ?? 0) ?>" data-stok="<?= (int)($anStok[(int)$m['id']] ?? 0) ?>"><?= axca_h($m['ad']) ?></option><?php endforeach; ?>
       </select>
       <button type="button" class="btn ghost" id="ak_add">Əlavə et</button>
     </div>
@@ -500,8 +503,13 @@ foreach ($cats as $c0) { $g = tk_alt_groups($conn, [(int)$c0['id']]); if ($g) $a
     akCat.addEventListener('change',()=>{ akMat.value=''; Array.from(akMat.options).forEach(o=>{ if(!o.dataset.cat){o.hidden=false;return;} o.hidden = akCat.value && o.dataset.cat!==akCat.value; }); });
     akAdd.addEventListener('click',()=>{ const id=akMat.value; if(!id) return; if(akList.querySelector('[data-id="'+id+'"]')) return;
       const s=document.createElement('span'); s.className='chipcb on'; s.dataset.id=id;
-      s.innerHTML='<span></span><button type="button" aria-label="Sil">×</button><input type="hidden" name="aksesuar_material_id[]" value="'+id+'">';
-      s.firstChild.textContent=akMat.options[akMat.selectedIndex].textContent; s.querySelector('button').onclick=()=>s.remove(); akList.appendChild(s); akMat.value=''; });
+      const free=+akMat.options[akMat.selectedIndex].dataset.free||0;
+      s.innerHTML='<span></span><input type="number" name="aksesuar_miqdar[]" min="1" value="1" style="width:62px;margin:0 6px" aria-label="Miqdar"><small class="akav"></small><button type="button" aria-label="Sil">×</button><input type="hidden" name="aksesuar_material_id[]" value="'+id+'">';
+      s.firstChild.textContent=akMat.options[akMat.selectedIndex].textContent;
+      const qi=s.querySelector('input[type=number]'), av=s.querySelector('.akav');
+      const upd=()=>{ const q=Math.max(1,+qi.value||1); if(free>=q){ av.textContent='✔ anbarda var ('+free+')'; av.style.color='#166534'; } else { av.textContent=(free>0?'⚠ '+free+' var, '+(q-free)+' çatmır':'⚠ anbarda yoxdur')+' → Alınmalılara düşəcək'; av.style.color='#b45309'; } };
+      qi.addEventListener('input',upd); upd();
+      s.querySelector('button').onclick=()=>s.remove(); akList.appendChild(s); akMat.value=''; });
   }
   // şəkil önizləmə
   const fi=$('#sekil'); if(fi) fi.addEventListener('change',()=>{ const t=$('#thumbs'); t.innerHTML=''; Array.from(fi.files).slice(0,5).forEach(f=>{ const im=document.createElement('img'); im.src=URL.createObjectURL(f); t.appendChild(im); }); if(fi.files.length>5){ const m=document.createElement('div'); m.className='muted'; m.textContent='Yalnız ilk 5 şəkil yüklənəcək.'; t.appendChild(m);} });
