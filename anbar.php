@@ -16,7 +16,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             header('Content-Type: application/json; charset=utf-8'); $f = (string)($_POST['f'] ?? ''); $v = trim((string)($_POST['v'] ?? ''));
             if ($f === 'ad' || $f === 'olcu') {
                 if ($mid <= 0 || ($f === 'ad' && mb_strlen($v) < 2)) { echo json_encode(['ok' => false, 'msg' => 'Ad ən azı 2 simvol olmalıdır.']); exit; }
-                if ($f === 'ad' && d_one($conn, "SELECT id FROM materiallar WHERE ad='" . $conn->real_escape_string($v) . "' AND id<>$mid LIMIT 1")) { echo json_encode(['ok' => false, 'msg' => 'Bu adda material artıq var.']); exit; }
                 $col = $f === 'ad' ? 'ad' : 'olcu'; $st = $conn->prepare("UPDATE materiallar SET $col=? WHERE id=?"); $st->bind_param('si', $v, $mid); $st->execute(); $st->close();
                 echo json_encode(['ok' => true, 'msg' => 'OK']); exit;
             }
@@ -31,6 +30,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($a === 'add') {
             $r = an_add_material($conn, (string)($_POST['ad'] ?? ''), (int)($_POST['kat'] ?? 0), (string)($_POST['kat_new'] ?? ''), trim((string)($_POST['olcu'] ?? '')), (string)($_POST['vahid'] ?? 'eded'), (int)($_POST['stok'] ?? 0), (int)($_POST['limit'] ?? 0), (float)str_replace(',', '.', (string)($_POST['qiymet'] ?? '0')), $uid);
             $_SESSION['an_flash'] = [$r[0], $r[0] ? 'Material əlavə olundu.' : $r[1]];
+        } elseif ($a === 'copy') {
+            $src = d_one($conn, "SELECT * FROM materiallar WHERE id=$mid LIMIT 1"); $ol = trim((string)($_POST['olcu'] ?? ''));
+            if (!$src) $_SESSION['an_flash'] = [false, 'Material tapılmadı.'];
+            elseif ($ol === '') $_SESSION['an_flash'] = [false, 'Yeni ölçünü yazın.'];
+            else {
+                unset($src['id']); $src['olcu'] = $ol; $src['stok_say'] = 0;
+                $cols = array_keys($src); $st = $conn->prepare('INSERT INTO materiallar (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')');
+                $vals = array_values($src); $st->bind_param(str_repeat('s', count($vals)), ...$vals); $ok = $st->execute(); $st->close();
+                $_SESSION['an_flash'] = $ok ? [true, 'Kopyalandı: «' . $src['ad'] . '» (' . $ol . '). Qalıq 0-dır, lazım olsa rəqəmə basıb dəyişin.'] : [false, 'Kopyalanmadı: ' . $conn->error];
+            }
         } elseif ($a === 'adjust') {
             $_SESSION['an_flash'] = an_adjust($conn, $mid, (string)($_POST['tip'] ?? 'giris'), (int)($_POST['q'] ?? 0), trim((string)($_POST['qeyd'] ?? '')), $uid);
         } elseif ($a === 'meta') {
@@ -131,6 +140,7 @@ axca_layout_start('Anbar', 'anbar');
     <input class="inp" type="number" name="q" min="0" style="width:84px" placeholder="Say" required><input class="inp" name="qeyd" placeholder="Qeyd" style="width:120px"><button class="btn" type="submit">OK</button></form>
   <form method="post" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="meta"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
     <input class="inp" type="number" name="limit" min="0" value="<?= (int)$m['limit_say'] ?>" style="width:84px" title="Limit"><input class="inp" name="qiymet" value="<?= axca_h((string)($m['vahid_qiymet'] ?? 0)) ?>" style="width:84px" title="Qiymət"><input class="inp" name="olcu" value="<?= axca_h((string)($m['olcu'] ?? '')) ?>" placeholder="Ölçü" style="width:100px"><button class="btn ghost" type="submit">Saxla</button></form>
+  <form method="post" style="display:flex;gap:4px;margin-top:6px" title="Eyni materialın başqa ölçüsü"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="copy"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>"><input class="inp" name="olcu" placeholder="Yeni ölçü" required style="width:110px"><button class="btn ghost" type="submit">⎘ Kopyala</button></form>
   <form method="post" style="display:flex;gap:4px;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="mat_cat"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
     <select class="inp" name="kid" style="width:auto"><option value="0">Kateqoriyasız</option><?php foreach ($cats as $cid => $cad): ?><option value="<?= $cid ?>" <?= $cid === $m['kat_id'] ? 'selected' : '' ?>><?= axca_h($cad) ?></option><?php endforeach; ?></select><button class="btn ghost" type="submit">Köçür</button></form>
   <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><a href="anbar.php?h=<?= (int)$m['id'] ?><?= $kat ? '&kat=' . $kat : '' ?>">📜 Tarixçə</a>

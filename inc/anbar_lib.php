@@ -106,7 +106,7 @@ function an_hist(mysqli $c, int $mid, string $tip, float $q, ?int $oid, int $uid
 /** Material əlavə et. Qaytarır [ok, mesaj|id]. */
 function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string $olcu, string $vahid, int $stok, int $limit, float $qiymet, int $uid): array {
     an_ensure($c); $ad = trim($ad); if (mb_strlen($ad) < 2) return [false, 'Material adını yazın.'];
-    if (d_one($c, "SELECT id FROM materiallar WHERE ad='" . $c->real_escape_string($ad) . "' LIMIT 1")) return [false, 'Bu adda material artıq var.'];
+    if (d_one($c, "SELECT id FROM materiallar WHERE ad='" . $c->real_escape_string($ad) . "' AND COALESCE(olcu,'')='" . $c->real_escape_string($olcu) . "' LIMIT 1")) return [false, 'Bu ad və ölçüdə material artıq var.'];
     $katNew = trim($katNew);
     if ($katNew !== '') {
         $ex = d_one($c, "SELECT id FROM material_kateqoriyalar WHERE ad='" . $c->real_escape_string($katNew) . "' LIMIT 1");
