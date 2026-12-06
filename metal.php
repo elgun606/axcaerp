@@ -18,7 +18,7 @@ $STAGES = [
     'metal_on_cila'   => ['Metal ön cila',   'metal_on_cilalama_status',  'tamamlandi_metal_on_cilalama',  'Cilalandı',      'bi-stars',      '#64748b', 'Kəsilmiş parçaların kənarlarını və səthini qaynaqdan əvvəl cilalayın.'],
     'metal_qaynaq'    => ['Metal qaynaq',    'metal_qaynaq_status',       'tamamlandi_qaynaq',             'Qaynaq edildi',  'bi-fire',       '#c2410c', 'Parçaları sifarişin ölçüsünə görə qaynaq edin. 45° kəsilmiş parçalar künc birləşmədir.'],
     'metal_son_cila'  => ['Metal son cila',  'metal_son_cila_status',     'tamamlandi_metal_son_cila',     'Cilalandı',      'bi-stars',      '#0891b2', 'Qaynaq bitib: bu artıq kəsimlər yox, bütöv məhsuldur. Qaynaq yerlərini təmizləyib bütün məhsulu son cilalayın.'],
-    'metal_son_yigim' => ['Metal son yığım', 'metal_son_yigim_status',    'tamamlandi_metal_son_yigim',    'Yığıldı',        'bi-tools',      '#7c3aed', 'Boyadan sonra metal hissələri yığın. Laminant / MDF hissələri varsa birləşdirin.'],
+    'metal_son_yigim' => ['Metal son yığım', 'metal_son_yigim_status',    'tamamlandi_metal_son_yigim',    'Yığıldı',        'bi-tools',      '#7c3aed', 'Bu bütöv məhsuldur. Boyadan sonra metal məhsulu yığın; laminant / MDF hissələri varsa birləşdirin.'],
 ];
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
 $sid = (int)($_GET['s'] ?? ($_POST['s'] ?? 0)); $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
@@ -127,7 +127,7 @@ $imgs = array_values(array_unique($imgs));
 $specs = []; foreach (['en' => 'En', 'derinlik' => 'Dərinlik', 'hundurluk' => 'Hündürlük'] as $k => $l) if ((float)($task[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$task[$k], 1, '.', ''), '0'), '.');
 $repNotes = [];
 if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri')) foreach (d_rows($conn, "SELECT h.qeyd, b.ad FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id WHERE h.sifaris_id=$oid AND TRIM(COALESCE(h.qeyd,''))<>'' ORDER BY h.id") as $r) $repNotes[] = [(string)$r['ad'], (string)$r['qeyd']];
-$whole = (string)$task['nov'] === 'metal_son_cila';
+$whole = in_array((string)$task['nov'], ['metal_son_cila', 'metal_son_yigim'], true);
 $needLook = in_array((string)$task['nov'], ['metal_qaynaq', 'metal_son_yigim', 'metal_son_cila'], true);
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 ?><!DOCTYPE html>
@@ -189,7 +189,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     <div class="muted">Bütöv məhsul</div>
     <div class="big" style="font-size:30px;margin:6px 0"><?= $h($task['pname'] !== '' ? $task['pname'] : 'Metal məhsul · sifariş ' . $task['kod']) ?></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><?php foreach ($specs as $sp): ?><span class="tag" style="font-size:16px"><?= $h($sp) ?></span><?php endforeach; ?><?php if (trim((string)$task['metal_rengi']) !== ''): ?><span class="tag a" style="font-size:16px">Metal rəngi: <?= $h($task['metal_rengi']) ?></span><?php endif; ?><?php if ($pieces): ?><span class="tag" style="font-size:16px">qaynaqlı <?= $pieces ?> parçadan</span><?php endif; ?></div>
-    <?php if (!$readonly): ?><div style="margin-top:18px"><button class="btn" id="all" style="font-size:20px;padding:18px 28px">✔ Məhsul son cilalandı</button></div><?php elseif ((string)$task['status'] === 'bitdi'): ?><div style="margin-top:14px"><span class="tag">✔ Son cila tamamlanıb</span></div><?php endif; ?>
+    <?php if (!$readonly): ?><div style="margin-top:18px"><button class="btn" id="all" style="font-size:20px;padding:18px 28px">✔ <?= (string)$task['nov'] === 'metal_son_yigim' ? 'Məhsul yığıldı' : 'Məhsul son cilalandı' ?></button></div><?php elseif ((string)$task['status'] === 'bitdi'): ?><div style="margin-top:14px"><span class="tag">✔ Mərhələ tamamlanıb</span></div><?php endif; ?>
   </div>
 <?php endif; ?>
 <?php if ($whole) echo $infoCards; ?>
@@ -221,7 +221,7 @@ document.addEventListener('click',function(e){
     post({do:act,id:id},function(r){if(!r.ok){toast(r.msg||'Xəta',3500);return;}var p=document.querySelector('.piece[data-id="'+id+'"]');
       if(act==='done'){p.classList.add('done');p.lastElementChild.innerHTML='<button class="btn o sm" data-undo="'+id+'">Geri al</button>';}else{p.classList.remove('done');p.lastElementChild.innerHTML='<button class="btn" data-done="'+id+'">✔ <?= $h($btnTxt) ?></button>';}
       upd();if(r.all_done){toast('✅ <?= $h($title) ?> tamamlandı! Növbəti addım açıldı.',2500);setTimeout(function(){location.href=r.next||BACK},1800);}});}
-  if(b.id==='all'){if(!confirm(<?= $whole ? "'Məhsulun son cilası bitdi?'" : "'Bütün qalan sətirlər hazır sayılsın və mərhələ bitirilsin?'" ?>))return;
+  if(b.id==='all'){if(!confirm(<?= $whole ? "'Mərhələ bitdi?'" : "'Bütün qalan sətirlər hazır sayılsın və mərhələ bitirilsin?'" ?>))return;
     post({do:'all'},function(r){if(!r.ok){toast(r.msg||'Xəta',3500);return;}toast('✅ Mərhələ tamamlandı!',2500);setTimeout(function(){location.href=r.next||BACK},1500);});}
 });
 })();

@@ -100,12 +100,11 @@ if ($stg['mat'] === 'mdf' && d_table($conn, 'mdf_kesim_baslik') && d_table($conn
     foreach (d_rows($conn, "SELECT d.id, d.mdf_novu AS material, d.en_mm, d.uzun_mm, d.miqdar, d.qeyd FROM mdf_kesim_detallar d JOIN mdf_kesim_baslik b ON b.id=d.baslik_id WHERE b.sifaris_id=$oid ORDER BY d.baslik_id, d.id") as $i => $r)
         $parts[] = ['id' => 'm' . $r['id'], 'n' => $i + 1, 'name' => trim((string)$r['qeyd']), 'mat' => (string)$r['material'], 'size' => (int)$r['en_mm'] . ' × ' . (int)$r['uzun_mm'] . ' mm', 'mq' => max(1, (int)$r['miqdar'])];
 }
-if ($stg['mat'] === 'metal' && d_table($conn, 'is_emri_detallar')) {
-    $nm = d_table($conn, 'materiallar') && d_col($conn, 'is_emri_detallar', 'material_id') ? 'm.ad' : "''";
-    $jn = d_table($conn, 'materiallar') && d_col($conn, 'is_emri_detallar', 'material_id') ? 'LEFT JOIN materiallar m ON m.id=d.material_id' : '';
-    $len = d_pick($conn, 'is_emri_detallar', ['uzunluq', 'uzun_mm']); $qt = d_pick($conn, 'is_emri_detallar', ['adet', 'say', 'miqdar']);
-    foreach (d_rows($conn, "SELECT d.id, $nm AS ad, " . ($len ? "d.`$len`" : '0') . ' AS uz, ' . ($qt ? "d.`$qt`" : '1') . " AS q FROM is_emri_detallar d $jn WHERE d.sifaris_id=$oid ORDER BY d.id") as $i => $r)
-        $parts[] = ['id' => 'x' . $r['id'], 'n' => $i + 1, 'name' => (string)$r['ad'], 'mat' => '', 'size' => ((float)$r['uz'] > 0 ? rtrim(rtrim(number_format((float)$r['uz'], 1, '.', ''), '0'), '.') . ' mm' : ''), 'mq' => max(1, (int)$r['q'])];
+if ($stg['mat'] === 'metal') {
+    /* kəsim və qaynaqdan sonra metal bütöv məhsuldur: parçalar yox, tək məhsul kartı */
+    $sp = []; foreach (['en', 'derinlik', 'hundurluk'] as $k) if ((float)($o[$k] ?? 0) > 0) $sp[] = rtrim(rtrim(number_format((float)$o[$k], 1, '.', ''), '0'), '.');
+    $pn = trim((string)($o['custom_product_name'] ?? ''));
+    $parts[] = ['id' => 'w1', 'n' => 1, 'name' => $pn !== '' ? $pn : 'Metal məhsul (bütöv)', 'mat' => trim((string)($o['metal_rengi'] ?? '')), 'size' => implode(' × ', $sp), 'mq' => 1];
 }
 $repNotes = [];
 if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri')) foreach (d_rows($conn, "SELECT h.qeyd, b.ad FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id WHERE h.sifaris_id=$oid AND TRIM(COALESCE(h.qeyd,''))<>'' ORDER BY h.id") as $r) $repNotes[] = ['ad' => (string)$r['ad'], 'q' => trim((string)$r['qeyd'])];
