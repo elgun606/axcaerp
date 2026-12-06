@@ -9,6 +9,8 @@ require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/kenar_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
+require_once __DIR__ . '/inc/tasks_lib.php';
+mq_heal($conn);
 
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
 ss_auto_once($conn);

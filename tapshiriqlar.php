@@ -6,11 +6,12 @@ require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/isemri_lib.php';
+require_once __DIR__ . '/inc/muqavile_lib.php';
 
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $isStaff = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
 $all = $isStaff && !empty($_GET['hamisi']);
-$ready = tk_ensure($conn); if ($ready) tk_backfill_kenar($conn);
+$ready = tk_ensure($conn); if ($ready) { tk_backfill_kenar($conn); mq_heal($conn); }
 $msg = $_SESSION['tk_flash'] ?? null; unset($_SESSION['tk_flash']);
 
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {

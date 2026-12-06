@@ -46,6 +46,22 @@ function mq_blocked(mysqli $c, int $oid): bool {
     return true;
 }
 
+/**
+ * Özünü bərpa: müqaviləsi imzalanmış (və ya admin buraxmış) sifarişdə heç bir iş əmri aktiv deyilsə, növbəni yenidən hesabla.
+ * Sifarişlər/tapşırıqlar/masa səhifələri açılanda çağırılır (hər sessiyada ən çox 2 dəqiqədən bir).
+ */
+function mq_heal(mysqli $c): int {
+    if (!d_table($c, 'sifaris_tapshiriq') || !d_table($c, 'sifaris_muqavile') || !function_exists('tk_advance')) return 0;
+    if (session_status() === PHP_SESSION_ACTIVE) { if (time() - (int)($_SESSION['mq_heal_t'] ?? 0) < 120) return 0; $_SESSION['mq_heal_t'] = time(); }
+    mq_gate_ensure($c); $n = 0;
+    $del = (d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '') . (d_col($c, 'sifarisler', 'arxiv') ? ' AND s.arxiv=0' : '');
+    $ids = d_rows($c, "SELECT s.id FROM sifarisler s WHERE (s.imza_tesdiq=1 OR EXISTS (SELECT 1 FROM sifaris_muqavile m WHERE m.sifaris_id=s.id AND m.status='imzalandi'))$del
+        AND EXISTS (SELECT 1 FROM sifaris_tapshiriq y WHERE y.sifaris_id=s.id AND y.status='gozleyir')
+        AND NOT EXISTS (SELECT 1 FROM sifaris_tapshiriq x WHERE x.sifaris_id=s.id AND x.status IN ('aktiv','icrada')) ORDER BY s.id DESC LIMIT 40");
+    foreach ($ids as $r) { try { tk_advance($c, (int)$r['id']); $n++; } catch (Throwable $e) { error_log('mq_heal #' . $r['id'] . ': ' . $e->getMessage()); } }
+    return $n;
+}
+
 /** Admin imzasız buraxır və iş əmrlərini açır. */
 function mq_admin_release(mysqli $c, int $oid, string $by): void {
     mq_gate_ensure($c);
@@ -232,7 +248,7 @@ function mq_sign(mysqli $c, array $m, string $ad, string $png, string $ip, strin
         $nt = $c->prepare("INSERT INTO admin_notifications (type, title, body, link, to_user_id) VALUES ('order_sign', ?, ?, ?, 0)");
         if ($nt) { $ttl = 'Müqavilə imzalandı: ' . $code; $body = "$ad müqaviləni onlayn imzaladı."; $lnk = 'sifaris_bax.php?id=' . (int)$m['sifaris_id']; $nt->bind_param('sss', $ttl, $body, $lnk); $nt->execute(); $nt->close(); }
     }
-    if (function_exists('tk_advance')) tk_advance($c, (int)$m['sifaris_id']);
+    try { if (function_exists('tk_advance')) tk_advance($c, (int)$m['sifaris_id']); } catch (Throwable $e) { error_log('mq_sign tk_advance: ' . $e->getMessage()); } // xəta olsa mq_heal sonradan açacaq
     try { require_once __DIR__ . '/wa_lib.php'; wa_notify($c, (int)$m['sifaris_id'], 'imzalandi'); } catch (Throwable $e) { error_log('wa imzalandi: ' . $e->getMessage()); }
     return [true, 'Müqavilə imzalandı. Təşəkkür edirik!'];
 }
