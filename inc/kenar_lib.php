@@ -134,7 +134,7 @@ function kn_confirm(mysqli $c, array $k, ?float $qiymet, string $tarix): void {
 
 /** "Hazırdır" (təchizatçı və ya admin): bildiriş + sürücüyə "gətir" işi */
 function kn_ready(mysqli $c, array $k, string $by): bool {
-    if (in_array($k['status'], ['hazir', 'qebul'], true)) return false;
+    if (in_array($k['status'], ['hazir', 'yolda', 'qebul'], true)) return false;
     $kid = (int)$k['id']; $T = kn_types()[$k['tip']] ?? ['Kənar iş', 'diger', 'diger'];
     $c->query("UPDATE kenar_is SET status='hazir', hazir_at=NOW() WHERE id=$kid");
     [$ok, , $jid] = si_create($c, $T[2], $T[0] . ': hazır işi götür (' . $k['tedarukcu'] . ')', $k['tedarukcu'] . ((string)$k['telefon'] !== '' ? ' · ' . $k['telefon'] : ''), '', 0, '', 'Sifariş №' . $k['sifaris_id'] . '. Təchizatçı "Hazırdır" bildirdi.', $by);
@@ -179,5 +179,5 @@ function kn_bolme_status(mysqli $c, int $oid, string $slug): string {
     if ($n === '') return '';
     $k = d_one($c, "SELECT status FROM kenar_is WHERE sifaris_id=$oid AND tip='" . $c->real_escape_string($slug) . "' AND status<>'legv' ORDER BY id DESC LIMIT 1");
     if (!$k) return "$n hesabat tələb olunur";
-    return ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır, sürücü götürməlidir", 'qebul' => "$n təhvil alındı"][$k['status']] ?? $n;
+    return ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır, sürücü götürməlidir", 'yolda' => "$n yoldadır (sürücü götürdü)", 'qebul' => "$n fabrikdədir"][$k['status']] ?? $n;
 }

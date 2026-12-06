@@ -205,7 +205,7 @@ function ss_open_steps(mysqli $c, array $oids): array {
         $lbl = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'];
         foreach (d_rows($c, "SELECT sifaris_id, tip, status FROM kenar_is WHERE sifaris_id IN ($in) AND status NOT IN ('qebul','legv') ORDER BY id") as $k) {
             $n = $lbl[$k['tip']] ?? 'Kənar'; $oid = (int)$k['sifaris_id'];
-            $t = ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır: sürücü götürməlidir"][$k['status']] ?? "$n: kənarda";
+            $t = ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır: sürücü götürməlidir", 'yolda' => "$n yoldadır: sürücü götürdü"][$k['status']] ?? "$n: kənarda";
             $out[$oid]['kn_' . $k['tip']] = ['kn_' . $k['tip'], $t];
         }
     }

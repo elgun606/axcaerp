@@ -15,7 +15,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 }
 $rows = d_rows($conn, 'SELECT k.*, ' . (d_col($conn, 'sifarisler', 'sifaris_id') ? 's.sifaris_id' : 's.id') . ' AS kod FROM kenar_is k LEFT JOIN sifarisler s ON s.id=k.sifaris_id ORDER BY (k.status IN (\'qebul\')) ASC, k.id DESC LIMIT 200');
-$lbl = ['gonderildi' => ['Təsdiq gözləyir', '#fff1d6', '#8a5a00'], 'tesdiq' => ['Hazırlanır', '#e0efff', '#1757ac'], 'hazir' => ['Hazırdır, sürücü gözlənilir', '#e8f7ee', '#116b35'], 'qebul' => ['Təhvil alındı', '#eceff3', '#5b6573']];
+$lbl = ['gonderildi' => ['Təsdiq gözləyir', '#fff1d6', '#8a5a00'], 'tesdiq' => ['Hazırlanır', '#e0efff', '#1757ac'], 'hazir' => ['Hazırdır, sürücü gözlənilir', '#e8f7ee', '#116b35'], 'yolda' => ['Sürücü götürdü, yoldadır', '#e0efff', '#1757ac'], 'qebul' => ['Fabrikdədir', '#eceff3', '#5b6573']];
 axca_layout_start('Kənar sifarişlər', 'kenar');
 ?>
 <h1 style="margin:0 0 8px">Kənar sifarişlər</h1>

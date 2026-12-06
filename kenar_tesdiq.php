@@ -19,7 +19,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $T = kn_types()[$k['tip']] ?? ['Kənar iş'];
 $det = d_rows($conn, 'SELECT * FROM kenar_is_detal WHERE kenar_id=' . (int)$k['id'] . ' ORDER BY id');
 $kod = d_one($conn, 'SELECT ' . (d_col($conn, 'sifarisler', 'sifaris_id') ? 'sifaris_id' : 'id') . ' AS kod FROM sifarisler WHERE id=' . (int)$k['sifaris_id'])['kod'] ?? $k['sifaris_id'];
-$stLbl = ['gonderildi' => 'Təsdiq gözləyir', 'tesdiq' => 'Təsdiqləndi, hazırlanır', 'hazir' => 'Hazırdır (bildirildi)', 'qebul' => 'Təhvil alındı'][$k['status']] ?? $k['status'];
+$stLbl = ['gonderildi' => 'Təsdiq gözləyir', 'tesdiq' => 'Təsdiqləndi, hazırlanır', 'hazir' => 'Hazırdır (bildirildi)', 'yolda' => 'Sürücü götürdü', 'qebul' => 'Təhvil alındı'][$k['status']] ?? $k['status'];
 ?><!DOCTYPE html>
 <html lang="az"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sifariş <?= $h($kod) ?></title>
 <style>*{box-sizing:border-box}body{margin:0;background:#eef2f7;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:17px;color:#0f172a}
@@ -37,6 +37,6 @@ button{width:100%;font:inherit;font-weight:800;border:0;border-radius:12px;paddi
 <?php endif; ?>
 <?php if (in_array($k['status'], ['gonderildi', 'tesdiq'], true)): ?>
 <div class="c"><form method="post" onsubmit="return confirm('Sifariş hazırdır? Bizə bildiriş gedəcək.')"><input type="hidden" name="do" value="hazir"><button class="g" type="submit">✔ Hazırdır</button></form><div style="font-size:13px;color:#64748b;margin-top:8px">İş hazır olanda bu düyməni basın, bizə dərhal xəbər gedəcək və sürücü götürməyə gələcək.</div></div>
-<?php elseif ($k['status'] === 'hazir'): ?><div class="c" style="text-align:center">✔ Bildiriş göndərildi, sürücü gələcək. Təşəkkürlər!</div>
+<?php elseif (in_array($k['status'], ['hazir', 'yolda', 'qebul'], true)): ?><div class="c" style="text-align:center">✔ Bildiriş göndərildi, sürücü gələcək. Təşəkkürlər!</div>
 <?php else: ?><div class="c" style="text-align:center">✔ Təhvil alındı. Təşəkkürlər!</div><?php endif; ?>
 </div></body></html>

@@ -61,10 +61,15 @@ function si_create(mysqli $c, string $tip, string $basliq, string $yer, string $
 
 function si_take(mysqli $c, int $id, int $surucu): array {
     if ($id <= 0 || $surucu <= 0) return [false, 'Sürücü müəyyən deyil.'];
-    $r = d_one($c, "SELECT status, surucu_id, basliq FROM surucu_isler WHERE id=$id");
+    $r = d_one($c, "SELECT status, surucu_id, basliq, tip, kenar_id, sifaris_id FROM surucu_isler WHERE id=$id");
     if (!$r) return [false, 'İş tapılmadı.'];
     if ($r['status'] !== 'yeni') return [false, 'İş artıq götürülüb.'];
     $c->query("UPDATE surucu_isler SET status='yolda', surucu_id=$surucu, baslama=NOW() WHERE id=$id AND status='yeni'");
+    /* kənar sifariş: sürücü hazır detalı təchizatçıdan götürdü -> status "yolda" */
+    if ((int)($r['kenar_id'] ?? 0) > 0 && str_ends_with((string)$r['tip'], '_getir')) {
+        $c->query('UPDATE kenar_is SET status=\'yolda\' WHERE id=' . (int)$r['kenar_id'] . " AND status='hazir'");
+        if ((int)($r['sifaris_id'] ?? 0) > 0) { require_once __DIR__ . '/tasks_lib.php'; tk_advance($c, (int)$r['sifaris_id']); }
+    }
     return [true, 'Götürüldü: ' . $r['basliq']];
 }
 
@@ -77,7 +82,7 @@ function si_done(mysqli $c, int $id, float $xerc, string $note, string $by): arr
     $st = $c->prepare("UPDATE surucu_isler SET status='bitdi', bitme=NOW(), xerc=?, bitme_qeyd=?, bitirdi=? WHERE id=? AND status<>'bitdi'");
     if (!$st) return [false, 'Xəta.'];
     $st->bind_param('dssi', $xerc, $note, $by, $id); $st->execute(); $st->close();
-    if ((int)($r['kenar_id'] ?? 0) > 0 && str_ends_with((string)$r['tip'], '_getir')) $c->query('UPDATE kenar_is SET status=\'qebul\', qebul_at=NOW() WHERE id=' . (int)$r['kenar_id'] . " AND status='hazir'");
+    if ((int)($r['kenar_id'] ?? 0) > 0 && str_ends_with((string)$r['tip'], '_getir')) $c->query('UPDATE kenar_is SET status=\'qebul\', qebul_at=NOW() WHERE id=' . (int)$r['kenar_id'] . " AND status IN ('hazir','yolda')");
     if ((int)($r['kenar_id'] ?? 0) > 0 && str_ends_with((string)$r['tip'], '_getir') && (int)($r['sifaris_id'] ?? 0) > 0) { require_once __DIR__ . '/tasks_lib.php'; tk_advance($c, (int)$r['sifaris_id']); }
     if ($xerc > 0 && $sur > 0) sc_ledger($c, $sur, 'xerc', $xerc, ['qeyd' => mb_substr('İş: ' . $r['basliq'], 0, 255), 'by' => $by, 'sifaris_id' => (int)($r['sifaris_id'] ?? 0)]);
     return [true, 'İş bitdi: ' . $r['basliq'] . ($xerc > 0 ? ' · xərc ' . number_format($xerc, 2) . ' ₼ sürücünün hesabına yazıldı' : '')];
