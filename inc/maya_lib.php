@@ -72,11 +72,12 @@ function ma_alloc(mysqli $c, string $ym, string $asof): array {
         $dp = d_col($c, 'satis_odenisleri', 'deleted_at') ? ' AND deleted_at IS NULL' : '';
         $join = "LEFT JOIN (SELECT satis_id AS sid, SUM(CAST(`$am` AS DECIMAL(14,2))) AS paid FROM satis_odenisleri WHERE satis_type='sifaris'$dp GROUP BY satis_id) pay ON pay.sid = s.id"; $paid = "($adv + COALESCE(pay.paid,0))";
     }
-    // Baza: 1) dövrdə təhvil verilənlər (borclu olanlar da), 2) hələ təhvil verilməyən, amma avans/ödəniş alınmış sifarişlər
+    // Baza: yalnız avans/ödəniş alınmış sifarişlər (tam ödənilənlər də): 1) dövrdə təhvil verilənlər, 2) hələ təhvil verilməyib, istehsaldadır
     foreach (d_rows($c, "SELECT s.id, " . ($hasCode ? 's.sifaris_id' : 'CAST(s.id AS CHAR)') . " AS kod, " . ($hasM ? 's.musteri_adi' : "''") . " AS musteri, DATE(s.tarix) AS td, $tot AS tot, $paid AS paid FROM sifarisler s $join WHERE 1=1$del$arx AND DATE(s.tarix) <= '{$sp['asof']}'") as $r) {
         $id = (int)$r['id'];
+        if ((float)$r['paid'] <= 0.009) continue; // avans/ödəniş alınmayıb - bölüşdürülmür
         if (isset($deliv[$id])) { $tip = 'teslim'; $dt = $deliv[$id]; }
-        elseif ((!isset($delAll[$id]) || $delAll[$id] > $sp['asof']) && (float)$r['paid'] > 0.009) { $tip = 'avans'; $dt = ''; }
+        elseif (!isset($delAll[$id]) || $delAll[$id] > $sp['asof']) { $tip = 'avans'; $dt = ''; }
         else continue;
         $w = $esas === 'say' ? 1.0 : max(0.0, (float)$r['tot']);
         $rows[$id] = ['id' => $id, 'kod' => $r['kod'], 'musteri' => $r['musteri'], 'tarix' => $dt, 'tip' => $tip, 'tot' => (float)$r['tot'], 'paid' => (float)$r['paid'], 'w' => $w]; $sumW += $w;
