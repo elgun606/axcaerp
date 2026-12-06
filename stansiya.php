@@ -12,6 +12,7 @@ require_once __DIR__ . '/inc/tasks_lib.php';
 
 $sid = (int)($_GET['s'] ?? 0); $key = (string)($_GET['k'] ?? '');
 $all = tk_ensure($conn) ? st_all($conn) : [];
+if ($all) tk_backfill_kenar($conn);
 $st = $all[$sid] ?? null;
 if (!$st || (int)$st['aktiv'] !== 1 || $key === '' || !hash_equals((string)$st['token'], $key)) {
     http_response_code(404);

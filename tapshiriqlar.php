@@ -8,7 +8,7 @@ require_once __DIR__ . '/inc/tasks_lib.php';
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $isStaff = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
 $all = $isStaff && !empty($_GET['hamisi']);
-$ready = tk_ensure($conn);
+$ready = tk_ensure($conn); if ($ready) tk_backfill_kenar($conn);
 $msg = $_SESSION['tk_flash'] ?? null; unset($_SESSION['tk_flash']);
 
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {

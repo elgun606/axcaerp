@@ -233,6 +233,20 @@ function tk_kenar_fix_steps(mysqli $c, int $catId): array {
     return $made;
 }
 
+/** Bütün açıq sifarişlərdə: kənar kateqoriya seçilib, amma hesabat tapşırığı yoxdursa yarat (60 san-də bir dəfədən çox yox). */
+function tk_backfill_kenar(mysqli $c, bool $force = false): int {
+    if (!tk_ensure($c) || !function_exists('st_ensure') || !st_ensure($c) || !d_col($c, 'sifarisler', 'kateqoriya_id')) return 0;
+    if (!$force) { $t = (int)(d_one($c, "SELECT v FROM stansiya_ayar WHERE k='kenar_bf_t'")['v'] ?? 0); if (time() - $t < 60) return 0; }
+    $c->query("INSERT INTO stansiya_ayar (k, v) VALUES ('kenar_bf_t', '" . time() . "') ON DUPLICATE KEY UPDATE v='" . time() . "'");
+    $ids = []; foreach (cat_all($c) as $x) if (array_intersect((array)$x['scopes'], ['cnc', 'suse', 'membran'])) $ids[] = (int)$x['id'];
+    if (!$ids) return 0;
+    $cond = implode(' OR ', array_map(fn($i) => "FIND_IN_SET($i, REPLACE(s.kateqoriya_id,' ',''))>0", $ids));
+    $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+    $n = 0;
+    foreach (d_rows($c, "SELECT s.id FROM sifarisler s WHERE ($cond) AND s.status_slug NOT LIKE '%catdirildi%' AND s.status_slug NOT LIKE '%kuryer_qebul%'$del AND EXISTS (SELECT 1 FROM sifaris_tapshiriq t WHERE t.sifaris_id=s.id) ORDER BY s.id DESC LIMIT 300") as $r) $n += tk_add_missing_kenar($c, (int)$r['id']);
+    return $n;
+}
+
 /** Mövcud sifariş üçün: kənar kateqoriya seçilib, amma hesabat tapşırığı yoxdur -> yarat və irəli apar. */
 function tk_add_missing_kenar(mysqli $c, int $orderId): int {
     if ($orderId <= 0 || !tk_ensure($c) || !d_col($c, 'sifarisler', 'kateqoriya_id')) return 0;

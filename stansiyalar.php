@@ -5,7 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 
-$ready = tk_ensure($conn);
+$ready = tk_ensure($conn); if ($ready) tk_backfill_kenar($conn);
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $users = tk_users($conn);
 $flash = $_SESSION['stn_flash'] ?? null; unset($_SESSION['stn_flash']);

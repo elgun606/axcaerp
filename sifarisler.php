@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
+require_once __DIR__ . '/inc/tasks_lib.php';
 
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
 ss_auto_once($conn);
@@ -72,6 +73,7 @@ $sel = "s.id, s.tarix, s.telefon, s.unvan,
 $inner = "SELECT $sel FROM sifarisler s " . ($hasProd ? 'LEFT JOIN products p ON p.id = s.product_id ' : '') . "$payJoin WHERE $w";
 $outerW = $debtOnly ? 'WHERE t.tot - t.paid > 0.009' : '';
 
+tk_backfill_kenar($conn);
 $sum = d_one($conn, "SELECT COUNT(*) AS c, COALESCE(SUM(t.tot),0) AS tot, COALESCE(SUM(t.paid),0) AS paid FROM ($inner) t $outerW");
 $cnt = (int)($sum['c'] ?? 0);
 $pages = max(1, (int)ceil($cnt / $PER));
