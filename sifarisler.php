@@ -132,9 +132,11 @@ if (d_table($conn, 'kenar_is')) {
 }
 asort($overdue); arsort($overdue); arsort($stuck);
 mq_ensure($conn);
-$mqUnsigned = array_map('intval', array_column(d_rows($conn, "SELECT m.sifaris_id FROM sifaris_muqavile m JOIN sifarisler s ON s.id=m.sifaris_id WHERE m.status<>'imzalandi'$del"), 'sifaris_id'));
+mq_gate_ensure($conn);
+$mqAdminIds = array_map('intval', array_column(d_rows($conn, "SELECT m.sifaris_id FROM sifaris_muqavile m JOIN sifarisler s ON s.id=m.sifaris_id WHERE m.status<>'imzalandi' AND s.imza_tesdiq=1$del"), 'sifaris_id'));
+$mqUnsigned = array_map('intval', array_column(d_rows($conn, "SELECT m.sifaris_id FROM sifaris_muqavile m JOIN sifarisler s ON s.id=m.sifaris_id WHERE m.status<>'imzalandi' AND s.imza_tesdiq=0$del"), 'sifaris_id'));
 $mqSignedIds = array_map('intval', array_column(d_rows($conn, "SELECT m.sifaris_id FROM sifaris_muqavile m JOIN sifarisler s ON s.id=m.sifaris_id WHERE m.status='imzalandi'$del"), 'sifaris_id'));
-$fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun', 'imza', 'imzali'], true) ? (string)$_GET['f'] : '';
+$fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun', 'imza', 'imzali', 'adminok'], true) ? (string)$_GET['f'] : '';
 
 /* ---- aylıq bölgü: yaradılan / əvvəlki aydan qalan / təhvil verilən ---- */
 $ay = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['ay'] ?? '')) ? (string)$_GET['ay'] : date('Y-m');
@@ -156,7 +158,7 @@ $ayName = fn(string $ym) => ($azAy[substr($ym, 5, 2)] ?? $ym) . ' ' . substr($ym
 $w = "1=1" . ($arx ? "$delOnly AND s.arxiv=1" : ($mf !== '' ? $delOnly : $del));
 if ($mf !== '') $w .= $mSet[$mf] ? ' AND s.id IN (' . implode(',', array_map('intval', $mSet[$mf])) . ')' : ' AND 0';
 if ($fl !== '') {
-    $pool = $fl === 'aktiv' ? array_keys($act) : ($fl === 'gec' ? array_keys($overdue) : ($fl === 'dayan' ? array_keys($stuck) : ($fl === 'imza' ? $mqUnsigned : ($fl === 'imzali' ? $mqSignedIds : array_keys($dueToday)))));
+    $pool = $fl === 'aktiv' ? array_keys($act) : ($fl === 'gec' ? array_keys($overdue) : ($fl === 'dayan' ? array_keys($stuck) : ($fl === 'imza' ? $mqUnsigned : ($fl === 'imzali' ? $mqSignedIds : ($fl === 'adminok' ? $mqAdminIds : array_keys($dueToday))))));
     $w .= $pool ? ' AND s.id IN (' . implode(',', array_map('intval', $pool)) . ')' : ' AND 0';
 }
 if ($q !== '') {
@@ -343,6 +345,7 @@ axca_layout_start('Sifarişlər', 'orders');
   <?php endif; ?>
   <a class="chip <?= $debtOnly ? 'on' : '' ?>" href="<?= axca_h(qs(['borc' => $debtOnly ? '' : '1', 'p' => ''])) ?>">Borcu olanlar</a>
   <a class="chip <?= $fl === 'imzali' ? 'on' : '' ?>" href="<?= axca_h(qs(['f' => $fl === 'imzali' ? '' : 'imzali', 'p' => ''])) ?>">✔ İmzalanmış <b><?= count($mqSignedIds) ?></b></a>
+  <a class="chip <?= $fl === 'adminok' ? 'on' : '' ?>" href="<?= axca_h(qs(['f' => $fl === 'adminok' ? '' : 'adminok', 'p' => ''])) ?>">✔ Admin tərəfindən qəbul edilib <b><?= count($mqAdminIds) ?></b></a>
   <a class="chip <?= $fl === 'imza' ? 'on' : '' ?>" href="<?= axca_h(qs(['f' => $fl === 'imza' ? '' : 'imza', 'p' => ''])) ?>">✍ İmza gözləyən <b><?= count($mqUnsigned) ?></b></a>
   <a class="chip <?= $arx ? 'on' : '' ?>" href="<?= axca_h(qs(['arxiv' => $arx ? '' : '1', 'p' => ''])) ?>"><i class="bi bi-archive"></i> Arxiv</a>
 </div>
