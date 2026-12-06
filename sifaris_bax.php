@@ -7,12 +7,18 @@ require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/kenar_lib.php';
+require_once __DIR__ . '/inc/muqavile_lib.php';
 
 $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
 if (!$o) { http_response_code(404); axca_layout_start('Sifariş tapılmadı', 'orders'); echo '<div class="card">Sifariş tapılmadı. <a href="sifarisler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
 
 o_prio_ensure($conn);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'mq' && axca_csrf_ok($_POST['csrf'] ?? '')) {
+    $mqr = mq_create($conn, $id, (string)($_SESSION['login'] ?? ''));
+    $_SESSION['bax_flash'] = ['mq', ($mqr && $mqr['status'] === 'imzalandi') ? 'Müqavilə artıq imzalanıb, dəyişmir.' : 'Müqavilə şablondan hazırlandı.'];
+    header('Location: sifaris_bax.php?id=' . $id); exit;
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'prio' && axca_csrf_ok($_POST['csrf'] ?? '')) {
     $conn->query('UPDATE sifarisler SET prioritet=' . ((int)($_POST['v'] ?? 0) ? 1 : 0) . " WHERE id=$id");
     $_SESSION['bax_flash'] = ['prio', ((int)($_POST['v'] ?? 0) ? 'Sifariş təcili işarələndi.' : 'Təcili işarəsi götürüldü.')];
@@ -172,7 +178,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <?php if (($o['order_type'] ?? '') === 'ready'): ?><span class="tag">Hazır</span><?php elseif (($o['order_type'] ?? '') === 'custom'): ?><span class="tag alt">Xüsusi</span><?php endif; ?>
 </div>
 
-<?php if (!empty($_GET['yeni'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Sifariş yaradıldı. Kod: <b><?= axca_h($code) ?></b></div><?php endif; ?>
+<?php if (!empty($_GET['yeni'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Sifariş yaradıldı. Kod: <b><?= axca_h($code) ?></b>. Müqavilə hazırdır, aşağıdan müştəriyə göndərin.</div><?php endif; ?>
 <section class="card" style="margin-top:12px">
   <h3 style="margin-top:0"><i class="bi bi-calendar-check"></i> Təxmini hazır olma tarixi</h3>
   <?php if ($flashOk && $flashOk[0] === 'eta'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
@@ -197,6 +203,26 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   if ($ph !== '' && $ph[0] === '0') $ph = '994' . substr($ph, 1); elseif ($ph !== '' && strlen($ph) === 9) $ph = '994' . $ph;
   $waTxt = 'Salam! Sifarişinizin (№ ' . $code . ') gedişatını bu linkdən izləyə bilərsiniz: ' . $pubUrl;
 ?>
+<?php $mqRow = mq_for_order($conn, $id); $mqSigned = $mqRow && $mqRow['status'] === 'imzalandi'; ?>
+<section class="card" style="margin-top:12px">
+  <h3 style="margin-top:0"><i class="bi bi-pen"></i> Müqavilə və onlayn imza
+    <?php if ($mqSigned): ?><span class="pill" style="background:#dff5e7;color:#116b35">✔ İmzalanıb</span><?php elseif ($mqRow): ?><span class="pill" style="background:#fff1d6;color:#8a5a00">⏳ İmza gözlənilir</span><?php endif; ?></h3>
+  <?php if ($flashOk && $flashOk[0] === 'mq'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
+  <?php if (!$mqRow): ?>
+    <div class="muted" style="font-size:13px;margin-bottom:8px">Müqavilə şablondan avtomatik doldurulur (müştəri, məhsul, məbləğ, tarix). Müştəri linkdən oxuyur və telefonunda imzalayır.</div>
+    <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="mq"><button class="btn" type="submit"><i class="bi bi-file-earmark-text"></i> Müqavilə yarat</button></form>
+  <?php else: $mqUrl = mq_url($mqRow); ?>
+    <?php if ($mqSigned): ?><div style="margin-bottom:8px"><b><?= axca_h($mqRow['imza_ad']) ?></b> · <?= axca_h(date('d.m.Y H:i', strtotime((string)$mqRow['signed_at']))) ?> <small class="muted">· IP <?= axca_h($mqRow['ip']) ?></small></div><?php endif; ?>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input class="inp" id="mqUrl" style="flex:1;min-width:220px" readonly value="<?= axca_h($mqUrl) ?>">
+      <button class="btn ghost" type="button" onclick="var i=document.getElementById('mqUrl');i.select();navigator.clipboard&&navigator.clipboard.writeText(i.value);this.textContent='Kopyalandı'">Kopyala</button>
+      <a class="btn ghost" target="_blank" rel="noopener" href="<?= axca_h($mqUrl) ?>"><?= $mqSigned ? 'İmzalı sənəd / çap' : 'Bax' ?></a>
+      <?php if (!$mqSigned): ?><a class="btn" target="_blank" rel="noopener" href="<?= axca_h(mq_wa_url($o, $mqRow)) ?>"><i class="bi bi-whatsapp"></i> WhatsApp ilə göndər</a>
+      <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline" onsubmit="return confirm('Müqavilə mətni şablondan yenidən yaransın? (Sifarişdəki cari məlumatlar götürülür, link eyni qalır)')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="mq"><button class="btn ghost" type="submit" title="Sifariş məlumatı dəyişibsə mətni yenilə"><i class="bi bi-arrow-repeat"></i> Mətni yenilə</button></form><?php endif; ?>
+    </div>
+  <?php endif; ?>
+</section>
+
 <section class="card" style="margin-top:12px">
   <h3 style="margin-top:0"><i class="bi bi-link-45deg"></i> Müştəri üçün status linki</h3>
   <div class="muted" style="font-size:13px;margin-bottom:8px">Müştəri bu linkdən sifarişinin hansı mərhələdə olduğunu görür. Qiymət və telefon göstərilmir.</div>

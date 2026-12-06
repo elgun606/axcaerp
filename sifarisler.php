@@ -7,6 +7,7 @@ require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/kenar_lib.php';
+require_once __DIR__ . '/inc/muqavile_lib.php';
 
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
 ss_auto_once($conn);
@@ -126,7 +127,9 @@ if (d_table($conn, 'kenar_is')) {
     }
 }
 asort($overdue); arsort($overdue); arsort($stuck);
-$fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun'], true) ? (string)$_GET['f'] : '';
+mq_ensure($conn);
+$mqUnsigned = array_map('intval', array_column(d_rows($conn, "SELECT m.sifaris_id FROM sifaris_muqavile m JOIN sifarisler s ON s.id=m.sifaris_id WHERE m.status<>'imzalandi'$del"), 'sifaris_id'));
+$fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun', 'imza'], true) ? (string)$_GET['f'] : '';
 
 /* ---- aylıq bölgü: yaradılan / əvvəlki aydan qalan / təhvil verilən ---- */
 $ay = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['ay'] ?? '')) ? (string)$_GET['ay'] : date('Y-m');
@@ -148,7 +151,7 @@ $ayName = fn(string $ym) => ($azAy[substr($ym, 5, 2)] ?? $ym) . ' ' . substr($ym
 $w = "1=1" . ($arx ? "$delOnly AND s.arxiv=1" : ($mf !== '' ? $delOnly : $del));
 if ($mf !== '') $w .= $mSet[$mf] ? ' AND s.id IN (' . implode(',', array_map('intval', $mSet[$mf])) . ')' : ' AND 0';
 if ($fl !== '') {
-    $pool = $fl === 'aktiv' ? array_keys($act) : ($fl === 'gec' ? array_keys($overdue) : ($fl === 'dayan' ? array_keys($stuck) : array_keys($dueToday)));
+    $pool = $fl === 'aktiv' ? array_keys($act) : ($fl === 'gec' ? array_keys($overdue) : ($fl === 'dayan' ? array_keys($stuck) : ($fl === 'imza' ? $mqUnsigned : array_keys($dueToday))));
     $w .= $pool ? ' AND s.id IN (' . implode(',', array_map('intval', $pool)) . ')' : ' AND 0';
 }
 if ($q !== '') {
@@ -202,6 +205,8 @@ $pgTot = $pgPaid = $pgLeft = 0.0;
 foreach ($rows as $r0) { $pgTot += (float)$r0['tot']; $pgPaid += (float)$r0['paid']; $pgLeft += max(0, (float)$r0['tot'] - (float)$r0['paid']); }
 $imgMap = [];
 if ($rows && d_table($conn, 'sifaris_sekiller')) foreach (d_rows($conn, 'SELECT sifaris_id, sekil FROM sifaris_sekiller WHERE sifaris_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ') ORDER BY id ASC') as $r) if (!empty($r['sekil'])) $imgMap[(int)$r['sifaris_id']][] = basename((string)$r['sekil']);
+$mqMap = [];
+if ($rows) foreach (d_rows($conn, 'SELECT sifaris_id, status FROM sifaris_muqavile WHERE sifaris_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ')') as $r) $mqMap[(int)$r['sifaris_id']] = (string)$r['status'];
 $stMap = o_status_map($conn);
 $openSteps = ss_open_steps($conn, array_column($rows, 'id'));
 $catNames = [];
@@ -330,6 +335,7 @@ axca_layout_start('Sifarişlər', 'orders');
     <a class="chip <?= $type === 'custom' ? 'on' : '' ?>" href="<?= axca_h(qs(['type' => 'custom', 'p' => ''])) ?>">Xüsusi istehsal</a>
   <?php endif; ?>
   <a class="chip <?= $debtOnly ? 'on' : '' ?>" href="<?= axca_h(qs(['borc' => $debtOnly ? '' : '1', 'p' => ''])) ?>">Borcu olanlar</a>
+  <a class="chip <?= $fl === 'imza' ? 'on' : '' ?>" href="<?= axca_h(qs(['f' => $fl === 'imza' ? '' : 'imza', 'p' => ''])) ?>">✍ İmza gözləyən <b><?= count($mqUnsigned) ?></b></a>
   <a class="chip <?= $arx ? 'on' : '' ?>" href="<?= axca_h(qs(['arxiv' => $arx ? '' : '1', 'p' => ''])) ?>"><i class="bi bi-archive"></i> Arxiv</a>
 </div>
 
@@ -360,7 +366,8 @@ axca_layout_start('Sifarişlər', 'orders');
         $url = 'sifaris_bax.php?id=' . (int)$o['id']; ?>
       <tr class="clickable" onclick="location.href='<?= axca_h($url) ?>'">
         <?php if (true): ?><td onclick="event.stopPropagation()"><input type="checkbox" class="chk" value="<?= (int)$o['id'] ?>"></td><?php endif; ?>
-        <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a><?php if ((int)$o['prio'] === 1): ?><br><span class="pill" style="background:#c0392b;color:#fff">🔥 Təcili</span><?php endif; ?></td>
+        <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a><?php if ((int)$o['prio'] === 1): ?><br><span class="pill" style="background:#c0392b;color:#fff">🔥 Təcili</span><?php endif; ?>
+          <?php $mqs = $mqMap[(int)$o['id']] ?? ''; if ($mqs === 'imzalandi'): ?><br><small style="color:#116b35;font-weight:600">✍ imzalanıb</small><?php elseif ($mqs !== ''): ?><br><small style="color:#b45309;font-weight:600">⏳ imza gözlənir</small><?php endif; ?></td>
         <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
           <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>

@@ -232,6 +232,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $nt = $conn->prepare("INSERT INTO admin_notifications (type, title, body, link, to_user_id) VALUES ('order_new', ?, ?, ?, 0)");
                 if ($nt) { $ttl = 'Yeni sifariş: ' . $code2; $lnk = 'sifaris_bax.php?id=' . $newId; $nt->bind_param('sss', $ttl, $body, $lnk); $nt->execute(); $nt->close(); }
             }
+            try { require_once __DIR__ . '/inc/muqavile_lib.php'; mq_create($conn, $newId, (string)($_SESSION['login'] ?? '')); } catch (Throwable $e) { /* müqavilə sonra da yaradıla bilər */ }
             header('Location: sifaris_bax.php?id=' . $newId . '&yeni=1');
             exit;
         }

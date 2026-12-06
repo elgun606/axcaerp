@@ -19,6 +19,7 @@ function axca_menu(): array {
             ['sales',      null, 'Satışlar',          'bi-bag'],
             ['xerc',       null, 'Xərclər',          'bi-wallet2'],
             ['statuslar',  'statuslar.php', 'Sifariş statusları', 'bi-diagram-3'],
+            ['muqavile',   'muqavile_sablon.php', 'Müqavilə şablonu', 'bi-file-earmark-text'],
             ['isiq',       null, 'İşıq Pulunu Hesabla','bi-lightbulb'],
         ],
         'İstehsalat (Sex)' => [
