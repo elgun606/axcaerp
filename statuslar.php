@@ -12,6 +12,15 @@ $flash = null;
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $flash = [false, 'Sessiya yenilənib, səhifəni yeniləyin.'];
     elseif (($_POST['do'] ?? '') === 'normalize') { [$u, $n] = ss_normalize($conn); $flash = [true, "Standart adlar tətbiq olundu: $u status yeniləndi, $n yeni status yaradıldı."]; }
+    elseif (($_POST['do'] ?? '') === 'kn_labels') {
+        require_once __DIR__ . '/inc/kenar_lib.php'; kn_label($conn, 'hesabat');
+        foreach (array_keys(kn_label_defaults()) as $k) {
+            $v = mb_substr(trim((string)($_POST['kn'][$k] ?? '')), 0, 160); $ke = $conn->real_escape_string($k);
+            if ($v === '') $conn->query("DELETE FROM kenar_status_ad WHERE k='$ke'");
+            else $conn->query("INSERT INTO kenar_status_ad (k, ad) VALUES ('$ke', '" . $conn->real_escape_string($v) . "') ON DUPLICATE KEY UPDATE ad=VALUES(ad)");
+        }
+        $flash = [true, 'Kənar sifariş statusları yadda saxlandı.'];
+    }
     elseif (($_POST['do'] ?? '') === 'fix') {
         $n = 0; foreach (ss_expected($conn) as $oid => [$kod, $cur, $want]) if (ss_set($conn, (int)$oid, $want)) $n++;
         $flash = [true, "$n sifarişin statusu iş əmrlərinə uyğun düzəldildi."];
@@ -51,5 +60,17 @@ axca_layout_start('Sifariş statusları', 'statuslar');
   <?php endforeach; ?>
   <form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="normalize"><button class="btn ghost" type="submit"><i class="bi bi-magic"></i> Standart adları tətbiq et</button></form>
   <div class="muted" style="font-size:12px;margin-top:8px">Yalnız bu siyahıdakı statusların adı dəyişir. Digər statuslara (çatdırıldı, köhnə "hesabat verildi" və s.) toxunulmur.</div>
+</section>
+<section class="card" style="margin-top:14px">
+  <h3>Kənar sifariş statusları (CNC / Şüşə / Membran)</h3>
+  <div class="muted" style="font-size:13px;margin-bottom:10px">Kənar sifarişin hər mərhələsində sifarişlər siyahısında görünən yazını özünüz yazın. <code>{n}</code> yerinə CNC, Şüşə və ya Membran yazılır. Boş qoysanız standart yazı işləyir.</div>
+  <?php require_once __DIR__ . '/inc/kenar_lib.php'; $knCur = []; if (d_table($conn, 'kenar_status_ad')) foreach (d_rows($conn, 'SELECT k, ad FROM kenar_status_ad') as $r) $knCur[$r['k']] = $r['ad']; ?>
+  <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="kn_labels">
+    <div class="scroll"><table class="rt" style="width:100%"><thead><tr><th>Nə vaxt</th><th>Statusda görünən yazı</th></tr></thead><tbody>
+    <?php foreach (kn_label_defaults() as $k => [$when, $def]): ?>
+      <tr><td data-l="Nə vaxt"><?= axca_h($when) ?></td><td data-l="Yazı"><input class="inp" style="width:100%" name="kn[<?= axca_h($k) ?>]" value="<?= axca_h($knCur[$k] ?? '') ?>" placeholder="<?= axca_h($def) ?>"></td></tr>
+    <?php endforeach; ?></tbody></table></div>
+    <button class="btn" type="submit" style="margin-top:10px"><i class="bi bi-check2"></i> Saxla</button>
+  </form>
 </section>
 <?php axca_layout_end();

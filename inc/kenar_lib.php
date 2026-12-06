@@ -183,13 +183,37 @@ function kn_link_order(mysqli $c, int $oid): void {
     }
 }
 
-/** Kənar bölmənin mətn statusu: hesabat tələb olunur / təchizatçı mərhələsi / təhvil alındı */
+/** Kənar sifariş statuslarının standart mətnləri ({n} = CNC / Şüşə / Membran). Admin statuslar.php-dən dəyişir. */
+function kn_label_defaults(): array {
+    return [
+        'hesabat'    => ['Hesabat verilməyib', '{n} hesabat tələb olunur'],
+        'gonderildi' => ['Hesabat təchizatçıya göndərilib, təsdiq gözlənilir', '{n}: təchizatçı təsdiqi gözlənilir'],
+        'tesdiq'     => ['Təchizatçı təsdiqləyib, hazırlayır', '{n}: təchizatçıda hazırlanır'],
+        'hazir'      => ['Təchizatçı "Hazırdır" bildirib', '{n} hazırdır: sürücü götürməlidir'],
+        'yolda'      => ['Sürücü götürüb, yoldadır', '{n} yoldadır: sürücü götürdü'],
+        'qebul'      => ['Sürücü fabrikə təhvil verib', '{n} fabrikdədir'],
+        'yigim'      => ['Hamısı hazırdır, son yığım gözlənilir', 'Son yığım tələb olunur'],
+    ];
+}
+
+function kn_label(mysqli $c, string $key, string $n = ''): string {
+    static $db = null;
+    if ($db === null) {
+        $db = [];
+        $c->query("CREATE TABLE IF NOT EXISTS kenar_status_ad (k VARCHAR(20) NOT NULL PRIMARY KEY, ad VARCHAR(160) NOT NULL DEFAULT '') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        foreach (d_rows($c, 'SELECT k, ad FROM kenar_status_ad') as $r) if (trim((string)$r['ad']) !== '') $db[(string)$r['k']] = (string)$r['ad'];
+    }
+    $t = $db[$key] ?? (kn_label_defaults()[$key][1] ?? $key);
+    return str_replace('{n}', $n, $t);
+}
+
+/** Kənar bölmənin mətn statusu (mətnlər kenar_status_ad cədvəlindən) */
 function kn_bolme_status(mysqli $c, int $oid, string $slug): string {
     $n = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'][$slug] ?? '';
     if ($n === '') return '';
     $k = d_one($c, "SELECT status FROM kenar_is WHERE sifaris_id=$oid AND tip='" . $c->real_escape_string($slug) . "' AND status<>'legv' ORDER BY id DESC LIMIT 1");
-    if (!$k) return "$n hesabat tələb olunur";
-    return ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır, sürücü götürməlidir", 'yolda' => "$n yoldadır (sürücü götürdü)", 'qebul' => "$n fabrikdədir"][$k['status']] ?? $n;
+    if (!$k) return kn_label($c, 'hesabat', $n);
+    return kn_label($c, (string)$k['status'], $n);
 }
 
 

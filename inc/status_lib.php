@@ -203,10 +203,12 @@ function ss_open_steps(mysqli $c, array $oids): array {
         $oid = (int)$t['sifaris_id'];
         if ((int)$t['son'] === 1) { $finalAct[$oid] = true; continue; }
         $sl = ss_slug_for_nov((string)$t['nov']);
-        if ($sl === '' && kn_event_of((string)$t['nov']) !== '') { $out[$oid]['ev_' . $t['nov']] = ['ev_' . $t['nov'], (string)$t['ad']]; continue; }
+        if ($sl === '' && kn_event_of((string)$t['nov']) === 'fabrik') { $out[$oid]['ev_' . $t['nov']] = ['ev_' . $t['nov'], (string)$t['ad']]; continue; }
         if ($sl === '') continue;
-        $d = ss_def($sl);
-        $out[$oid][$sl] = [$sl, $d ? $d[0] : $sl];
+        $d = ss_def($sl); $ttl = $d ? $d[0] : $sl;
+        if (($kt = kn_type_of((string)$t['nov'])) !== '') $ttl = kn_label($c, 'hesabat', ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'][$kt] ?? 'Kənar');
+        elseif ($sl === 'son_yigim_teleb') $ttl = kn_label($c, 'yigim');
+        $out[$oid][$sl] = [$sl, $ttl];
     }
     /* kənar sifarişlər: hesabat verilib, təchizatçıdan gözlənilir */
     $hasEv = [];
@@ -215,8 +217,7 @@ function ss_open_steps(mysqli $c, array $oids): array {
         $lbl = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'];
         foreach (d_rows($c, "SELECT sifaris_id, tip, status FROM kenar_is WHERE sifaris_id IN ($in) AND status NOT IN ('qebul','legv') ORDER BY id") as $k) {
             $n = $lbl[$k['tip']] ?? 'Kənar'; $oid = (int)$k['sifaris_id'];
-            if (!empty($hasEv[$oid])) continue; // kateqoriyada kənar addımlar var: pill-lər onlardan gəlir
-            $t = ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır: sürücü götürməlidir", 'yolda' => "$n yoldadır: sürücü götürdü"][$k['status']] ?? "$n: kənarda";
+            $t = kn_label($c, (string)$k['status'], $n);
             $out[$oid]['kn_' . $k['tip']] = ['kn_' . $k['tip'], $t];
         }
     }
