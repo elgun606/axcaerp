@@ -19,6 +19,8 @@ function axca_menu(): array {
             ['sales',      null, 'Satışlar',          'bi-bag'],
             ['xerc',       null, 'Xərclər',          'bi-wallet2'],
             ['statuslar',  'statuslar.php', 'Sifariş statusları', 'bi-diagram-3'],
+            ['musteriler', 'musteriler.php', 'Müştərilər', 'bi-people'],
+            ['mesajlar',   'mesajlar.php', 'Müştəri mesajları', 'bi-chat-dots'],
             ['muqavile',   'muqavile_sablon.php', 'Müqavilə şablonu', 'bi-file-earmark-text'],
             ['wa',         'wa_ayar.php', 'WhatsApp mesajları', 'bi-whatsapp'],
             ['isiq',       null, 'İşıq Pulunu Hesabla','bi-lightbulb'],

@@ -8,6 +8,7 @@ require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/kenar_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
+require_once __DIR__ . '/inc/musteri_lib.php';
 
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
 ss_auto_once($conn);
@@ -217,6 +218,7 @@ if (d_table($conn, 'kateqoriyalar')) foreach (d_rows($conn, 'SELECT id, ad FROM 
 $stCnt = [];
 if ($act && $hasStatus) foreach (d_rows($conn, "SELECT LOWER(s.status_slug) AS sl, COUNT(*) AS c FROM sifarisler s WHERE 1=1$del AND s.id IN (" . implode(',', array_keys($act)) . ") GROUP BY LOWER(s.status_slug) ORDER BY c DESC") as $r) if ($r['sl'] !== '') $stCnt[$r['sl']] = (int)$r['c'];
 $attIds = array_slice(array_unique(array_merge(array_keys($overdue), array_keys($knLate), array_keys($stuck))), 0, 10);
+$CU = cu_all($conn);
 $attRows = [];
 if ($attIds) {
     foreach (d_rows($conn, "SELECT s.id, " . ($hasCode ? 's.sifaris_id' : 'CAST(s.id AS CHAR)') . " AS kod, " . ($hasMusteri ? 's.musteri_adi' : "''") . " AS musteri FROM sifarisler s WHERE s.id IN (" . implode(',', array_map('intval', $attIds)) . ")") as $r) $attRows[(int)$r['id']] = $r;
@@ -373,7 +375,7 @@ axca_layout_start('Sifarişlər', 'orders');
         <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
           <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>
-        <td data-l="Müştəri"><?= axca_h($o['musteri'] !== '' ? $o['musteri'] : '—') ?><br><small class="muted"><?= axca_h($o['telefon']) ?></small><?php if (trim((string)$o['unvan']) !== ''): ?><br><small class="muted">📍 <?= axca_h(mb_strimwidth(trim((string)$o['unvan']), 0, 60, '…')) ?></small><?php endif; ?></td>
+        <td data-l="Müştəri"><?= axca_h($o['musteri'] !== '' ? $o['musteri'] : '—') ?><?php $cuk = cu_key((string)$o['telefon']); if ($cuk !== '' && isset($CU[$cuk])): ?> <a href="musteri.php?k=<?= axca_h($cuk) ?>" class="pill" style="background:<?= axca_h($CU[$cuk]['seviye']['reng']) ?>;color:#fff;font-size:10px;text-decoration:none" title="<?= (int)$CU[$cuk]['say'] ?> sifariş"><?= axca_h($CU[$cuk]['seviye']['ad']) ?></a><?php endif; ?><br><small class="muted"><?= axca_h($o['telefon']) ?></small><?php if (trim((string)$o['unvan']) !== ''): ?><br><small class="muted">📍 <?= axca_h(mb_strimwidth(trim((string)$o['unvan']), 0, 60, '…')) ?></small><?php endif; ?></td>
         <td data-l="Sifariş">
           <?= $o['tip'] === 'ready' ? '<span class="tag">Hazır</span> ' : ($o['tip'] === 'custom' ? '<span class="tag alt">Xüsusi</span> ' : '') ?>
           <?= axca_h($o['ad'] !== '' ? $o['ad'] : '—') ?><?= (int)$o['miqdar'] > 1 ? ' × ' . (int)$o['miqdar'] : '' ?>

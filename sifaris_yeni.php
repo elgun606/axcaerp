@@ -7,6 +7,13 @@ require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/cat_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/musteri_lib.php';
+if (isset($_GET['lookup'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    $kk = cu_key((string)$_GET['lookup']); $r = ['found' => false];
+    if (strlen($kk) === 9) { $xx = cu_all($conn, $kk)[$kk] ?? null; if ($xx) $r = ['found' => true, 'ad' => $xx['ad'], 'say' => $xx['say'], 'seviye' => $xx['seviye']['ad'], 'reng' => $xx['seviye']['reng'], 'endirim' => (float)$xx['seviye']['endirim'], 'hediyye' => $xx['seviye']['hediyye'], 'ballar' => $xx['ballar'], 'borc' => round($xx['qaliq'], 2), 'k' => $kk]; }
+    echo json_encode($r, JSON_UNESCAPED_UNICODE); exit;
+}
 
 $HAS_RES = o_ensure_reservations($conn);
 $PROD_CAT_COL = d_pick($conn, 'products', ['kateqoriya_id', 'kategoriya_id', 'category_id', 'cat_id']);
@@ -262,7 +269,7 @@ axca_layout_start('Yeni sifariş', 'orders');
     <h3><span class="num">1</span> Müştəri</h3>
     <div class="fgrid">
       <label>Ad, soyad<input name="musteri_adi" value="<?= $v('musteri_adi') ?>" placeholder="Məs: Əli Məmmədov"></label>
-      <label>Telefon *<input name="telefon" id="telefon" value="<?= $v('telefon') ?>" inputmode="tel" placeholder="050 123 45 67" required></label>
+      <label>Telefon *<input name="telefon" id="telefon" value="<?= $v('telefon') ?>" inputmode="tel" placeholder="050 123 45 67" required><div id="cuBox" style="display:none;margin-top:6px;padding:8px 10px;border-radius:10px;background:#eef6ff;font-size:13px"></div></label>
       <label>Tarix<input type="date" name="tarix" value="<?= $v('tarix', date('Y-m-d')) ?>"></label>
       <label class="span2">Ünvan<input name="unvan" value="<?= $v('unvan') ?>" placeholder="Çatdırılma ünvanı"></label>
     </div>
@@ -500,5 +507,13 @@ foreach ($cats as $c0) { $g = tk_alt_groups($conn, [(int)$c0['id']]); if ($g) $a
 
   toggle(); extras(); if($('#ready_product').value) loadReady();
 })();
+
+(function(){var t=document.getElementById('telefon'),b=document.getElementById('cuBox'),tm;if(!t||!b)return;
+function esc(x){return String(x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function chk(){var d=t.value.replace(/\D/g,'');if(d.length<9){b.style.display='none';return}
+fetch('sifaris_yeni.php?lookup='+encodeURIComponent(t.value),{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
+if(!j.found){b.style.display='block';b.innerHTML='🆕 Yeni müştəri — ilk sifariş.';return}
+b.style.display='block';b.innerHTML='<b>'+esc(j.ad||'Müştəri')+'</b> · <span style="background:'+esc(j.reng)+';color:#fff;border-radius:99px;padding:1px 9px">'+esc(j.seviye)+'</span> · əvvəl '+j.say+' sifariş verib'+(j.endirim>0?' · <b>təklif olunan endirim '+j.endirim+'%</b>':'')+(j.ballar>0?' · '+j.ballar+' bal':'')+(j.hediyye?' · 🎁 '+esc(j.hediyye):'')+(j.borc>0?' · <b style="color:#c0392b">borc '+j.borc+' ₼</b>':'')+' · <a href="musteri.php?k='+j.k+'" target="_blank">kart</a>'}).catch(function(){})}
+t.addEventListener('input',function(){clearTimeout(tm);tm=setTimeout(chk,400)});chk()})();
 </script>
 <?php axca_layout_end();

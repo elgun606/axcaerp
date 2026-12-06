@@ -8,6 +8,7 @@ require_once __DIR__ . '/session_init.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
+require_once __DIR__ . '/inc/musteri_lib.php';
 
 function ih($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 header('X-Robots-Tag: noindex, nofollow');
@@ -127,7 +128,8 @@ if ($o) {
     $eta = ($statusKey === 'done') ? [] : o_eta_public($conn, $o);
     $etaNote = ($eta && $eta['type'] === 'manual') ? (string)$eta['note'] : '';
     $mqRow = d_table($conn, 'sifaris_muqavile') ? mq_for_order($conn, $oid) : [];
-    $data = compact('mqRow', 'eta', 'etaNote', 'stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
+    $acctUrl = cu_key((string)($o['telefon'] ?? '')) !== '' ? cu_portal_url(cu_token($conn, cu_key((string)$o['telefon'])), $oid) : '';
+    $data = compact('acctUrl', 'mqRow', 'eta', 'etaNote', 'stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
 }
 function iz_money(float $v): string { return number_format($v, 2, ',', ' ') . ' ₼'; }
 function iz_num($v): string { return rtrim(rtrim(number_format((float)$v, 1, '.', ''), '0'), '.'); }
@@ -245,6 +247,8 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
       <?php foreach ($pays as $p): ?><div class="kv"><span><?= ih(iz_dt((string)$p['dt']) ?: '—') ?></span><b><?= iz_money((float)$p['am']) ?></b></div><?php endforeach; ?>
     <?php endif; ?>
   </div><?php endif; ?>
+
+  <?php if (!empty($acctUrl)): ?><div class="c" style="text-align:center"><h2>Hesabım və mesajlar</h2><div style="margin-bottom:10px;color:var(--t2);font-size:14px">Bütün sifarişlərinizi, ballarınızı və endiriminizi görün, bizə birbaşa mesaj yazın.</div><a href="<?= ih($acctUrl) ?>" style="display:inline-block;padding:12px 20px;border-radius:12px;background:#2563eb;color:#fff;font-weight:800;text-decoration:none">💬 Hesabıma keç / Bizə yaz</a></div><?php endif; ?>
 
   <?php if ($contact !== ''): ?><a class="btn wa" href="https://wa.me/<?= ih($contact) ?>?text=<?= rawurlencode('Salam, sifariş ' . ($o['sifaris_id'] ?? '') . ' haqqında soruşmaq istəyirəm.') ?>">WhatsApp ilə yaz</a><?php endif; ?>
   <div class="ft">Sualınız varsa bizimlə əlaqə saxlayın. Yeniləmək üçün səhifəni yeniləyin.</div>

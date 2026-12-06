@@ -9,6 +9,7 @@ require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/kenar_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/wa_lib.php';
+require_once __DIR__ . '/inc/musteri_lib.php';
 
 $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
@@ -353,6 +354,10 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <div class="kv"><span>Ad</span><b><?= axca_h($o['musteri_adi'] ?? '—') ?></b></div>
     <div class="kv"><span>Telefon</span><b><a href="tel:<?= axca_h($o['telefon'] ?? '') ?>"><?= axca_h($o['telefon'] ?? '') ?></a></b></div>
     <div class="kv"><span>Ünvan</span><b><?= axca_h($o['unvan'] ?? '—') ?></b></div>
+    <?php $cuK = cu_key((string)($o['telefon'] ?? '')); $cuX = $cuK !== '' ? (cu_all($conn, $cuK)[$cuK] ?? null) : null; if ($cuX): $cuT = $cuX['seviye']; ?>
+    <div class="kv"><span>Səviyyə</span><b><a href="musteri.php?k=<?= axca_h($cuK) ?>"><span class="pill" style="background:<?= axca_h($cuT['reng']) ?>;color:#fff"><?= axca_h($cuT['ad']) ?></span> · <?= (int)$cuX['say'] ?>-ci sifariş sahibi</a></b></div>
+    <?php if ((float)$cuT['endirim'] > 0 || trim((string)$cuT['hediyye']) !== '' || $cuX['ballar'] > 0): ?><div class="kv"><span>İmtiyaz</span><b><?= (float)$cuT['endirim'] > 0 ? 'Endirim ' . rtrim(rtrim(number_format((float)$cuT['endirim'], 2, '.', ''), '0'), '.') . '% · ' : '' ?><?= $cuX['ballar'] > 0 ? $cuX['ballar'] . ' bal · ' : '' ?><?= axca_h($cuT['hediyye']) ?></b></div><?php endif; ?>
+    <?php endif; ?>
     <div class="kv"><span>Tarix</span><b><?= axca_h(substr((string)($o['tarix'] ?? ''), 0, 10)) ?></b></div>
   </section>
 
