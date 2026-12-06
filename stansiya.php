@@ -134,7 +134,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
 .tr .nm small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-top:2px}
 .big{border:0;border-radius:12px;padding:12px 26px;font-size:20px;font-weight:800;cursor:pointer;color:#fff;min-width:150px;text-decoration:none;text-align:center;display:inline-block}
 .start{background:var(--green)}.fin{background:var(--red)}.scr{background:var(--blue)}
-.tim{font-variant-numeric:tabular-nums;font-size:15px;color:#9ec5ff}.tim.late{color:#ff9d9d;font-weight:700}
+.bigt{font-variant-numeric:tabular-nums;font-size:34px;font-weight:800;letter-spacing:1px;color:#9ec5ff;background:#0b1626;border:1px solid #1d4f9a;border-radius:12px;padding:6px 16px;line-height:1.2;white-space:nowrap}.bigt.late{color:#ff9d9d;border-color:#7a2b2b}.bigt:before{content:'⏱ ';font-size:22px}.tim{font-variant-numeric:tabular-nums;font-size:15px;color:#9ec5ff}.tim.late{color:#ff9d9d;font-weight:700}
 .dt{padding:0 14px 10px;font-size:13px;color:#b8c4d8}.dt summary{cursor:pointer;color:var(--mut)}
 .ph{padding:8px 14px 4px}.phl{color:#8fb4ff;font-size:13px;font-weight:700}.phl b{color:#fff}.phs{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.phs img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 .dt .im{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.dt img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
@@ -222,7 +222,8 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
         <small><span class="pill" style="background:<?= $run ? '#1d4f9a' : '#7a3a10' ?>"><?= $run ? 'İcrada' : 'Sırası çatıb' ?></span>
           <?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><i class="bi <?= axca_h($ps['icon']) ?>"></i> <?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?>
           <?php if ($run): ?> · <?= axca_h(o_dt((string)$t['baslama'])) ?> başladı<?= (int)$t['icraci'] > 0 ? ' · ' . axca_h($users[(int)$t['icraci']]['login'] ?? '') : '' ?>
-          · <span class="tim <?= $late ? 'late' : '' ?> tkT" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>">⏱ <?= axca_h(ie_dur($el)) ?></span><?= $nm > 0 ? ' <span style="color:var(--mut)">(adətən ~' . axca_h(ie_dur($nm)) . ')</span>' : '' ?><?php endif; ?></small></div>
+          <?= $nm > 0 ? ' · <span style="color:var(--mut)">adətən ~' . axca_h(ie_dur($nm)) . '</span>' : '' ?><?php endif; ?></small></div>
+      <?php if ($run): ?><div class="bigt tkT <?= $late ? 'late' : '' ?>" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>" data-nm="<?= (int)$nm ?>" title="İşə başlayandan keçən vaxt"><?= gmdate('H:i:s', min($el, 359999)) ?></div><?php endif; ?>
       <?php $inCheck = (bool)array_filter($revs[(int)$t['id']] ?? [], fn($x) => $x['status'] === 'yoxlama'); ?>
       <?php if ($inCheck): ?><span class="pill" style="background:#3a2a10;color:#fcd9a0;border:1px solid #7a5a1f;font-size:14px;padding:8px 16px">⬆ Əvvəl yuxarıdakı səhvi yoxlayın</span><?php else: ?>
       <form method="post" style="margin:0;display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
@@ -260,9 +261,10 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
 <script>
 (function(){
   var c=document.getElementById('clk');
+  var OFF=<?= time() ?>-Math.floor(Date.now()/1000);
   function p(n){return ('0'+n).slice(-2)}
   setInterval(function(){var d=new Date();c.textContent=new Intl.DateTimeFormat('az',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Baku'}).format(d);var n=Math.floor(d.getTime()/1000);
-    document.querySelectorAll('.tkT').forEach(function(e){var s=Math.max(0,n-(+e.dataset.t0)),m=Math.floor(s/60),h=Math.floor(m/60);var dd=Math.floor(h/24);e.textContent='⏱ '+(dd>0?dd+' gün '+(h%24)+' saat '+(m%60)+' dəq':h>0?h+' saat '+(m%60)+' dəq':m+' dəq '+p(s%60)+' san')})},1000);
+    document.querySelectorAll('.tkT').forEach(function(e){var s=Math.max(0,n+OFF-(+e.dataset.t0)),h=Math.floor(s/3600);e.textContent=p(h)+':'+p(Math.floor(s/60)%60)+':'+p(s%60);var nm=+e.dataset.nm;if(nm>0&&s>nm*1.5)e.classList.add('late')})},1000);
   // 20 saniyədən bir yenilə (PIN/problem yazılarkən və ya problem forması açıqkən yox)
   setInterval(function(){var a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&a.value)return;if(document.querySelector('details.pf[open]'))return;location.reload()},20000);
 })();
