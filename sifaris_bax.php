@@ -191,6 +191,22 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <?php if ($etaMan): ?><button class="btn ghost" type="submit" name="clear" value="1">Sil (avtomatik olsun)</button><?php endif; ?>
   </form>
 </section>
+<?php
+  $pubUrl = kn_base_url() . '/musteri_status.php?t=' . o_pub_token($conn, $id);
+  $ph = preg_replace('/\D+/', '', (string)($o['telefon'] ?? ''));
+  if ($ph !== '' && $ph[0] === '0') $ph = '994' . substr($ph, 1); elseif ($ph !== '' && strlen($ph) === 9) $ph = '994' . $ph;
+  $waTxt = 'Salam! Sifarişinizin (№ ' . $code . ') gedişatını bu linkdən izləyə bilərsiniz: ' . $pubUrl;
+?>
+<section class="card" style="margin-top:12px">
+  <h3 style="margin-top:0"><i class="bi bi-link-45deg"></i> Müştəri üçün status linki</h3>
+  <div class="muted" style="font-size:13px;margin-bottom:8px">Müştəri bu linkdən sifarişinin hansı mərhələdə olduğunu görür. Qiymət və telefon göstərilmir.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <input class="inp" id="pubUrl" style="flex:1;min-width:220px" readonly value="<?= axca_h($pubUrl) ?>">
+    <button class="btn ghost" type="button" onclick="var i=document.getElementById('pubUrl');i.select();navigator.clipboard&&navigator.clipboard.writeText(i.value);this.textContent='Kopyalandı'">Kopyala</button>
+    <a class="btn ghost" target="_blank" rel="noopener" href="<?= axca_h($pubUrl) ?>">Aç</a>
+    <a class="btn" target="_blank" rel="noopener" href="https://wa.me/<?= axca_h($ph) ?>?text=<?= rawurlencode($waTxt) ?>"><i class="bi bi-whatsapp"></i> WhatsApp ilə göndər</a>
+  </div>
+</section>
 <section class="card" id="notify" style="margin-top:12px<?= !empty($_GET['yeni']) ? ';border-color:#25d366' : '' ?>">
  <details<?= !empty($_GET['yeni']) ? ' open' : '' ?>>
   <summary style="cursor:pointer;font-weight:700;font-size:16px;list-style:none;display:flex;align-items:center;gap:8px"><i class="bi bi-send"></i> Müştəriyə bildiriş (WhatsApp / SMS) <i class="bi bi-chevron-down" style="margin-left:auto"></i></summary>

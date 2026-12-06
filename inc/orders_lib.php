@@ -401,3 +401,28 @@ function o_prio_ensure(mysqli $c): bool {
     if ($q && $q->num_rows > 0) return $ok = true;
     return $ok = (bool)$c->query("ALTER TABLE sifarisler ADD COLUMN prioritet TINYINT NOT NULL DEFAULT 0");
 }
+
+
+/** Müştəri status linki üçün token (sifarisler.public_token), yoxdursa yaradır. */
+function o_pub_token(mysqli $c, int $id): string {
+    static $col = null;
+    if ($col === null) {
+        $q = $c->query("SHOW COLUMNS FROM sifarisler LIKE 'public_token'");
+        if (!$q || $q->num_rows === 0) $c->query("ALTER TABLE sifarisler ADD COLUMN public_token VARCHAR(40) NULL");
+        $col = true;
+    }
+    $r = d_one($c, "SELECT public_token FROM sifarisler WHERE id=$id");
+    if (!$r) return '';
+    $t = (string)($r['public_token'] ?? '');
+    if (strlen($t) < 16) { $t = bin2hex(random_bytes(10)); $c->query("UPDATE sifarisler SET public_token='$t' WHERE id=$id"); }
+    return $t;
+}
+
+/** sifarisler.arxiv (0/1) sütununu bir dəfə yaradır. */
+function o_arxiv_ensure(mysqli $c): bool {
+    static $ok = null;
+    if ($ok !== null) return $ok;
+    $q = $c->query("SHOW COLUMNS FROM sifarisler LIKE 'arxiv'");
+    if ($q && $q->num_rows > 0) return $ok = true;
+    return $ok = (bool)$c->query("ALTER TABLE sifarisler ADD COLUMN arxiv TINYINT NOT NULL DEFAULT 0");
+}

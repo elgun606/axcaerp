@@ -11,6 +11,24 @@ require_once __DIR__ . '/inc/kenar_lib.php';
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
 ss_auto_once($conn);
 o_prio_ensure($conn);
+o_arxiv_ensure($conn);
+
+/* ---- kütləvi əməliyyat (bütün işçilər): arxiv / təcili ---- */
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array(($_POST['do'] ?? ''), ['arxiv', 'unarxiv', 'prio1', 'prio0'], true)) {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) { $_SESSION['so_flash'] = [false, 'Sessiya yenilənib, yenidən cəhd edin.']; }
+    else {
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['ids'] ?? [])))));
+        $ids = array_slice($ids, 0, 500);
+        if ($ids) {
+            $in = implode(',', $ids); $dd = (string)$_POST['do'];
+            $col = str_starts_with($dd, 'prio') ? 'prioritet' : 'arxiv';
+            $val = in_array($dd, ['arxiv', 'prio1'], true) ? 1 : 0;
+            $conn->query("UPDATE sifarisler SET `$col`=$val WHERE id IN ($in)");
+            $_SESSION['so_flash'] = [true, count($ids) . ' sifariş: ' . ['arxiv' => 'arxivə atıldı', 'unarxiv' => 'arxivdən çıxarıldı', 'prio1' => 'təcili işarələndi', 'prio0' => 'təcili işarəsi götürüldü'][$dd] . '.'];
+        } else $_SESSION['so_flash'] = [false, 'Sifariş seçilməyib.'];
+    }
+    header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'sifarisler.php')); exit;
+}
 
 /* ---- silmə (yalnız admin): tək və ya seçilmiş sifarişlər ---- */
 $canDel = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
@@ -53,7 +71,9 @@ $hasProd   = d_col($conn, 'sifarisler', 'product_id') && d_table($conn, 'product
 $hasMusteri = d_col($conn, 'sifarisler', 'musteri_adi');
 $hasCode   = d_col($conn, 'sifarisler', 'sifaris_id');
 $hasKat    = d_col($conn, 'sifarisler', 'kateqoriya_id');
-$del = d_col($conn, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+$delOnly = d_col($conn, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+$arx = !empty($_GET['arxiv']);
+$del = $delOnly . ' AND s.arxiv=0';
 
 $total = o_total_expr($conn);
 $adv   = o_advance_expr($conn);
@@ -109,7 +129,7 @@ asort($overdue); arsort($overdue); arsort($stuck);
 $fl = in_array(($_GET['f'] ?? ''), ['aktiv', 'gec', 'dayan', 'bugun'], true) ? (string)$_GET['f'] : '';
 
 /* ---- filtrlər ---- */
-$w = "1=1$del";
+$w = "1=1" . ($arx ? "$delOnly AND s.arxiv=1" : $del);
 if ($fl !== '') {
     $pool = $fl === 'aktiv' ? array_keys($act) : ($fl === 'gec' ? array_keys($overdue) : ($fl === 'dayan' ? array_keys($stuck) : array_keys($dueToday)));
     $w .= $pool ? ' AND s.id IN (' . implode(',', array_map('intval', $pool)) . ')' : ' AND 0';
@@ -141,6 +161,17 @@ $sel = "s.id, s.tarix, s.telefon, s.unvan,
 $inner = "SELECT $sel FROM sifarisler s " . ($hasProd ? 'LEFT JOIN products p ON p.id = s.product_id ' : '') . "$payJoin WHERE $w";
 $outerW = $debtOnly ? 'WHERE t.tot - t.paid > 0.009' : '';
 
+if (!empty($_GET['export'])) {
+    $em = o_status_map($conn);
+    header('Content-Type: text/csv; charset=UTF-8'); header('Content-Disposition: attachment; filename="sifarisler_' . date('Ymd_His') . '.csv"');
+    $out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, ['Kod', 'Tarix', 'Müştəri', 'Telefon', 'Sifariş', 'Say', 'Status', 'Məbləğ', 'Ödənilən', 'Qalıq', 'Təcili'], ';');
+    foreach (d_rows($conn, "SELECT t.* FROM ($inner) t $outerW ORDER BY t.prio DESC, t.id DESC LIMIT 5000") as $r) {
+        fputcsv($out, [$r['kod'], substr((string)$r['tarix'], 0, 10), $r['musteri'], $r['telefon'], $r['ad'], $r['miqdar'], $em[strtolower((string)$r['st'])]['title'] ?? $r['st'],
+            number_format((float)$r['tot'], 2, ',', ''), number_format((float)$r['paid'], 2, ',', ''), number_format(max(0, (float)$r['tot'] - (float)$r['paid']), 2, ',', ''), (int)$r['prio'] ? 'bəli' : ''], ';');
+    }
+    fclose($out); exit;
+}
 tk_backfill_kenar($conn);
 $sum = d_one($conn, "SELECT COUNT(*) AS c, COALESCE(SUM(t.tot),0) AS tot, COALESCE(SUM(t.paid),0) AS paid FROM ($inner) t $outerW");
 $cnt = (int)($sum['c'] ?? 0);
@@ -176,7 +207,8 @@ axca_layout_start('Sifarişlər', 'orders');
 ?>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <h1 style="margin:0">Sifarişlər</h1>
-  <a class="btn" href="sifaris_yeni.php" style="margin-left:auto"><i class="bi bi-plus-lg"></i> Yeni sifariş</a>
+  <a class="btn ghost" href="<?= axca_h(qs(['export' => '1'])) ?>" style="margin-left:auto" title="Cari süzgəclə CSV (Excel-də açılır)"><i class="bi bi-file-earmark-spreadsheet"></i> Excel</a>
+  <a class="btn" href="sifaris_yeni.php"><i class="bi bi-plus-lg"></i> Yeni sifariş</a>
 </div>
 
 <div class="kpis" style="margin-top:14px">
@@ -256,6 +288,7 @@ axca_layout_start('Sifarişlər', 'orders');
     <a class="chip <?= $type === 'custom' ? 'on' : '' ?>" href="<?= axca_h(qs(['type' => 'custom', 'p' => ''])) ?>">Xüsusi istehsal</a>
   <?php endif; ?>
   <a class="chip <?= $debtOnly ? 'on' : '' ?>" href="<?= axca_h(qs(['borc' => $debtOnly ? '' : '1', 'p' => ''])) ?>">Borcu olanlar</a>
+  <a class="chip <?= $arx ? 'on' : '' ?>" href="<?= axca_h(qs(['arxiv' => $arx ? '' : '1', 'p' => ''])) ?>"><i class="bi bi-archive"></i> Arxiv</a>
 </div>
 
 <div class="card" style="padding:0">
@@ -263,13 +296,19 @@ axca_layout_start('Sifarişlər', 'orders');
   <div class="empty" style="padding:24px;text-align:center">Heç bir sifariş tapılmadı.</div>
 <?php else: ?>
   <?php if ($soFlash): ?><div class="card" style="margin-bottom:10px;padding:10px 14px;<?= $soFlash[0] ? 'background:#e8f7ee;color:#116b35' : 'background:#fdecea;color:#7f1d1d' ?>"><?= axca_h($soFlash[1]) ?></div><?php endif; ?>
-  <?php if ($canDel): ?>
+  <?php if (true): ?>
   <form method="post" id="delf" style="display:none"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="del"><div id="delids"></div></form>
-  <div id="bulkbar" style="display:none;align-items:center;gap:10px;margin-bottom:10px;padding:10px 14px;background:#fff4e0;border:1px solid #f2d27a;border-radius:10px"><b id="bulkn">0</b> sifariş seçilib <button type="button" class="btn" id="bulkdel" style="background:#c0392b;margin-left:auto"><i class="bi bi-trash"></i> Seçilənləri sil</button></div>
+  <div id="bulkbar" style="display:none;align-items:center;gap:10px;margin-bottom:10px;padding:10px 14px;background:#fff4e0;border:1px solid #f2d27a;border-radius:10px"><b id="bulkn">0</b> sifariş seçilib
+    <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+      <button type="button" class="btn ghost" data-bulk="prio1">🔥 Təcili et</button>
+      <button type="button" class="btn ghost" data-bulk="prio0">Təcilini götür</button>
+      <?php if ($arx): ?><button type="button" class="btn ghost" data-bulk="unarxiv">Arxivdən çıxar</button><?php else: ?><button type="button" class="btn ghost" data-bulk="arxiv"><i class="bi bi-archive"></i> Arxivə at</button><?php endif; ?>
+      <?php if ($canDel): ?><button type="button" class="btn" id="bulkdel" style="background:#c0392b"><i class="bi bi-trash"></i> Sil</button><?php endif; ?>
+    </span></div>
   <?php endif; ?>
   <div class="scroll"><table class="rt">
     <thead><tr>
-      <?php if ($canDel): ?><th style="width:34px"><input type="checkbox" id="chkall" title="Hamısını seç"></th><?php endif; ?><th>Kod</th><th>Tarix</th><th>Müştəri</th><th>Sifariş</th><th>Status</th><th class="n">Məbləğ</th><th class="n">Ödənilən</th><th class="n">Qalıq</th><?php if ($canDel): ?><th style="width:40px"></th><?php endif; ?>
+      <?php if (true): ?><th style="width:34px"><input type="checkbox" id="chkall" title="Hamısını seç"></th><?php endif; ?><th>Kod</th><th>Tarix</th><th>Müştəri</th><th>Sifariş</th><th>Status</th><th class="n">Məbləğ</th><th class="n">Ödənilən</th><th class="n">Qalıq</th><?php if ($canDel): ?><th style="width:40px"></th><?php endif; ?>
     </tr></thead>
     <tbody>
     <?php foreach ($rows as $o):
@@ -278,7 +317,7 @@ axca_layout_start('Sifarişlər', 'orders');
         foreach (array_filter(array_map('intval', explode(',', (string)$o['kats']))) as $cid) if (isset($catNames[$cid])) $kn[] = $catNames[$cid];
         $url = 'sifaris_bax.php?id=' . (int)$o['id']; ?>
       <tr class="clickable" onclick="location.href='<?= axca_h($url) ?>'">
-        <?php if ($canDel): ?><td onclick="event.stopPropagation()"><input type="checkbox" class="chk" value="<?= (int)$o['id'] ?>"></td><?php endif; ?>
+        <?php if (true): ?><td onclick="event.stopPropagation()"><input type="checkbox" class="chk" value="<?= (int)$o['id'] ?>"></td><?php endif; ?>
         <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a><?php if ((int)$o['prio'] === 1): ?><br><span class="pill" style="background:#c0392b;color:#fff">🔥 Təcili</span><?php endif; ?></td>
         <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
@@ -309,15 +348,16 @@ axca_layout_start('Sifarişlər', 'orders');
   <?php endif; ?>
 <?php endif; ?>
 </div>
-<?php if ($canDel): ?>
+<?php if (true): ?>
 <script>
 (function(){
 var chks=function(){return [].slice.call(document.querySelectorAll('.chk'));};
 function upd(){var c=chks().filter(function(x){return x.checked}),b=document.getElementById('bulkbar');document.getElementById('bulkn').textContent=c.length;b.style.display=c.length?'flex':'none';}
-function send(ids,msg){if(!ids.length||!confirm(msg))return;var h=document.getElementById('delids');h.innerHTML='';ids.forEach(function(i){var x=document.createElement('input');x.type='hidden';x.name='ids[]';x.value=i;h.appendChild(x);});document.getElementById('delf').submit();}
+function send(ids,msg,act){if(!ids.length||(msg&&!confirm(msg)))return;var h=document.getElementById('delids');document.querySelector('#delf [name=do]').value=act||'del';h.innerHTML='';ids.forEach(function(i){var x=document.createElement('input');x.type='hidden';x.name='ids[]';x.value=i;h.appendChild(x);});document.getElementById('delf').submit();}
 document.addEventListener('change',function(e){if(e.target.id==='chkall'){chks().forEach(function(x){x.checked=e.target.checked});upd();}else if(e.target.classList.contains('chk'))upd();});
 document.addEventListener('click',function(e){
   var d=e.target.closest('[data-del1]');if(d){send([d.dataset.del1],'Sifariş '+d.dataset.kod+' silinsin? İş tapşırıqları da silinəcək.');return;}
+  var bb=e.target.closest('[data-bulk]');if(bb){var i2=chks().filter(function(x){return x.checked}).map(function(x){return x.value});send(i2,'',bb.dataset.bulk);return;}
   if(e.target.closest('#bulkdel')){var ids=chks().filter(function(x){return x.checked}).map(function(x){return x.value});send(ids,ids.length+' sifariş silinsin? İş tapşırıqları da silinəcək, geri qaytarmaq olmaz.');}
 },true);
 })();
