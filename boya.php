@@ -96,15 +96,12 @@ $colors = [];
 foreach (['mdf_rengi' => 'MDF rəngi', 'metal_rengi' => 'Metal rəngi', 'laminant_rengi' => 'Laminant'] as $c => $lb) if (trim((string)($o[$c] ?? '')) !== '' && ($stg['mat'] === 'mdf' ? $c !== 'metal_rengi' : $c !== 'mdf_rengi')) $colors[] = [$lb, trim((string)$o[$c])];
 
 $parts = [];
-if ($stg['mat'] === 'mdf' && d_table($conn, 'mdf_kesim_baslik') && d_table($conn, 'mdf_kesim_detallar')) {
-    foreach (d_rows($conn, "SELECT d.id, d.mdf_novu AS material, d.en_mm, d.uzun_mm, d.miqdar, d.qeyd FROM mdf_kesim_detallar d JOIN mdf_kesim_baslik b ON b.id=d.baslik_id WHERE b.sifaris_id=$oid ORDER BY d.baslik_id, d.id") as $i => $r)
-        $parts[] = ['id' => 'm' . $r['id'], 'n' => $i + 1, 'name' => trim((string)$r['qeyd']), 'mat' => (string)$r['material'], 'size' => (int)$r['en_mm'] . ' × ' . (int)$r['uzun_mm'] . ' mm', 'mq' => max(1, (int)$r['miqdar'])];
-}
-if ($stg['mat'] === 'metal') {
-    /* kəsim və qaynaqdan sonra metal bütöv məhsuldur: parçalar yox, tək məhsul kartı */
+if (in_array($stg['mat'], ['metal', 'mdf'], true)) {
+    /* MDF (yığımdan sonra) və metal (qaynaqdan sonra) bütöv məhsuldur: kəsim detalları yox, tək məhsul kartı (ölçü + şəkillər) */
     $sp = []; foreach (['en', 'derinlik', 'hundurluk'] as $k) if ((float)($o[$k] ?? 0) > 0) $sp[] = rtrim(rtrim(number_format((float)$o[$k], 1, '.', ''), '0'), '.');
     $pn = trim((string)($o['custom_product_name'] ?? ''));
-    $parts[] = ['id' => 'w1', 'n' => 1, 'name' => $pn !== '' ? $pn : 'Metal məhsul (bütöv)', 'mat' => trim((string)($o['metal_rengi'] ?? '')), 'size' => implode(' × ', $sp), 'mq' => 1];
+    $isM = $stg['mat'] === 'mdf';
+    $parts[] = ['id' => 'w1', 'n' => 1, 'name' => $pn !== '' ? $pn : ($isM ? 'MDF məhsul (bütöv)' : 'Metal məhsul (bütöv)'), 'mat' => trim((string)($o[$isM ? 'mdf_rengi' : 'metal_rengi'] ?? '')), 'size' => $sp ? implode(' × ', $sp) . ' sm' : '', 'mq' => 1];
 }
 $repNotes = [];
 if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri')) foreach (d_rows($conn, "SELECT h.qeyd, b.ad FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id WHERE h.sifaris_id=$oid AND TRIM(COALESCE(h.qeyd,''))<>'' ORDER BY h.id") as $r) $repNotes[] = ['ad' => (string)$r['ad'], 'q' => trim((string)$r['qeyd'])];
@@ -184,7 +181,7 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
 <?php endif; ?>
 
   <div class="card">
-    <h2>📋 Detallar <span class="muted" style="font-weight:400;font-size:14px">(işi bitirdikcə üstünə toxunub işarələyin)</span></h2>
+    <h2><?= $parts && $parts[0]['id'] === 'w1' ? '📦 Məhsul (bütöv, yığılmış)' : '📋 Detallar' ?> <span class="muted" style="font-weight:400;font-size:14px">(<?= $parts && $parts[0]['id'] === 'w1' ? 'iş bitəndə üstünə toxunub işarələyin' : 'işi bitirdikcə üstünə toxunub işarələyin' ?>)</span></h2>
 <?php if (!$parts): ?><div class="warn">Bu sifariş üçün detal siyahısı tapılmadı. Qeyd və şəkillərə baxıb işi görün.</div><?php else: ?><div id="list"></div><?php endif; ?>
   </div>
 </div>
@@ -205,7 +202,7 @@ try{ck=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function toast(m,ms){var t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none'},ms||2200);}
 function render(){var l=$('list');if(!l)return;var done=0;PARTS.forEach(function(p){if(ck[p.id])done++;});
-  l.innerHTML=PARTS.map(function(p){return '<div class="part'+(ck[p.id]?' on':'')+'" data-id="'+p.id+'"><div class="no">'+p.n+'</div><div><div class="nm'+(p.name?'':' empty')+'">'+(p.name?esc(p.name):'adsız detal')+'</div><div class="size">'+esc(p.size)+'<span class="qty">× '+p.mq+'</span>'+(p.mat?' <span class="muted" style="font-size:15px">'+esc(p.mat)+'</span>':'')+'</div></div><div class="chk">'+(ck[p.id]?'✓':'')+'</div></div>';}).join('');
+  l.innerHTML=PARTS.map(function(p){return '<div class="part'+(ck[p.id]?' on':'')+'" data-id="'+p.id+'"><div class="no">'+p.n+'</div><div><div class="nm'+(p.name?'':' empty')+'">'+(p.name?esc(p.name):'adsız detal')+'</div><div class="size">'+esc(p.size)+(p.mq>1?'<span class="qty">× '+p.mq+'</span>':'')+(p.mat?' <span class="muted" style="font-size:15px">'+esc(p.mat)+'</span>':'')+'</div></div><div class="chk">'+(ck[p.id]?'✓':'')+'</div></div>';}).join('');
   $('finmsg').textContent=done+' / '+PARTS.length+' detal işarələnib';}
 var L=$('list');if(L)L.addEventListener('click',function(e){var d=e.target.closest('.part');if(!d)return;var id=d.dataset.id;if(ck[id])delete ck[id];else ck[id]=1;try{localStorage.setItem(KEY,JSON.stringify(ck))}catch(x){}render();});
 document.querySelectorAll('[data-big]').forEach(function(i){i.onclick=function(){var lb=$('lb');lb.firstElementChild.src=i.dataset.big;lb.style.display='grid';};});
