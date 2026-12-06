@@ -56,6 +56,18 @@ jobs:
             . | ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" -o BatchMode=yes \
               "$SSH_USER@$SSH_HOST" "mkdir -p '$DEPLOY_PATH' && cd '$DEPLOY_PATH' && tar xzf - --no-same-owner --no-same-permissions"
 
+      - name: Remove deleted files (from .deploy-delete)
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          if [ -f .deploy-delete ]; then
+            grep -vE '^\s*(#|$)' .deploy-delete | while read -r f; do
+              case "$f" in
+                /*|*..*|*[!A-Za-z0-9_./-]*) echo "Kecildi (etibarsiz yol): $f"; continue;;
+              esac
+              ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" -o BatchMode=yes "$SSH_USER@$SSH_HOST" "cd '$DEPLOY_PATH' && rm -f -- '$f'" && echo "Silindi: $f"
+            done
+          fi
+
       - name: Verify deploy
         if: steps.check.outputs.ready == 'true'
         run: |

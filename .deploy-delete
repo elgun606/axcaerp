@@ -1,0 +1,3 @@
+# Serverdən silinməli fayllar (hər sətirdə bir nisbi yol). Deploy zamanı rm -f ilə silinir.
+# Yeni silinən faylı kodda sildikdən sonra bura da əlavə edin, çünki tar yalnız fayl əlavə edir/əvəz edir.
+musteri_status.php
