@@ -198,7 +198,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   </form>
 </section>
 <?php
-  $pubUrl = kn_base_url() . '/musteri_status.php?t=' . o_pub_token($conn, $id);
+  $pubUrl = o_track_url($id, (string)$code);
   $ph = preg_replace('/\D+/', '', (string)($o['telefon'] ?? ''));
   if ($ph !== '' && $ph[0] === '0') $ph = '994' . substr($ph, 1); elseif ($ph !== '' && strlen($ph) === 9) $ph = '994' . $ph;
   $waTxt = 'Salam! Sifarişinizin (№ ' . $code . ') gedişatını bu linkdən izləyə bilərsiniz: ' . $pubUrl;
@@ -224,8 +224,8 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 </section>
 
 <section class="card" style="margin-top:12px">
-  <h3 style="margin-top:0"><i class="bi bi-link-45deg"></i> Müştəri üçün status linki</h3>
-  <div class="muted" style="font-size:13px;margin-bottom:8px">Müştəri bu linkdən sifarişinin hansı mərhələdə olduğunu görür. Qiymət və telefon göstərilmir.</div>
+  <h3 style="margin-top:0"><i class="bi bi-link-45deg"></i> Müştəri izləmə linki</h3>
+  <div class="muted" style="font-size:13px;margin-bottom:8px">Müştəri bu linkdən (izləmə səhifəsi) sifarişin gedişatını, təxmini tarixi, ödənişini görür və müqaviləni imzalaya bilir.</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <input class="inp" id="pubUrl" style="flex:1;min-width:220px" readonly value="<?= axca_h($pubUrl) ?>">
     <button class="btn ghost" type="button" onclick="var i=document.getElementById('pubUrl');i.select();navigator.clipboard&&navigator.clipboard.writeText(i.value);this.textContent='Kopyalandı'">Kopyala</button>

@@ -106,7 +106,8 @@ function mq_phone(string $t): string {
 }
 
 function mq_wa_url(array $o, array $m): string {
-    $txt = 'Salam' . (trim((string)($o['musteri_adi'] ?? '')) !== '' ? ', ' . trim((string)$o['musteri_adi']) : '') . '! Sifarişiniz (№ ' . ($o['sifaris_id'] ?? $o['id']) . ') qəbul edildi. Müqaviləni oxuyub onlayn imzalamaq üçün linkə daxil olun: ' . mq_url($m);
+    $trk = function_exists('o_track_url') ? o_track_url((int)$o['id'], (string)($o['sifaris_id'] ?? $o['id'])) : mq_url($m);
+    $txt = 'Salam' . (trim((string)($o['musteri_adi'] ?? '')) !== '' ? ', ' . trim((string)$o['musteri_adi']) : '') . '! Sifarişiniz (№ ' . ($o['sifaris_id'] ?? $o['id']) . ') qəbul edildi. Gedişatı izləmək və müqaviləni onlayn imzalamaq üçün linkə daxil olun: ' . $trk;
     return 'https://wa.me/' . mq_phone((string)($o['telefon'] ?? '')) . '?text=' . rawurlencode($txt);
 }
 

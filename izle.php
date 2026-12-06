@@ -7,6 +7,7 @@
 require_once __DIR__ . '/session_init.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/orders_lib.php';
+require_once __DIR__ . '/inc/muqavile_lib.php';
 
 function ih($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 header('X-Robots-Tag: noindex, nofollow');
@@ -125,7 +126,8 @@ if ($o) {
     $pct = $nst ? (int)round($done / $nst * 100) : 0;
     $eta = ($statusKey === 'done') ? [] : o_eta_public($conn, $o);
     $etaNote = ($eta && $eta['type'] === 'manual') ? (string)$eta['note'] : '';
-    $data = compact('eta', 'etaNote', 'stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
+    $mqRow = d_table($conn, 'sifaris_muqavile') ? mq_for_order($conn, $oid) : [];
+    $data = compact('mqRow', 'eta', 'etaNote', 'stMap', 'prod', 'miq', 'total', 'paid', 'pays', 'cats', 'imgs', 'acc', 'stages', 'done', 'nst', 'statusTxt', 'statusKey', 'adminTitle', 'pct', 'last');
 }
 function iz_money(float $v): string { return number_format($v, 2, ',', ' ') . ' ₼'; }
 function iz_num($v): string { return rtrim(rtrim(number_format((float)$v, 1, '.', ''), '0'), '.'); }
@@ -186,6 +188,19 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <?php endif; ?>
     <?php if (iz_dt($last) !== ''): ?><div><small>Son yenilənmə: <?= ih(iz_dt($last)) ?></small></div><?php endif; ?>
   </div>
+
+  <?php if (!empty($mqRow)): $mqS = $mqRow['status'] === 'imzalandi'; $mqU = 'muqavile.php?t=' . ih($mqRow['token']); ?>
+  <div class="c" style="text-align:center;<?= $mqS ? '' : 'border:2px solid #f59e0b;background:#fffbeb' ?>">
+    <h2>Müqavilə</h2>
+    <?php if ($mqS): ?>
+      <div style="font-weight:800;color:var(--ok)">✔ İmzalanıb · <?= ih(date('d.m.Y H:i', strtotime((string)$mqRow['signed_at']))) ?></div>
+      <a href="<?= $mqU ?>" style="display:inline-block;margin-top:10px;padding:11px 18px;border-radius:12px;background:#e2e8f0;color:#0f172a;font-weight:700;text-decoration:none">İmzalı müqaviləni aç / çap et</a>
+    <?php else: ?>
+      <div style="margin-bottom:10px">Sifarişin başlaması üçün müqaviləni oxuyub imzalayın.</div>
+      <a href="<?= $mqU ?>" style="display:inline-block;padding:14px 22px;border-radius:12px;background:#16a34a;color:#fff;font-weight:800;font-size:17px;text-decoration:none">✍ Müqaviləni oxu və imzala</a>
+    <?php endif; ?>
+  </div>
+  <?php endif; ?>
 
   <?php if ($eta): ?><div class="c" style="text-align:center">
     <h2>Təxmini hazır olma tarixi</h2>
