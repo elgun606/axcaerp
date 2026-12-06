@@ -167,8 +167,9 @@ axca_layout_start('Anbar', 'anbar');
     <form method="post" onsubmit="return confirm('Kateqoriya silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="kat_del"><input type="hidden" name="kid" value="<?= $cid ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div><?php endforeach; ?>
   <?php if (!$cats): ?><div class="muted">Hələ kateqoriya yoxdur.</div><?php endif; ?></section>
 
+<style>.fgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#555}.fgrid .inp,.fgrid select{width:100%;box-sizing:border-box}</style>
 <section class="card" id="yeni" style="margin-top:12px"><h3 style="margin-top:0">+ Yeni material / aksesuar / detal</h3>
-  <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:end"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="add">
+  <form method="post" class="fgrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:end"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="add">
     <label>Ad<input class="inp" name="ad" required placeholder="məs. Blum menteşə"></label>
     <label>Kateqoriya<select class="inp" name="kat"><option value="0">—</option><?php foreach ($cats as $id => $ad): ?><option value="<?= $id ?>"><?= axca_h($ad) ?></option><?php endforeach; ?></select></label>
     <label>və ya yeni kateqoriya<input class="inp" name="kat_new" placeholder="məs. Menteşələr"></label>
