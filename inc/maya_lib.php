@@ -23,9 +23,13 @@ function ma_span(string $ym, string $asof): array {
 
 /** Xərc hovuzları (tarixə qədər hesablanmış). */
 function ma_pools(mysqli $c, string $ym, string $asof): array {
-    ma_ensure($c); $sp = ma_span($ym, $asof); $pools = [];
+    ma_ensure($c); $sp = ma_span($ym, $asof); $pools = []; $rej = ma_get($c, 'rejim', 'faktiki') === 'gundelik' ? 'gundelik' : 'faktiki';
+    if ($rej === 'faktiki' && d_table($c, 'isci_odenisleri') && d_col($c, 'isci_odenisleri', 'tarix') && d_col($c, 'isci_odenisleri', 'mebleg')) {
+        $r = d_one($c, "SELECT SUM(mebleg) s, COUNT(*) n FROM isci_odenisleri WHERE DATE(tarix) BETWEEN '{$sp['s']}' AND '{$sp['asof']}'");
+        $pools[] = ['qrup' => 'maas', 'ad' => 'İşçi maaşı ödənişləri (' . (int)($r['n'] ?? 0) . ' ödəniş)', 'mebleg' => round((float)($r['s'] ?? 0), 2)];
+    }
     // 1) İşçi maaşları (isci_maas.ayliq_maas, işə qəbul/çıxış tarixinə görə günlər üzrə)
-    if (d_table($c, 'isci_maas') && d_col($c, 'isci_maas', 'ayliq_maas')) {
+    if ($rej === 'gundelik' && d_table($c, 'isci_maas') && d_col($c, 'isci_maas', 'ayliq_maas')) {
         $hasIn = d_col($c, 'isci_maas', 'ise_qebul_tarixi'); $hasOut = d_col($c, 'isci_maas', 'is_bitme'); $sum = 0.0; $n = 0;
         foreach (d_rows($c, 'SELECT ayliq_maas AS m' . ($hasIn ? ', ise_qebul_tarixi AS a' : ", '' AS a") . ($hasOut ? ', is_bitme AS b' : ", '' AS b") . ' FROM isci_maas') as $w) {
             $m = (float)$w['m']; if ($m <= 0) continue;
@@ -37,7 +41,7 @@ function ma_pools(mysqli $c, string $ym, string $asof): array {
         $pools[] = ['qrup' => 'maas', 'ad' => 'İşçi maaşları (' . $n . ' işçi, gündəlik hesab)', 'mebleg' => round($sum, 2)];
     }
     // 2) Sabit aylıq xərclər (icarə, kommunal və s.) - gündəlik
-    foreach (d_rows($c, 'SELECT * FROM maya_sabit WHERE aktiv=1 ORDER BY id') as $r)
+    if ($rej === 'gundelik') foreach (d_rows($c, 'SELECT * FROM maya_sabit WHERE aktiv=1 ORDER BY id') as $r)
         $pools[] = ['qrup' => 'sabit', 'ad' => $r['ad'] . ' (aylıq ' . number_format((float)$r['ayliq'], 2, '.', '') . ' ₼)', 'mebleg' => round((float)$r['ayliq'] * $sp['gun'] / $sp['dim'], 2), 'id' => (int)$r['id']];
     // 3) Faktiki xərclər (gunluk_xercler: material və s.) - həmin tarixə qədər olduğu kimi
     if (d_table($c, 'gunluk_xercler') && d_col($c, 'gunluk_xercler', 'tarix') && d_col($c, 'gunluk_xercler', 'mebleg')) {
@@ -64,14 +68,24 @@ function ma_delivered(mysqli $c, string $from, string $to): array {
 function ma_alloc(mysqli $c, string $ym, string $asof): array {
     $sp = ma_span($ym, $asof); $pools = ma_pools($c, $ym, $asof); $esas = ma_get($c, 'esas', 'deyer') === 'say' ? 'say' : 'deyer';
     $pool = 0.0; foreach ($pools as $p) if (empty($p['xaric'])) $pool += (float)$p['mebleg'];
-    $deliv = ma_delivered($c, $sp['s'], $sp['asof']); $rows = []; $sumW = 0.0;
-    if ($deliv) {
-        $hasCode = d_col($c, 'sifarisler', 'sifaris_id'); $hasM = d_col($c, 'sifarisler', 'musteri_adi'); $tot = o_total_expr($c);
-        foreach (d_rows($c, "SELECT s.id, " . ($hasCode ? 's.sifaris_id' : 'CAST(s.id AS CHAR)') . " AS kod, " . ($hasM ? 's.musteri_adi' : "''") . " AS musteri, $tot AS tot FROM sifarisler s WHERE s.id IN (" . implode(',', array_keys($deliv)) . ")") as $r) {
-            $w = $esas === 'say' ? 1.0 : max(0.0, (float)$r['tot']); $rows[(int)$r['id']] = ['id' => (int)$r['id'], 'kod' => $r['kod'], 'musteri' => $r['musteri'], 'tarix' => $deliv[(int)$r['id']], 'tot' => (float)$r['tot'], 'w' => $w]; $sumW += $w;
-        }
+    $deliv = ma_delivered($c, $sp['s'], $sp['asof']); $delAll = ma_delivered($c, '0000-00-00', '9999-12-31'); $rows = []; $sumW = 0.0;
+    $hasCode = d_col($c, 'sifarisler', 'sifaris_id'); $hasM = d_col($c, 'sifarisler', 'musteri_adi'); $tot = o_total_expr($c); $adv = o_advance_expr($c);
+    $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : ''; $arx = d_col($c, 'sifarisler', 'arxiv') ? ' AND s.arxiv=0' : '';
+    $join = ''; $paid = $adv;
+    if (d_table($c, 'satis_odenisleri') && d_col($c, 'satis_odenisleri', 'satis_type') && d_col($c, 'satis_odenisleri', 'satis_id') && ($am = d_pick($c, 'satis_odenisleri', ['mebleg', 'amount'])) !== '') {
+        $dp = d_col($c, 'satis_odenisleri', 'deleted_at') ? ' AND deleted_at IS NULL' : '';
+        $join = "LEFT JOIN (SELECT satis_id AS sid, SUM(CAST(`$am` AS DECIMAL(14,2))) AS paid FROM satis_odenisleri WHERE satis_type='sifaris'$dp GROUP BY satis_id) pay ON pay.sid = s.id"; $paid = "($adv + COALESCE(pay.paid,0))";
+    }
+    // Baza: 1) dövrdə təhvil verilənlər (borclu olanlar da), 2) hələ təhvil verilməyən, amma avans/ödəniş alınmış sifarişlər
+    foreach (d_rows($c, "SELECT s.id, " . ($hasCode ? 's.sifaris_id' : 'CAST(s.id AS CHAR)') . " AS kod, " . ($hasM ? 's.musteri_adi' : "''") . " AS musteri, DATE(s.tarix) AS td, $tot AS tot, $paid AS paid FROM sifarisler s $join WHERE 1=1$del$arx AND DATE(s.tarix) <= '{$sp['asof']}'") as $r) {
+        $id = (int)$r['id'];
+        if (isset($deliv[$id])) { $tip = 'teslim'; $dt = $deliv[$id]; }
+        elseif ((!isset($delAll[$id]) || $delAll[$id] > $sp['asof']) && (float)$r['paid'] > 0.009) { $tip = 'avans'; $dt = ''; }
+        else continue;
+        $w = $esas === 'say' ? 1.0 : max(0.0, (float)$r['tot']);
+        $rows[$id] = ['id' => $id, 'kod' => $r['kod'], 'musteri' => $r['musteri'], 'tarix' => $dt, 'tip' => $tip, 'tot' => (float)$r['tot'], 'paid' => (float)$r['paid'], 'w' => $w]; $sumW += $w;
     }
     foreach ($rows as &$r) { $r['pay'] = $sumW > 0 ? $r['w'] / $sumW : 0; $r['xerc'] = round($pool * $r['pay'], 2); $r['menfeet'] = round($r['tot'] - $r['xerc'], 2); $r['marja'] = $r['tot'] > 0 ? round($r['menfeet'] / $r['tot'] * 100, 1) : 0; } unset($r);
-    uasort($rows, fn($a, $b) => strcmp($b['tarix'], $a['tarix']) ?: $b['id'] <=> $a['id']);
-    return ['sp' => $sp, 'pools' => $pools, 'pool' => round($pool, 2), 'esas' => $esas, 'rows' => $rows, 'satis' => array_sum(array_column($rows, 'tot'))];
+    uasort($rows, fn($a, $b) => strcmp($a['tip'], $b['tip']) ?: (strcmp($b['tarix'], $a['tarix']) ?: $b['id'] <=> $a['id']));
+    return ['sp' => $sp, 'pools' => $pools, 'pool' => round($pool, 2), 'esas' => $esas, 'rejim' => ma_get($c, 'rejim', 'faktiki') === 'gundelik' ? 'gundelik' : 'faktiki', 'rows' => $rows, 'satis' => array_sum(array_column($rows, 'tot'))];
 }
