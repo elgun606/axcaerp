@@ -190,6 +190,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 ?>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <a class="btn ghost" href="sifarisler.php"><i class="bi bi-arrow-left"></i> Sifarişlər</a>
+  <a class="btn ghost" href="is_vereqi.php?id=<?= (int)$id ?>" target="_blank"><i class="bi bi-printer"></i> İş vərəqi (QR)</a>
   <h1 style="margin:0">Sifariş <?= axca_h($code) ?></h1>
   <?php $os = ss_open_steps($conn, [$id])[$id] ?? []; echo ss_use_pills($os) ? ss_open_pills($os) : o_pill((string)($o['status_slug'] ?? ''), $stMap); ?>
   <?php $isPrio = (int)($o['prioritet'] ?? 0) === 1; if ($isPrio): ?><span class="pill" style="background:#c0392b;color:#fff">🔥 TƏCİLİ</span><?php endif; ?>

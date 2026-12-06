@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/isemri_lib.php';
 
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $isStaff = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
@@ -15,13 +16,20 @@ $msg = $_SESSION['tk_flash'] ?? null; unset($_SESSION['tk_flash']);
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $msg = [false, 'Sessiya xətası, səhifəni yeniləyin.'];
     else {
-        $_SESSION['tk_flash'] = tk_action($conn, (int)($_POST['id'] ?? 0), (string)($_POST['act'] ?? ''), $uid, $isStaff);
-        header('Location: tapshiriqlar.php' . ($all ? '?hamisi=1' : '')); exit;
+        $act = (string)($_POST['act'] ?? ''); $tid = (int)($_POST['id'] ?? 0);
+        if ($act === 'problem') {
+            $tt = d_one($conn, "SELECT * FROM sifaris_tapshiriq WHERE id=$tid");
+            $_SESSION['tk_flash'] = ($tt && tk_can_act($conn, $tt, $uid, $isStaff)) ? ie_problem_add($conn, $tid, $uid, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil')) : [false, 'Bu tapşırıq sizə aid deyil.'];
+        } elseif ($act === 'resolve' && $isStaff) {
+            $_SESSION['tk_flash'] = ie_problem_resolve($conn, (int)($_POST['pid'] ?? 0), $uid, (string)($_POST['qeyd'] ?? '')) ? [true, 'Problem həll olundu.'] : [false, 'Problem tapılmadı.'];
+        } else $_SESSION['tk_flash'] = tk_action($conn, $tid, $act, $uid, $isStaff);
+        header('Location: tapshiriqlar.php' . ($all ? '?hamisi=1' : '') . (($_GET['sifaris'] ?? '') !== '' ? ($all ? '&' : '?') . 'sifaris=' . (int)$_GET['sifaris'] : '')); exit;
     }
 }
 
 $users = tk_users($conn);
 $where = $all ? '1=1' : tk_visible_sql($conn, $uid, 't');
+$only = (int)($_GET['sifaris'] ?? 0); if ($only > 0) $where .= ' AND t.sifaris_id=' . $only;
 $rolesAll = tk_all_roles($conn);
 if (function_exists('o_prio_ensure')) o_prio_ensure($conn);
 $rows = $ready ? d_rows($conn, "SELECT t.*, s.prioritet AS prio, s.sifaris_id AS kod, s.musteri_adi, s.aciqlama, s.en, s.derinlik, s.hundurluk, s.metal_rengi, s.laminant_rengi,
@@ -43,6 +51,7 @@ $prevName = function (array $t) use ($conn): string {
     return $r['ad'] ?? '';
 };
 
+ie_ensure($conn); $GLOBALS['TKP'] = ie_open_problems($conn, array_map(fn($r) => (int)$r['id'], $rows));
 $groups = ['work' => [], 'wait' => [], 'done' => []];
 foreach ($rows as $r) $groups[in_array($r['status'], ['aktiv', 'icrada'], true) ? 'work' : ($r['status'] === 'bitdi' ? 'done' : 'wait')][] = $r;
 
@@ -65,6 +74,23 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
       </div>
       <?php if (trim((string)$t['aciqlama']) !== ''): ?><div class="notes" style="margin-top:8px;max-height:110px;overflow:auto"><?= nl2br(axca_h($t['aciqlama'])) ?></div><?php endif; ?>
       <div class="muted" style="font-size:12px;margin-top:6px">Kimlərə: <?= axca_h(tk_target_label($users, $rolesAll, (string)$t['usta_ids'], (string)$t['rollar'], (int)($t['stansiya_id'] ?? 0) > 0 ? st_name($GLOBALS['conn'], (int)$t['stansiya_id']) : '')) ?><?php if ((int)($t['icraci'] ?? 0) > 0): ?> · İcraçı: <b><?= axca_h($users[(int)$t['icraci']]['login'] ?? '—') ?></b><?= (int)$t['icraci'] === $uid ? ' (siz)' : '' ?><?php endif; ?></div>
+      <?php $inf = ie_order_info($GLOBALS['conn'], (int)$t['sifaris_id']); if ($inf['imgs'] || $inf['acc'] || $inf['istek'] !== '' || $inf['istifade'] !== ''): ?>
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;font-size:14px">📋 Təfərrüatlar<?= $inf['imgs'] ? ' · ' . count($inf['imgs']) . ' şəkil' : '' ?><?= $inf['acc'] ? ' · ' . count($inf['acc']) . ' aksesuar' : '' ?></summary>
+        <?php if ($inf['imgs']): ?><div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0"><?php foreach ($inf['imgs'] as $im): $u = 'uploads/orders/' . rawurlencode($im); ?><a href="<?= axca_h($u) ?>" target="_blank" rel="noopener"><img src="<?= axca_h($u) ?>" alt="" loading="lazy" style="width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--border)"></a><?php endforeach; ?></div><?php endif; ?>
+        <?php if ($inf['acc']): ?><div style="font-size:13px"><b>Aksesuar / material:</b><?php foreach ($inf['acc'] as $a): ?><br>• <?= axca_h($a['ad']) ?><?= $a['miq'] > 0 ? ' × ' . (int)$a['miq'] : '' ?><?= $a['qeyd'] !== '' ? ' (' . axca_h($a['qeyd']) . ')' : '' ?><?php endforeach; ?></div><?php endif; ?>
+        <?php if ($inf['istek'] !== ''): ?><div style="font-size:13px;margin-top:6px"><b>Müştəri istəyi:</b> <?= nl2br(axca_h($inf['istek'])) ?></div><?php endif; ?>
+        <?php if ($inf['istifade'] !== ''): ?><div style="font-size:13px;margin-top:6px"><b>İstifadə olunacaq:</b> <?= nl2br(axca_h($inf['istifade'])) ?></div><?php endif; ?>
+      </details><?php endif; ?>
+      <?php if (in_array($t['status'], ['icrada', 'bitdi'], true) && !empty($t['baslama'])):
+        $nm = ie_norm($GLOBALS['conn'], (string)$t['nov'], (string)$t['ad']);
+        if ($t['status'] === 'icrada'): $el = max(0, time() - (int)strtotime((string)$t['baslama'])); $late = $nm > 0 && $el > $nm * 1.5; ?>
+        <div style="margin-top:8px;font-size:14px;<?= $late ? 'color:#c0392b;font-weight:700' : '' ?>">⏱ İcrada: <span class="tkT" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>"><?= axca_h(ie_dur($el)) ?></span><?= $nm > 0 ? ' · adətən ~' . axca_h(ie_dur($nm)) . ($late ? ' — <b>gecikir</b>' : '') : '' ?></div>
+        <?php elseif (!empty($t['bitme'])): $du = (int)strtotime((string)$t['bitme']) - (int)strtotime((string)$t['baslama']); ?><div class="muted" style="font-size:12px;margin-top:6px">İcra müddəti: <?= axca_h(ie_dur(max(0, $du))) ?><?= $nm > 0 ? ' (adətən ~' . axca_h(ie_dur($nm)) . ')' : '' ?></div><?php endif; endif; ?>
+      <?php foreach (($GLOBALS['TKP'][(int)$t['id']] ?? []) as $pr): $pim = json_decode((string)$pr['sekiller'], true) ?: []; ?>
+        <div style="margin-top:8px;border:1px solid #f5b5b0;background:#fdecea;border-radius:10px;padding:8px 12px;font-size:14px"><b style="color:#c0392b">⚠️ Dayanıb: <?= axca_h(ie_types()[$pr['novu']] ?? '') ?></b> <span class="muted" style="font-size:12px"><?= axca_h($pr['uad'] ?? '') ?> · <?= axca_h(substr((string)$pr['created_at'], 5, 11)) ?></span><?= trim((string)$pr['qeyd']) !== '' ? '<br>' . nl2br(axca_h($pr['qeyd'])) : '' ?>
+          <?php if ($pim): ?><div style="display:flex;gap:6px;margin-top:6px"><?php foreach ($pim as $pi): $pu = 'uploads/problem/' . rawurlencode(basename((string)$pi)); ?><a href="<?= axca_h($pu) ?>" target="_blank" rel="noopener"><img src="<?= axca_h($pu) ?>" alt="" style="width:70px;height:70px;object-fit:cover;border-radius:8px"></a><?php endforeach; ?></div><?php endif; ?>
+          <?php if ($isStaff): ?><form method="post" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="resolve"><input type="hidden" name="pid" value="<?= (int)$pr['id'] ?>"><input class="inp" name="qeyd" placeholder="Nə edildi?" style="flex:1;min-width:140px"><button class="btn green" type="submit">Həll olundu</button></form><?php endif; ?></div>
+      <?php endforeach; ?>
       <?php if ($t['status'] === 'gozleyir'): ?>
         <div style="margin-top:8px;font-size:13px;color:#b4500f"><i class="bi bi-hourglass-split"></i> Hələ başlamaq olmaz<?= $wait !== '' ? ': <b>' . axca_h($wait) . '</b> bitməlidir' : '' ?>. Növbə çatanda aktiv olacaq.</div>
       <?php endif; ?>
@@ -76,6 +102,11 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
         <?php if (in_array($t['status'], ['aktiv', 'icrada'], true) && ((int)($t['icraci'] ?? 0) === 0 || (int)$t['icraci'] === $uid || $isStaff)): ?><button class="btn green" name="act" value="finish" type="submit" onclick="return confirm('Tapşırıq bitdi?')"><i class="bi bi-check2-circle"></i> Bitir</button><?php endif; ?>
         <?php if ($t['status'] === 'gozleyir' && $isStaff): ?><button class="btn ghost" name="act" value="force" type="submit"><i class="bi bi-lightning"></i> Sıranı gözləmədən aktiv et</button><?php endif; ?>
       </form>
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px;color:#c0392b">⚠️ Problem bildir</summary>
+        <form method="post" enctype="multipart/form-data" style="margin-top:8px;display:grid;gap:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>"><input type="hidden" name="act" value="problem">
+          <select class="inp" name="novu"><?php foreach (ie_types() as $k => $l): ?><option value="<?= axca_h($k) ?>"><?= axca_h($l) ?></option><?php endforeach; ?></select>
+          <textarea class="inp" name="qeyd" rows="2" placeholder="Qısa izah (nə baş verib?)"></textarea><input type="file" name="sekil[]" accept="image/*" capture="environment" multiple>
+          <button class="btn" style="background:#c0392b" type="submit">İdarəyə bildir</button></form></details>
       <?php endif; ?>
     </div>
     <?php
@@ -83,6 +114,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
 
 axca_layout_start('Tapşırıqlar', 'tapshiriq');
 ?>
+<script>setInterval(function(){var n=Math.floor(Date.now()/1000);document.querySelectorAll('.tkT').forEach(function(e){var s=Math.max(0,n-(+e.dataset.t0)),m=Math.floor(s/60),h=Math.floor(m/60);e.textContent=h>0?h+' saat '+(m%60)+' dəq':m+' dəq '+(s%60)+' san'})},1000);</script>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <h1 style="margin:0">Tapşırıqlarım</h1>
   <?php if ($isStaff): ?><a class="btn ghost" style="margin-left:auto" href="tapshiriqlar.php<?= $all ? '' : '?hamisi=1' ?>"><?= $all ? 'Yalnız mənimkilər' : 'Bütün ustaların tapşırıqları' ?></a><?php endif; ?>
