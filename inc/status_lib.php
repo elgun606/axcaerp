@@ -39,6 +39,7 @@ function ss_chain(): array {
             'cnc_hesabat_teleb'       => ['CNC hesabat tələb olunur', 'kenar', 'cnc_hesabat'],
             'suse_hesabat_teleb'      => ['Şüşə hesabat tələb olunur', 'kenar', 'suse_hesabat'],
             'membran_hesabat_teleb'   => ['Membran hesabat tələb olunur', 'kenar', 'membran_hesabat'],
+            'kenar_catdirilma_teleb'  => ['Çatdırılma tələb olunur', 'kenar', ''],
         ],
         'metal' => [
             'metal_hesabat_teleb'     => ['Metal hesabat tələb olunur', 'metal', 'metal_hesabat'],
@@ -95,7 +96,7 @@ function ss_set(mysqli $c, int $oid, string $slug): bool {
 function ss_init_order(mysqli $c, int $oid, array $scopes): void {
     foreach ($scopes as $s) {
         $b = function_exists('wf_base_scope') ? wf_base_scope((string)$s) : (string)$s;
-        if (in_array($b, ['laminant', 'mdf', 'metal'], true)) { ss_set($c, $oid, $b . '_hesabat_teleb'); return; }
+        if (in_array($b, ['laminant', 'mdf', 'metal', 'cnc', 'suse', 'membran'], true)) { ss_set($c, $oid, $b . '_hesabat_teleb'); return; }
     }
 }
 
@@ -156,12 +157,13 @@ function ss_expected(mysqli $c, int $only = 0): array {
         if ($want === '') {
             $open = array_filter($ts, fn($t) => (int)$t['son'] !== 1 && $t['status'] !== 'bitdi');
             $fin = array_filter($ts, fn($t) => (int)$t['son'] === 1);
-            if (!$open && $fin && !array_filter($fin, fn($t) => $t['status'] === 'bitdi')) {
+            $kenarWait = d_table($c, 'kenar_is') && d_one($c, 'SELECT id FROM kenar_is WHERE sifaris_id=' . (int)$oid . " AND status NOT IN ('qebul','legv') LIMIT 1");
+            if (!$open && $fin && !$kenarWait && !array_filter($fin, fn($t) => $t['status'] === 'bitdi')) {
                 // bütün istehsal addımları bitib, çatdırılma gözləyir
                 $isMdf = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'mdf_'));
                 $isLam = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'laminant_'));
                 $isMet = (bool)array_filter($ts, fn($t) => str_starts_with((string)$t['nov'], 'metal_'));
-                $want = $isMet ? 'metal_catdirilma_teleb' : ($isMdf && !$isLam ? 'mdf_catdirilmaya_hazir' : ($isLam && !$isMdf ? 'laminant_catdirilmaya_hazir' : ''));
+                $want = $isMet ? 'metal_catdirilma_teleb' : ($isMdf && !$isLam ? 'mdf_catdirilmaya_hazir' : ($isLam && !$isMdf ? 'laminant_catdirilmaya_hazir' : (array_filter($ts, fn($t) => kn_type_of((string)$t['nov']) !== '') ? 'kenar_catdirilma_teleb' : '')));
             }
         }
         if ($want !== '' && $want !== $cur && !in_array($cur, ss_aliases($want), true)) $out[$oid] = [(string)$ts[0]['kod'], $cur, $want];
@@ -212,9 +214,15 @@ function ss_open_steps(mysqli $c, array $oids): array {
     return array_map('array_values', $out);
 }
 
+/** Pill-lər göstərilsin? (2+ addım və ya kənar iş mərhələsi) */
+function ss_use_pills(array $steps): bool {
+    if (count($steps) >= 2) return true;
+    return $steps && str_starts_with((string)$steps[0][0], 'kn_');
+}
+
 /** Bir sifarişin açıq addımlarını pill kimi göstər (yalnız 2 və daha çox olanda əlavə pill-lər). */
 function ss_open_pills(array $steps, string $primarySlug = ''): string {
-    if (count($steps) < 2) return '';
+    if (!ss_use_pills($steps)) return '';
     $h = '';
     foreach ($steps as $st) $h .= '<span class="pill" style="background:#fff4e0;color:#8a4b00;border:1px solid #f2d27a;font-weight:600;white-space:normal">' . htmlspecialchars((string)$st[1], ENT_QUOTES, 'UTF-8') . '</span> ';
     return '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px" title="Eyni anda tələb olunur">' . $h . '</div>';

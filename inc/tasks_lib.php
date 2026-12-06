@@ -316,7 +316,7 @@ function tk_create_for_order(mysqli $c, int $orderId, array $catIds, array $choi
  */
 function tk_advance(mysqli $c, int $orderId, bool $announceWaiting = false): void {
     tk_advance_core($c, $orderId, $announceWaiting);
-    if (d_one($c, "SELECT id FROM sifaris_tapshiriq WHERE sifaris_id=$orderId AND nov LIKE 'metal\\_%' LIMIT 1")) { require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, $orderId); }
+    require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, $orderId);
 }
 function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false): void {
     if (!tk_ensure($c)) return;
@@ -346,6 +346,11 @@ function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false)
         if ($r['status'] === 'bitdi') continue;
         if ($r['status'] === 'gozleyir' && (!$hasJoin || $othersDone || !in_array($r['nov'], $joinNov, true))) $toActivate[] = $r;
         break;
+    }
+    /* kənar iş (şüşə/CNC/membran) hələ fabrikə gəlməyibsə çatdırılma açılmır */
+    if (d_table($c, 'kenar_is') && d_one($c, "SELECT id FROM kenar_is WHERE sifaris_id=$orderId AND status NOT IN ('qebul','legv') LIMIT 1")) {
+        $nonFinalOpen++;
+        $c->query("UPDATE sifaris_tapshiriq SET status='gozleyir' WHERE sifaris_id=$orderId AND son=1 AND status='aktiv'");
     }
     if ($nonFinalOpen === 0) foreach ($finals as $r) { if ($r['status'] === 'bitdi') continue; if ($r['status'] === 'gozleyir') $toActivate[] = $r; break; }
     foreach ($toActivate as $r) {

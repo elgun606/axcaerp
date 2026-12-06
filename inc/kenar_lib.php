@@ -124,28 +124,37 @@ function kn_notify_admins(mysqli $c, string $title, string $body): void {
     if ($ids) tk_notify_ids($c, array_map('intval', $ids), $title, $body);
 }
 
-/** Təchizatçı qiymət/tarix təsdiqi */
+/** Sürücüyə "gətir" işi (bir kənar iş üçün yalnız bir dəfə). Qaytarır: iş id və ya 0 */
+function kn_make_getir(mysqli $c, array $k, string $note, string $by): int {
+    $kid = (int)$k['id']; $T = kn_types()[$k['tip']] ?? ['Kənar iş', 'diger', 'diger'];
+    $ex = (int)(d_one($c, "SELECT getir_is_id FROM kenar_is WHERE id=$kid")['getir_is_id'] ?? 0);
+    if ($ex > 0) return $ex;
+    [$ok, , $jid] = si_create($c, $T[2], $T[0] . ': hazır işi götür (' . $k['tedarukcu'] . ')', $k['tedarukcu'] . ((string)$k['telefon'] !== '' ? ' · ' . $k['telefon'] : ''), '', 0, '', 'Sifariş №' . $k['sifaris_id'] . '. ' . $note, $by);
+    if (!$ok) return 0;
+    $c->query('UPDATE surucu_isler SET sifaris_id=' . (int)$k['sifaris_id'] . ", kenar_id=$kid WHERE id=$jid");
+    $c->query("UPDATE kenar_is SET getir_is_id=$jid WHERE id=$kid");
+    return (int)$jid;
+}
+
+/** Təchizatçı qiymət/tarix təsdiqi: sürücüyə dərhal "götür" işi düşür (hazır olma tarixi qeyddə) */
 function kn_confirm(mysqli $c, array $k, ?float $qiymet, string $tarix): void {
     $td = preg_match('/^\d{4}-\d{2}-\d{2}$/', $tarix) ? $tarix : null;
     $st = $c->prepare("UPDATE kenar_is SET status='tesdiq', qiymet=?, texmini_tarix=?, tesdiq_at=NOW() WHERE id=? AND status='gonderildi'");
     if ($st) { $kid = (int)$k['id']; $st->bind_param('dsi', $qiymet, $td, $kid); $st->execute(); $st->close(); }
-    kn_notify_admins($c, 'Təchizatçı təsdiqlədi: ' . $k['tedarukcu'], 'Sifariş №' . $k['sifaris_id'] . ' (' . (kn_types()[$k['tip']][0] ?? '') . ')' . ($qiymet ? ', qiymət ' . number_format($qiymet, 2) . ' ₼' : '') . ($td ? ', hazır olma: ' . $td : ''));
+    kn_make_getir($c, $k, 'Təchizatçı təsdiqlədi' . ($td ? ', hazır olma tarixi: ' . $td : '') . '.', mb_substr((string)$k['tedarukcu'], 0, 80));
+    kn_notify_admins($c, 'Təchizatçı təsdiqlədi: ' . $k['tedarukcu'], 'Sifariş №' . $k['sifaris_id'] . ' (' . (kn_types()[$k['tip']][0] ?? '') . ')' . ($qiymet ? ', qiymət ' . number_format($qiymet, 2) . ' ₼' : '') . ($td ? ', hazır olma: ' . $td : '') . '. Sürücüyə götürmək işi düşdü.');
 }
 
-/** "Hazırdır" (təchizatçı və ya admin): bildiriş + sürücüyə "gətir" işi */
+/** "Hazırdır" (təchizatçı və ya admin): bildiriş; sürücü işi yoxdursa yaradılır, varsa yenilənir */
 function kn_ready(mysqli $c, array $k, string $by): bool {
     if (in_array($k['status'], ['hazir', 'yolda', 'qebul'], true)) return false;
     $kid = (int)$k['id']; $T = kn_types()[$k['tip']] ?? ['Kənar iş', 'diger', 'diger'];
     $c->query("UPDATE kenar_is SET status='hazir', hazir_at=NOW() WHERE id=$kid");
-    [$ok, , $jid] = si_create($c, $T[2], $T[0] . ': hazır işi götür (' . $k['tedarukcu'] . ')', $k['tedarukcu'] . ((string)$k['telefon'] !== '' ? ' · ' . $k['telefon'] : ''), '', 0, '', 'Sifariş №' . $k['sifaris_id'] . '. Təchizatçı "Hazırdır" bildirdi.', $by);
-    if ($ok) {
-        $c->query('UPDATE surucu_isler SET sifaris_id=' . (int)$k['sifaris_id'] . ", kenar_id=$kid WHERE id=$jid");
-        $c->query("UPDATE kenar_is SET getir_is_id=$jid WHERE id=$kid");
-    }
-    kn_notify_admins($c, 'HAZIRDIR: ' . $k['tedarukcu'], 'Sifariş №' . $k['sifaris_id'] . ' (' . $T[0] . ') hazırdır. Sürücüyə götürmək işi düşdü.');
+    $jid = kn_make_getir($c, $k, 'Təchizatçı "Hazırdır" bildirdi.', $by);
+    if ($jid > 0) $c->query("UPDATE surucu_isler SET qeyd=CONCAT(COALESCE(qeyd,''), ' HAZIRDIR - götürə bilərsiniz.') WHERE id=$jid AND status<>'bitdi' AND qeyd NOT LIKE '%HAZIRDIR%'");
+    kn_notify_admins($c, 'HAZIRDIR: ' . $k['tedarukcu'], 'Sifariş №' . $k['sifaris_id'] . ' (' . $T[0] . ') hazırdır. Sürücü götürə bilər.');
     return true;
 }
-
 
 /** hesabat_bolmeleri-də cnc / suse / membran bölmələri olsun (sifarişin "Bölmələr üzrə status"u üçün). */
 function kn_ensure_bolme(mysqli $c): void {

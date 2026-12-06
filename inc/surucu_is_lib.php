@@ -67,7 +67,7 @@ function si_take(mysqli $c, int $id, int $surucu): array {
     $c->query("UPDATE surucu_isler SET status='yolda', surucu_id=$surucu, baslama=NOW() WHERE id=$id AND status='yeni'");
     /* kənar sifariş: sürücü hazır detalı təchizatçıdan götürdü -> status "yolda" */
     if ((int)($r['kenar_id'] ?? 0) > 0 && str_ends_with((string)$r['tip'], '_getir')) {
-        $c->query('UPDATE kenar_is SET status=\'yolda\' WHERE id=' . (int)$r['kenar_id'] . " AND status='hazir'");
+        $c->query('UPDATE kenar_is SET status=\'yolda\' WHERE id=' . (int)$r['kenar_id'] . " AND status IN ('tesdiq','hazir')");
         if ((int)($r['sifaris_id'] ?? 0) > 0) { require_once __DIR__ . '/tasks_lib.php'; tk_advance($c, (int)$r['sifaris_id']); }
     }
     return [true, 'Götürüldü: ' . $r['basliq']];

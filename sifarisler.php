@@ -166,7 +166,7 @@ axca_layout_start('Sifarişlər', 'orders');
           <?= axca_h($o['ad'] !== '' ? $o['ad'] : '—') ?><?= (int)$o['miqdar'] > 1 ? ' × ' . (int)$o['miqdar'] : '' ?>
           <?php if ($kn): ?><br><small class="muted"><?= axca_h(implode(', ', $kn)) ?></small><?php endif; ?>
         </td>
-        <td data-l="Status"><?php $os = $openSteps[(int)$o['id']] ?? []; if (count($os) >= 2): echo ss_open_pills($os); else: echo o_pill($o['st'], $stMap); endif; ?></td>
+        <td data-l="Status"><?php $os = $openSteps[(int)$o['id']] ?? []; if (ss_use_pills($os)): echo ss_open_pills($os); else: echo o_pill($o['st'], $stMap); endif; ?></td>
         <td class="n" data-l="Məbləğ"><?= axca_h(d_money($tot)) ?></td>
         <td class="n" data-l="Ödənilən"><?= axca_h(d_money($paid)) ?></td>
         <td class="n" data-l="Qalıq"><b style="color:var(<?= $left > 0.009 ? '--bad' : '--good' ?>)"><?= $left > 0.009 ? axca_h(d_money($left)) : '✓ ödənilib' ?></b></td>
