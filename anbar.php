@@ -13,7 +13,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     else {
         $a = (string)($_POST['act'] ?? ''); $mid = (int)($_POST['mid'] ?? 0);
         if ($a === 'inline') {
-            header('Content-Type: application/json; charset=utf-8'); $f = (string)($_POST['f'] ?? ''); $v = trim((string)($_POST['v'] ?? '')); $v = str_replace(',', '.', $v);
+            header('Content-Type: application/json; charset=utf-8'); $f = (string)($_POST['f'] ?? ''); $v = trim((string)($_POST['v'] ?? ''));
+            if ($f === 'ad' || $f === 'olcu') {
+                if ($mid <= 0 || ($f === 'ad' && mb_strlen($v) < 2)) { echo json_encode(['ok' => false, 'msg' => 'Ad ən azı 2 simvol olmalıdır.']); exit; }
+                if ($f === 'ad' && d_one($conn, "SELECT id FROM materiallar WHERE ad='" . $conn->real_escape_string($v) . "' AND id<>$mid LIMIT 1")) { echo json_encode(['ok' => false, 'msg' => 'Bu adda material artıq var.']); exit; }
+                $col = $f === 'ad' ? 'ad' : 'olcu'; $st = $conn->prepare("UPDATE materiallar SET $col=? WHERE id=?"); $st->bind_param('si', $v, $mid); $st->execute(); $st->close();
+                echo json_encode(['ok' => true, 'msg' => 'OK']); exit;
+            }
+            $v = str_replace(',', '.', $v);
             if (!is_numeric($v) || (float)$v < 0 || $mid <= 0) { echo json_encode(['ok' => false, 'msg' => 'Düzgün rəqəm yazın.']); exit; }
             if ($f === 'stok') $r = an_adjust($conn, $mid, 'sayim', (int)round((float)$v), 'Sürətli düzəliş (cədvəldən)', $uid);
             elseif ($f === 'limit') { $n = (int)round((float)$v); $st = $conn->prepare('UPDATE materiallar SET limit_say=? WHERE id=?'); $st->bind_param('ii', $n, $mid); $st->execute(); $st->close(); $r = [true, 'OK']; }
@@ -110,7 +117,7 @@ axca_layout_start('Anbar', 'anbar');
 
 <section class="card" style="margin-top:12px;padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Material</th><th>Kateqoriya</th><th class="n">Qalıq</th><th class="n">Sifarişlərə ayrılıb</th><th class="n">Əlçatan</th><th class="n">Limit</th><th class="n">Qiymət ₼</th><th>Vəziyyət</th><th></th></tr></thead><tbody>
 <?php foreach ($rows as $m): [$sl, $sb, $sf] = $stLab[$m['st']]; $d = $dem[(int)$m['id']] ?? null; ?>
-<tr><td data-l="Material"><b><?= axca_h($m['ad']) ?></b><?= trim((string)($m['olcu'] ?? '')) !== '' ? '<br><small class="muted">' . axca_h($m['olcu']) . '</small>' : '' ?></td>
+<tr><td data-l="Material"><b class="ed ed-t" data-f="ad" data-m="<?= (int)$m['id'] ?>" data-v="<?= axca_h((string)$m['ad']) ?>" title="Adı dəyişmək üçün basın"><?= axca_h($m['ad']) ?></b><br><small class="ed ed-t <?= trim((string)($m['olcu'] ?? '')) === '' ? 'ed-empty' : 'muted' ?>" data-f="olcu" data-m="<?= (int)$m['id'] ?>" data-v="<?= axca_h((string)($m['olcu'] ?? '')) ?>" title="Ölçünü dəyişmək üçün basın"><?= trim((string)($m['olcu'] ?? '')) !== '' ? axca_h($m['olcu']) : '＋ ölçü' ?></small></td>
 <td data-l="Kateqoriya"><?= axca_h($m['kat_ad']) ?></td>
 <td class="n ed" data-l="Qalıq" data-f="stok" data-m="<?= (int)$m['id'] ?>" data-v="<?= (int)$m['stok_say'] ?>" title="Dəyişmək üçün basın"><b><?= (int)$m['stok_say'] ?></b></td>
 <td class="n" data-l="Ayrılıb"><?= $m['res'] > 0 ? '<span title="' . axca_h(implode(', ', array_map(fn($l) => $l['kod'] . ' ×' . $l['need'], $d['lines'] ?? []))) . '">' . (int)$m['res'] . '</span>' : '—' ?></td>
@@ -149,11 +156,11 @@ axca_layout_start('Anbar', 'anbar');
     <label>Limit (az qalanda xəbərdar)<input class="inp" type="number" name="limit" min="0" value="0"></label>
     <label>Qiymət ₼<input class="inp" name="qiymet" value="0"></label>
     <button class="btn" type="submit">Əlavə et</button></form></section>
-<style>td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}td.ed input{width:84px;text-align:right}</style>
+<style>td.ed,.ed-t{cursor:pointer}.ed-empty{color:#b6bcc6;font-size:12px}td.ed:hover,.ed-t:hover{background:#eef5ff;outline:1px dashed #93c5fd}td.ed input{width:84px;text-align:right}.ed-t input{min-width:200px}</style>
 <script>
 document.addEventListener('click',function(e){
-  const td=e.target.closest('td.ed'); if(!td||td.querySelector('input')) return;
-  const old=td.dataset.v, inp=document.createElement('input'); inp.className='inp'; inp.type='text'; inp.inputMode='decimal'; inp.value=old; td.innerHTML=''; td.appendChild(inp); inp.focus(); inp.select();
+  const td=e.target.closest('.ed'); if(!td||td.querySelector('input')) return;
+  const old=td.dataset.v, inp=document.createElement('input'); inp.className='inp'; inp.type='text'; if(!td.classList.contains('ed-t')) inp.inputMode='decimal'; inp.value=old; td.innerHTML=''; td.appendChild(inp); inp.focus(); inp.select();
   let done=false;
   const restore=()=>{ location.reload(); };
   const save=async()=>{ if(done) return; done=true;
