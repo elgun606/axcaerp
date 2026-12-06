@@ -255,7 +255,7 @@ function pack(){
 }
 function drawMap(){
   var box=$('boards');if(!box)return;box.innerHTML='';
-  var avail=Math.max(320,box.clientWidth||900),packs=pack(),W=Math.min(avail-4,packs.length>1&&avail>1500?Math.floor((avail-24)/2):1000);
+  var avail=Math.max(320,box.clientWidth||900),packs=pack(),W=Math.min(avail-4,770);
   packs.forEach(function(b,i){
     var sc=W/BW,H=Math.round(BH*sc),svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+BW+' '+BH+'" style="background:#f8fafc;border:3px solid #64748b;border-radius:8px">';
     b.pieces.forEach(function(p){
