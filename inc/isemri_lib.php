@@ -49,6 +49,15 @@ function ie_review_for(mysqli $c, array $taskIds): array {
     foreach (d_rows($c, "SELECT p.*, u.login AS uad, c.ad AS src_ad, c.usta_ids AS src_usta, c.stansiya_id AS src_stn FROM is_emri_problem p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN sifaris_tapshiriq c ON c.id=p.tapshiriq_id WHERE p.status IN ('yoxlama','duzelir') AND p.hedef_id IN (" . implode(',', array_map('intval', $taskIds)) . ') ORDER BY p.id DESC') as $r) $out[(int)$r['hedef_id']][] = $r;
     return $out;
 }
+/** Masa ekranı üçün: bu masaya və ya bu ustaya (səhv edən / təyin olunan) qaytarılmış açıq qüsurlar. */
+function ie_reviews_for_desk(mysqli $c, int $sid, int $wid): array {
+    ie_ensure($c); $cond = "h.stansiya_id=" . (int)$sid;
+    if ($wid > 0) $cond .= " OR p.sehv_user=" . (int)$wid . " OR FIND_IN_SET(" . (int)$wid . ", REPLACE(h.usta_ids,' ',''))";
+    return d_rows($c, "SELECT p.*, u.login AS uad, c.ad AS src_ad, h.ad AS hedef_ad, h.nov AS hedef_nov, h.status AS hedef_status, h.stansiya_id AS hedef_stn, s.sifaris_id AS kod, COALESCE(NULLIF(s.custom_product_name,''),'') AS pname
+        FROM is_emri_problem p JOIN sifaris_tapshiriq h ON h.id=p.hedef_id LEFT JOIN sifaris_tapshiriq c ON c.id=p.tapshiriq_id LEFT JOIN users u ON u.id=p.user_id LEFT JOIN sifarisler s ON s.id=p.sifaris_id
+        WHERE p.status IN ('yoxlama','duzelir') AND ($cond) ORDER BY p.id DESC LIMIT 30");
+}
+/** Bu masada hansı tapşırıqlar üzərində əməliyyata icazə var (öz masası + qaytarılmış qüsurlar). */
 /** Bu mərhələdən əvvəl bitmiş, geri qaytarıla bilən mərhələlər (ən son bitən birinci). */
 function ie_prev_candidates(mysqli $c, int $taskId): array {
     ie_ensure($c); $t = d_one($c, "SELECT sifaris_id FROM sifaris_tapshiriq WHERE id=$taskId"); if (!$t) return [];
