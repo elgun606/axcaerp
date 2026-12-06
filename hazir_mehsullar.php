@@ -39,13 +39,34 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $ad = $f('ad'); $aid = (int)($_POST['aid'] ?? 0);
             if (mb_strlen($ad) < 2 || $aid <= 0) $r = [false, 'Anbar adını yazın.']; else { $st = $conn->prepare('UPDATE anbarlar SET ad=? WHERE id=?'); $st->bind_param('si', $ad, $aid); $st->execute(); $st->close(); $r = [true, 'Anbar adı dəyişdi.']; }
         } elseif ($a === 'anbar_del') {
-            $aid = (int)($_POST['aid'] ?? 0); $sum = (int)(d_one($conn, "SELECT COALESCE(SUM(say),0) n FROM product_stock WHERE anbar_id=$aid")['n'] ?? 0);
-            $rv = (int)(d_one($conn, "SELECT COALESCE(SUM(qty),0) n FROM product_reservations WHERE anbar_id=$aid AND state='reserved'")['n'] ?? 0);
+            $aid = (int)($_POST['aid'] ?? 0); $to = (int)($_POST['to'] ?? 0);
             $cnt = (int)(d_one($conn, 'SELECT COUNT(*) n FROM anbarlar')['n'] ?? 0);
             if ($cnt <= 1) $r = [false, 'Ən azı bir anbar qalmalıdır.'];
-            elseif ($sum > 0) $r = [false, 'Bu anbarda ' . $sum . ' ədəd məhsul var. Əvvəl başqa anbara köçürün.'];
-            elseif ($rv > 0) $r = [false, 'Bu anbarda sifarişlər üçün ' . $rv . ' ədəd rezerv var.'];
-            else { $conn->query("DELETE FROM product_stock WHERE anbar_id=$aid"); $conn->query("DELETE FROM anbarlar WHERE id=$aid"); $r = [true, 'Anbar silindi.']; }
+            elseif ($aid <= 0 || !d_one($conn, "SELECT id FROM anbarlar WHERE id=$aid")) $r = [false, 'Anbar tapılmadı.'];
+            elseif ($to === $aid || ($to > 0 && !d_one($conn, "SELECT id FROM anbarlar WHERE id=$to"))) $r = [false, 'Köçürüləcək anbar düzgün deyil.'];
+            else {
+                $sum = (int)(d_one($conn, "SELECT COALESCE(SUM(say),0) n FROM product_stock WHERE anbar_id=$aid")['n'] ?? 0);
+                $rv = (int)(d_one($conn, "SELECT COALESCE(SUM(qty),0) n FROM product_reservations WHERE anbar_id=$aid AND state='reserved'")['n'] ?? 0);
+                if (($sum > 0 || $rv > 0) && $to <= 0) $r = [false, 'Bu anbarda ' . $sum . ' ədəd məhsul' . ($rv > 0 ? ' və ' . $rv . ' ədəd rezerv' : '') . ' var. Silmək üçün hamısının köçürüləcəyi anbarı seçin.'];
+                else {
+                    $conn->begin_transaction(); $ok = true; $err = '';
+                    try {
+                        if ($to > 0) {
+                            foreach (d_rows($conn, "SELECT id, product_id, say FROM product_stock WHERE anbar_id=$aid") as $ps) {
+                                $pid2 = (int)$ps['product_id']; $q2 = (int)$ps['say'];
+                                if ($q2 > 0) { $ex = d_one($conn, "SELECT id FROM product_stock WHERE product_id=$pid2 AND anbar_id=$to LIMIT 1");
+                                    if ($ex) $conn->query("UPDATE product_stock SET say=say+$q2 WHERE id=" . (int)$ex['id']); else $conn->query("INSERT INTO product_stock (product_id, anbar_id, say) VALUES ($pid2, $to, $q2)");
+                                    hz_hist($conn, $pid2, $aid, -$q2, 'kocurme', 'Anbar silindi: başqa anbara köçürüldü'); hz_hist($conn, $pid2, $to, $q2, 'kocurme', 'Silinən anbardan daxil oldu'); }
+                            }
+                            $conn->query("UPDATE product_reservations SET anbar_id=$to WHERE anbar_id=$aid");
+                        }
+                        if (!$conn->query("DELETE FROM product_stock WHERE anbar_id=$aid")) throw new Exception($conn->error);
+                        if (!$conn->query("DELETE FROM anbarlar WHERE id=$aid")) throw new Exception($conn->error);
+                        $conn->commit();
+                    } catch (Throwable $e) { $conn->rollback(); $ok = false; $err = $e->getMessage(); }
+                    $r = $ok ? [true, 'Anbar silindi' . ($to > 0 ? ' (qalıq və rezervlər seçilən anbara köçürüldü).' : '.')] : [false, 'Silinmədi: ' . $err];
+                }
+            }
         } elseif ($a === 'del') {
             $tot = (int)(d_one($conn, "SELECT COALESCE(SUM(say),0) n FROM product_stock WHERE product_id=$pid")['n'] ?? 0);
             $ord = d_table($conn, 'sifarisler') && d_col($conn, 'sifarisler', 'product_id') ? (int)(d_one($conn, "SELECT COUNT(*) n FROM sifarisler WHERE product_id=$pid")['n'] ?? 0) : 0;
@@ -139,6 +160,7 @@ axca_layout_start('Hazır məhsullar', 'products');
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #e5e7eb">
     <form method="post" style="display:flex;gap:6px;flex:1;min-width:220px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_ren"><input type="hidden" name="aid" value="<?= $aid ?>"><input class="inp" name="ad" value="<?= axca_h($an) ?>"><button class="btn ghost" type="submit">Adı dəyiş</button></form>
     <span class="muted">stok: <?= $sm ?> ədəd</span>
-    <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($an)) ?>» anbarı silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_del"><input type="hidden" name="aid" value="<?= $aid ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div><?php endforeach; ?>
+    <form method="post" style="display:flex;gap:4px;align-items:center" onsubmit="return confirm('Anbar silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_del"><input type="hidden" name="aid" value="<?= $aid ?>">
+      <?php if (count($ans) > 1): ?><select class="inp" name="to" style="width:auto" title="Qalıq varsa bura köçürülür"><option value="0">Qalıq köçürmə</option><?php foreach ($ans as $a2 => $n2) { if ($a2 === $aid) continue; ?><option value="<?= $a2 ?>">→ <?= axca_h($n2) ?></option><?php } ?></select><?php endif; ?><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div><?php endforeach; ?>
   <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="anbar_add"><input class="inp" name="ad" placeholder="Yeni anbar adı" required style="flex:1;min-width:200px"><button class="btn" type="submit">+ Anbar əlavə et</button></form></section>
 <?php axca_layout_end();
