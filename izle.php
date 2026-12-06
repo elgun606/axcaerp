@@ -10,6 +10,7 @@ require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
 require_once __DIR__ . '/inc/sikayet_lib.php';
+require_once __DIR__ . '/inc/chat_lib.php';
 
 function ih($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 header('X-Robots-Tag: noindex, nofollow');
@@ -48,6 +49,27 @@ if ($id > 0 && $k !== '') {
 
 if (empty($_SESSION['iz_csrf'])) $_SESSION['iz_csrf'] = bin2hex(random_bytes(16));
 $izMsg = ''; $izErr = '';
+if ($o && (isset($_GET['poll']) || (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'chat'))) {
+    header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store');
+    $kk9 = cu_key((string)($o['telefon'] ?? '')); $oidp = (int)$o['id']; $out = ['ok' => true];
+    if ($kk9 === '') { echo json_encode(['ok' => false, 'err' => 'Sifarişdə telefon yoxdur']); exit; }
+    ch_ensure($conn);
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        $metn = trim((string)($_POST['metn'] ?? ''));
+        $rc = (int)(d_one($conn, "SELECT COUNT(*) n FROM musteri_mesaj WHERE tel9='" . $conn->real_escape_string($kk9) . "' AND kim='musteri' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)")['n'] ?? 0);
+        if (!hash_equals((string)$_SESSION['iz_csrf'], (string)($_POST['csrf'] ?? ''))) $out = ['ok' => false, 'err' => 'Səhifəni yeniləyin'];
+        elseif ($metn === '') $out = ['ok' => false, 'err' => 'Mesaj boşdur'];
+        elseif ($rc >= 30) $out = ['ok' => false, 'err' => 'Çox mesaj göndərildi, bir az sonra yazın'];
+        else { cu_msg_add($conn, $kk9, 'musteri', $metn, $oidp); ch_after_customer_msg($conn, $o, $kk9); }
+    } else { ch_fallback($conn, $o, $kk9); }
+    if ($out['ok']) {
+        $after = (int)($_GET['after'] ?? ($_POST['after'] ?? 0));
+        $out['msgs'] = ch_thread($conn, $kk9, $oidp, $after);
+        $conn->query("UPDATE musteri_mesaj SET oxundu=1 WHERE tel9='" . $conn->real_escape_string($kk9) . "' AND sifaris_id=$oidp AND kim IN ('biz','ai')");
+        $out['online'] = ch_online($conn) > 0; $out['ai'] = ch_ai_on($conn);
+    }
+    echo json_encode($out, JSON_UNESCAPED_UNICODE); exit;
+}
 if ($o && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array(($_POST['do'] ?? ''), ['mesaj', 'problem'], true)) {
     $oidp = (int)$o['id']; $kk9 = cu_key((string)($o['telefon'] ?? '')); $do = (string)$_POST['do'];
     $back = 'izle.php?i=' . $oidp . '&k=' . rawurlencode($k);
@@ -272,15 +294,27 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <?php endif; ?>
   </div><?php endif; ?>
 
-  <div class="c" id="mesaj"><h2>💬 Sifarişlə bağlı sual və ya məlumat</h2>
-    <?php if ($izErr !== ''): ?><div style="background:#fdecea;color:#7f1d1d;border-radius:10px;padding:10px;margin-bottom:10px"><?= ih($izErr) ?></div><?php endif; ?>
-    <?php if (($_GET['ok'] ?? '') === 'm'): ?><div style="background:#e8f7ee;color:#116b35;border-radius:10px;padding:10px;margin-bottom:10px">Mesajınız göndərildi. Cavab bu səhifədə görünəcək.</div><?php endif; ?>
-    <?php foreach ($izThread as $m): $me = $m['kim'] === 'musteri'; ?><div style="max-width:88%;padding:8px 12px;border-radius:12px;margin:6px 0;<?= $me ? 'background:#dbeafe;margin-left:auto' : 'background:#f1f5f9' ?>"><?= nl2br(ih($m['metn'])) ?><br><span style="color:var(--t2);font-size:12px"><?= $me ? '' : 'AXCA · ' ?><?= ih(substr((string)$m['created_at'], 0, 16)) ?></span></div><?php endforeach; ?>
-    <form method="post" action="izle.php?i=<?= (int)$o['id'] ?>&k=<?= ih(rawurlencode($k)) ?>" style="margin-top:10px"><input type="hidden" name="do" value="mesaj"><input type="hidden" name="csrf" value="<?= ih($_SESSION['iz_csrf']) ?>">
-      <textarea name="metn" rows="3" maxlength="2000" required placeholder="Sifarişinizlə bağlı sualınızı yazın (çatdırılma vaxtı, dəyişiklik, ödəniş və s.)" style="width:100%;font:inherit;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:8px"></textarea>
-      <button type="submit" style="width:100%;font:inherit;font-weight:800;border:0;border-radius:12px;padding:12px;color:#fff;background:#2563eb">Göndər</button></form></div>
+  <div class="c" id="mesaj"><h2>💬 Sifarişlə bağlı çat</h2>
+    <div id="chSt" style="font-size:13px;color:var(--t2);margin-bottom:8px"></div>
+    <div id="chBox" style="max-height:340px;min-height:80px;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 2px">
+    <?php foreach ($izThread as $m): $me = $m['kim'] === 'musteri'; ?><div class="cb <?= $me ? 'me' : 'us' ?>" data-id="<?= (int)$m['id'] ?>"><?php if ($m['kim'] === 'ai'): ?><small>🤖 AI köməkçi</small><br><?php elseif ($m['kim'] === 'biz'): ?><small>👤 AXCA əməkdaşı</small><br><?php endif; ?><?= nl2br(ih($m['metn'])) ?><small class="tm"><?= ih(substr((string)$m['created_at'], 11, 5)) ?></small></div><?php endforeach; ?></div>
+    <form id="chF" style="display:flex;gap:8px;margin-top:10px" autocomplete="off"><input id="chI" maxlength="2000" required placeholder="Sualınızı yazın…" style="flex:1;font:inherit;padding:12px;border:1px solid #cbd5e1;border-radius:12px"><button style="font:inherit;font-weight:800;border:0;border-radius:12px;padding:0 18px;color:#fff;background:#2563eb">➤</button></form>
+    <style>.cb{max-width:86%;padding:8px 12px;border-radius:14px;font-size:15px;line-height:1.35}.cb.me{background:#dbeafe;align-self:flex-end}.cb.us{background:#f1f5f9;align-self:flex-start}.cb small{color:#64748b;font-size:11px}.cb .tm{display:block;text-align:right}</style>
+    <script>(function(){var box=document.getElementById('chBox'),f=document.getElementById('chF'),inp=document.getElementById('chI'),st=document.getElementById('chSt');
+    var base='izle.php?i=<?= (int)$o['id'] ?>&k=<?= ih(rawurlencode($k)) ?>',csrf=<?= json_encode($_SESSION['iz_csrf']) ?>,last=0,busy=false;
+    box.querySelectorAll('.cb').forEach(function(e){last=Math.max(last,+e.dataset.id)});box.scrollTop=box.scrollHeight;
+    function esc(x){return String(x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]}).replace(/\n/g,'<br>')}
+    function add(m){if(m.id<=last)return;last=m.id;var d=document.createElement('div');d.className='cb '+(m.kim==='musteri'?'me':'us');d.dataset.id=m.id;
+      d.innerHTML=(m.kim==='ai'?'<small>🤖 AI köməkçi</small><br>':m.kim==='biz'?'<small>👤 AXCA əməkdaşı</small><br>':'')+esc(m.metn)+'<small class="tm">'+String(m.created_at).substr(11,5)+'</small>';box.appendChild(d);box.scrollTop=box.scrollHeight}
+    function stat(j){st.textContent=j.online?'🟢 Əməkdaşımız onlayndır, tezliklə cavab verəcək.':(j.ai?'🤖 Hazırda əməkdaş oflaynıdır. AI köməkçi sifarişiniz haqqında cavab verir; bilmədiyini əməkdaşa ötürür.':'⏳ Hazırda əməkdaş oflaynıdır. Mesajınız saxlanılır, iş saatlarında cavablayacağıq.')}
+    function poll(){if(busy)return;fetch(base+'&poll=1&after='+last,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){if(j.ok){(j.msgs||[]).forEach(add);stat(j)}}).catch(function(){})}
+    f.addEventListener('submit',function(e){e.preventDefault();var t=inp.value.trim();if(!t)return;busy=true;inp.disabled=true;st.textContent='⏳ Göndərilir…';
+      var fd=new FormData();fd.append('do','chat');fd.append('csrf',csrf);fd.append('metn',t);fd.append('after',last);
+      fetch(base,{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){busy=false;inp.disabled=false;if(j.ok){inp.value='';(j.msgs||[]).forEach(add);stat(j)}else{st.textContent='⚠️ '+(j.err||'Xəta')}inp.focus()}).catch(function(){busy=false;inp.disabled=false;st.textContent='⚠️ Əlaqə xətası'})});
+    poll();setInterval(poll,5000)})();</script></div>
 
   <?php if ($izDeliv): $skT = sk_types(); $skS = sk_statuses(); ?><div class="c" id="problem"><h2>⚠️ Məhsul problemi bildir</h2>
+    <?php if ($izErr !== ''): ?><div style="background:#fdecea;color:#7f1d1d;border-radius:10px;padding:10px;margin-bottom:10px"><?= ih($izErr) ?></div><?php endif; ?>
     <div style="color:var(--t2);font-size:14px;margin-bottom:8px">Sifarişiniz çatdırılıb. Defekt, zədə və ya çatışmazlıq varsa şəkillə bildirin.</div>
     <?php if (($_GET['ok'] ?? '') === 'p'): ?><div style="background:#e8f7ee;color:#116b35;border-radius:10px;padding:10px;margin-bottom:10px">Müraciətiniz qəbul edildi. Tezliklə baxılacaq.</div><?php endif; ?>
     <?php foreach ($izProbs as $pr): $ps = $skS[$pr['status']] ?? ['?', '#64748b']; ?><div style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px"><b style="color:<?= ih($ps[1]) ?>"><?= ih($ps[0]) ?></b> · <?= ih($skT[$pr['novu']] ?? '') ?> <span style="color:var(--t2)"><?= ih(substr((string)$pr['created_at'], 0, 16)) ?></span><?php if (trim((string)$pr['cavab']) !== ''): ?><br>💬 <?= nl2br(ih($pr['cavab'])) ?><?php endif; ?></div><?php endforeach; ?>

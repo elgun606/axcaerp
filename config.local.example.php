@@ -14,4 +14,7 @@ return [
     // 'WA_PHONE_ID' => 'WhatsApp Phone number ID',
     // 'WA_VERIFY_TOKEN' => 'webhook üçün özünüzün uydurduğunuz söz',
     // 'WA_APP_SECRET' => 'App Secret (webhook imzasını yoxlamaq üçün, istəyə bağlı)',
+    // Çat-bot (AI cavabları): Anthropic API açarı. Ayarlar: mesajlar.php
+    // 'AI_API_KEY' => 'sk-ant-...',
+    // 'AI_MODEL' => 'claude-haiku-5-5',
 ];
