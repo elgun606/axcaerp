@@ -190,13 +190,15 @@ if (!empty($_GET['export'])) {
     fclose($out); exit;
 }
 tk_backfill_kenar($conn);
-$sum = d_one($conn, "SELECT COUNT(*) AS c, COALESCE(SUM(t.tot),0) AS tot, COALESCE(SUM(t.paid),0) AS paid FROM ($inner) t $outerW");
+$sum = d_one($conn, "SELECT COUNT(*) AS c, COALESCE(SUM(t.tot),0) AS tot, COALESCE(SUM(t.paid),0) AS paid, COALESCE(SUM(GREATEST(t.tot - t.paid, 0)),0) AS qal FROM ($inner) t $outerW");
 $cnt = (int)($sum['c'] ?? 0);
 $pages = max(1, (int)ceil($cnt / $PER));
 if ($page > $pages) $page = $pages;
 $off = ($page - 1) * $PER;
 $rows = d_rows($conn, "SELECT t.* FROM ($inner) t $outerW ORDER BY t.prio DESC, t.id DESC LIMIT $PER OFFSET $off");
 
+$pgTot = $pgPaid = $pgLeft = 0.0;
+foreach ($rows as $r0) { $pgTot += (float)$r0['tot']; $pgPaid += (float)$r0['paid']; $pgLeft += max(0, (float)$r0['tot'] - (float)$r0['paid']); }
 $stMap = o_status_map($conn);
 $openSteps = ss_open_steps($conn, array_column($rows, 'id'));
 $catNames = [];
@@ -232,7 +234,7 @@ axca_layout_start('Sifarişlər', 'orders');
   <div class="card kpi"><div class="l">Tapılan sifariş</div><div class="v"><?= axca_h(d_int($cnt)) ?></div></div>
   <div class="card kpi"><div class="l">Ümumi məbləğ</div><div class="v"><?= axca_h(d_money((float)($sum['tot'] ?? 0))) ?></div></div>
   <div class="card kpi"><div class="l">Ödənilən</div><div class="v"><?= axca_h(d_money((float)($sum['paid'] ?? 0))) ?></div></div>
-  <div class="card kpi"><div class="l">Qalıq borc</div><div class="v"><?= axca_h(d_money(max(0, (float)($sum['tot'] ?? 0) - (float)($sum['paid'] ?? 0)))) ?></div></div>
+  <div class="card kpi"><div class="l">Qalıq borc</div><div class="v"><?= axca_h(d_money((float)($sum['qal'] ?? 0))) ?></div></div>
 </div>
 
 <div class="kpis" style="margin-top:10px">
@@ -367,6 +369,16 @@ axca_layout_start('Sifarişlər', 'orders');
       </tr>
     <?php endforeach; ?>
     </tbody>
+    <tfoot>
+      <tr style="background:var(--border,#eef2f7);font-weight:700">
+        <td colspan="6" style="text-align:right">Bu səhifə (<?= count($rows) ?> sifariş)</td>
+        <td class="n" data-l="Məbləğ"><?= axca_h(d_money($pgTot)) ?></td><td class="n" data-l="Ödənilən"><?= axca_h(d_money($pgPaid)) ?></td><td class="n" data-l="Qalıq"><?= axca_h(d_money($pgLeft)) ?></td><?php if ($canDel): ?><td></td><?php endif; ?>
+      </tr>
+      <tr style="background:#e8f0fe;font-weight:800">
+        <td colspan="6" style="text-align:right">CƏMİ<?= ($q !== '' || $status !== '' || $from !== '' || $to !== '' || $type !== '' || $debtOnly || $katF > 0 || $fl !== '' || $mf !== '' || $arx) ? ' (seçilmiş süzgəclərə görə, ' : ' (' ?><?= (int)$cnt ?> sifariş)</td>
+        <td class="n" data-l="Cəmi məbləğ"><?= axca_h(d_money((float)($sum['tot'] ?? 0))) ?></td><td class="n" data-l="Cəmi ödəniş"><?= axca_h(d_money((float)($sum['paid'] ?? 0))) ?></td><td class="n" data-l="Cəmi qalıq"><?= axca_h(d_money((float)($sum['qal'] ?? 0))) ?></td><?php if ($canDel): ?><td></td><?php endif; ?>
+      </tr>
+    </tfoot>
   </table></div>
 
   <?php if ($pages > 1): ?>
