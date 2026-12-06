@@ -1,5 +1,6 @@
 <?php
 /** İş əmrləri üçün əlavə: avtomatik norma (tarixi vaxtdan), problem bildirişi/dayanma, usta kartı üçün sifariş təfərrüatı. */
+require_once __DIR__ . '/orders_lib.php';
 require_once __DIR__ . '/tasks_lib.php';
 require_once __DIR__ . '/muqavile_lib.php';
 
@@ -16,7 +17,7 @@ function ie_norm(mysqli $c, string $nov, string $ad): int {
     $r = d_one($c, "SELECT COUNT(*) n, AVG(TIMESTAMPDIFF(SECOND, baslama, bitme)) a FROM sifaris_tapshiriq WHERE $w AND status='bitdi' AND baslama IS NOT NULL AND bitme IS NOT NULL AND TIMESTAMPDIFF(SECOND, baslama, bitme) BETWEEN 60 AND 172800 AND bitme > DATE_SUB(NOW(), INTERVAL 90 DAY)");
     return $cache[$key] = ($r && (int)$r['n'] >= 3) ? (int)round((float)$r['a']) : 0;
 }
-function ie_dur(int $sec): string { if ($sec < 60) return $sec . ' san'; $m = intdiv($sec, 60); if ($m < 60) return $m . ' dəq'; $h = intdiv($m, 60); $m %= 60; if ($h < 48) return $h . ' saat' . ($m ? ' ' . $m . ' dəq' : ''); return intdiv($h, 24) . ' gün ' . ($h % 24) . ' saat'; }
+function ie_dur(int $sec): string { return o_dur($sec); }
 
 /** Açıq problemlər: tapshiriq_id => [sətirlər]. */
 function ie_open_problems(mysqli $c, array $taskIds = []): array {

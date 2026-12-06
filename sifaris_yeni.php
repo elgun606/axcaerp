@@ -8,6 +8,7 @@ require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/cat_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
+o_created_ensure($conn);
 if (isset($_GET['lookup'])) {
     header('Content-Type: application/json; charset=utf-8');
     $kk = cu_key((string)$_GET['lookup']); $r = ['found' => false];

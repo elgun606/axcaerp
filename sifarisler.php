@@ -10,6 +10,7 @@ require_once __DIR__ . '/inc/kenar_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+o_created_ensure($conn);
 mq_heal($conn);
 
 if (!d_table($conn, 'sifarisler')) { die('sifarisler cədvəli tapılmadı.'); }
@@ -173,7 +174,7 @@ if ($status !== '' && $hasStatus) $w .= " AND LOWER(s.status_slug)='" . $esc($st
 if ($from !== '') $w .= " AND DATE(s.tarix) >= '$from'";
 if ($to !== '')   $w .= " AND DATE(s.tarix) <= '$to'";
 
-$sel = "s.id, s.tarix, s.telefon, s.unvan,
+$sel = "s.id, s.tarix, " . (d_col($conn, 'sifarisler', 'created_at') ? 's.created_at' : 'NULL') . " AS created_at, s.telefon, s.unvan,
         " . ($hasCode ? 's.sifaris_id' : "CAST(s.id AS CHAR)") . " AS kod,
         " . ($hasMusteri ? 's.musteri_adi' : "''") . " AS musteri,
         " . ($hasType ? 's.order_type' : "''") . " AS tip,
@@ -374,7 +375,7 @@ axca_layout_start('Sifarişlər', 'orders');
         <?php if (true): ?><td onclick="event.stopPropagation()"><input type="checkbox" class="chk" value="<?= (int)$o['id'] ?>"></td><?php endif; ?>
         <td data-l="Kod"><a href="<?= axca_h($url) ?>"><b><?= axca_h($o['kod']) ?></b></a><?php if ((int)$o['prio'] === 1): ?><br><span class="pill" style="background:#c0392b;color:#fff">🔥 Təcili</span><?php endif; ?>
           <?php $mqs = $mqMap[(int)$o['id']] ?? ''; if ($mqs === 'imzalandi'): ?><br><small style="color:#116b35;font-weight:600">✍ imzalanıb</small><?php elseif ($mqs !== ''): ?><br><small style="color:#b45309;font-weight:600">⏳ imza gözlənir</small><?php endif; ?></td>
-        <td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?>
+        <td data-l="Tarix"><?php [$enT, $enX] = o_entry($o); echo axca_h(o_dt($enT)); if ($enX && isset($act[(int)$o['id']])): ?><br><small class="muted">⏳ keçib: <?= axca_h(o_dur(time() - (int)strtotime($enT))) ?></small><?php endif; ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
           <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>
         <td data-l="Müştəri"><?= axca_h($o['musteri'] !== '' ? $o['musteri'] : '—') ?><?php $cuk = cu_key((string)$o['telefon']); if ($cuk !== '' && isset($CU[$cuk])): ?> <a href="musteri.php?k=<?= axca_h($cuk) ?>" class="pill" style="background:<?= axca_h($CU[$cuk]['seviye']['reng']) ?>;color:#fff;font-size:10px;text-decoration:none" title="<?= (int)$CU[$cuk]['say'] ?> sifariş"><?= axca_h($CU[$cuk]['seviye']['ad']) ?></a><?php endif; ?><br><small class="muted"><?= axca_h($o['telefon']) ?></small><?php if (trim((string)$o['unvan']) !== ''): ?><br><small class="muted">📍 <?= axca_h(mb_strimwidth(trim((string)$o['unvan']), 0, 60, '…')) ?></small><?php endif; ?></td>

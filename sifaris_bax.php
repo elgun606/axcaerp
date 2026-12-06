@@ -11,6 +11,7 @@ require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/wa_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
 
+o_created_ensure($conn);
 $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
 if (!$o) { http_response_code(404); axca_layout_start('Sifariş tapılmadı', 'orders'); echo '<div class="card">Sifariş tapılmadı. <a href="sifarisler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
@@ -359,7 +360,10 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <div class="kv"><span>Səviyyə</span><b><a href="musteri.php?k=<?= axca_h($cuK) ?>"><span class="pill" style="background:<?= axca_h($cuT['reng']) ?>;color:#fff"><?= axca_h($cuT['ad']) ?></span> · <?= (int)$cuX['say'] ?>-ci sifariş sahibi</a></b></div>
     <?php if ((float)$cuT['endirim'] > 0 || trim((string)$cuT['hediyye']) !== '' || $cuX['ballar'] > 0): ?><div class="kv"><span>İmtiyaz</span><b><?= (float)$cuT['endirim'] > 0 ? 'Endirim ' . rtrim(rtrim(number_format((float)$cuT['endirim'], 2, '.', ''), '0'), '.') . '% · ' : '' ?><?= $cuX['ballar'] > 0 ? $cuX['ballar'] . ' bal · ' : '' ?><?= axca_h($cuT['hediyye']) ?></b></div><?php endif; ?>
     <?php endif; ?>
-    <div class="kv"><span>Tarix</span><b><?= axca_h(substr((string)($o['tarix'] ?? ''), 0, 10)) ?></b></div>
+    <?php [$enT, $enX] = o_entry($o); $enTs = strtotime($enT) ?: 0; ?>
+    <div class="kv"><span>Daxil olub</span><b><?= axca_h(o_dt($enT)) ?><?= $enX ? '' : ' <small class="muted">(vaxt qeyd olunmayıb)</small>' ?></b></div>
+    <?php if ($enTs && $enX): ?><div class="kv"><span>Keçib</span><b><?= axca_h(o_dur(time() - $enTs)) ?></b></div><?php endif; ?>
+    <div class="kv"><span>Hazırkı vaxt (Bakı)</span><b><?= date('d.m.Y H:i') ?></b></div>
   </section>
 
   <section class="card">
@@ -387,7 +391,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <?php
   /* ---- zaman xətti ---- */
   $tlEv = [];
-  if (!empty($o['tarix'])) $tlEv[] = [(string)$o['tarix'], 'Sifariş yaradıldı', ''];
+  [$enT2] = o_entry($o); if ($enT2 !== '') $tlEv[] = [$enT2, 'Sifariş daxil oldu', ''];
   foreach ($tasks as $t) {
     if (!empty($t['baslama']) && $t['status'] !== 'gozleyir') $tlEv[] = [(string)$t['baslama'], $t['ad'] . ' başladı', $tkUsers[(int)($t['icraci'] ?? 0)]['login'] ?? ''];
     if (!empty($t['bitme']) && $t['status'] === 'bitdi') $tlEv[] = [(string)$t['bitme'], $t['ad'] . ' bitdi', $tkUsers[(int)($t['bitirdi_user'] ?? 0)]['login'] ?? ($tkUsers[(int)($t['icraci'] ?? 0)]['login'] ?? '')];
@@ -407,10 +411,10 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <section class="card"><h3><i class="bi bi-clock-history"></i> Zaman xətti</h3>
     <?php foreach ($tlEv as [$tm, $tx, $who]):
         $gap = $tlPrev ? (strtotime($tm) - strtotime($tlPrev)) : 0; $tlPrev = $tm;
-        $gTxt = $gap >= 86400 ? floor($gap / 86400) . ' gün sonra' : ($gap >= 3600 ? floor($gap / 3600) . ' saat sonra' : ''); ?>
+        $gTxt = $gap >= 60 ? o_dur((int)$gap) . ' sonra' : ''; ?>
       <div class="kv" style="align-items:center">
         <span><b><?= axca_h($tx) ?></b><?= $who !== '' ? ' <small class="muted">· ' . axca_h($who) . '</small>' : '' ?></span>
-        <span class="muted" style="font-size:13px;text-align:right"><?= axca_h(substr($tm, 0, 16)) ?><?= $gTxt !== '' ? '<br><small' . ($gap >= 2 * 86400 ? ' style="color:#c0392b"' : '') . '>' . $gTxt . '</small>' : '' ?></span>
+        <span class="muted" style="font-size:13px;text-align:right"><?= axca_h(o_dt($tm)) ?><?= $gTxt !== '' ? '<br><small' . ($gap >= 2 * 86400 ? ' style="color:#c0392b"' : '') . '>' . $gTxt . '</small>' : '' ?></span>
       </div>
     <?php endforeach; ?>
   </section>
@@ -427,6 +431,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
         <div class="kv" style="align-items:center;flex-wrap:wrap">
           <span style="color:var(--text)"><b><?= $tn ?>. <?= axca_h($t['ad']) ?></b><br><small class="muted"><?= axca_h(tk_target_label($tkUsers, $tkRoles, (string)$t['usta_ids'], (string)$t['rollar'], (int)($t['stansiya_id'] ?? 0) > 0 ? st_name($conn, (int)$t['stansiya_id']) : '')) ?><?php if ((int)($t['icraci'] ?? 0) > 0): ?> · icraçı: <?= axca_h($tkUsers[(int)$t['icraci']]['login'] ?? '—') ?><?php endif; ?><?php if ($t['bitme']): ?> · bitdi <?= axca_h(substr((string)$t['bitme'], 0, 16)) ?><?php elseif ($t['baslama']): ?> · başladı <?= axca_h(substr((string)$t['baslama'], 0, 16)) ?><?php endif; ?></small></span>
           <b style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><span class="pill" style="background:<?= $bgc ?>;color:<?= $fgc ?>"><?= axca_h($lab) ?></span>
+            <?php if (!empty($t['baslama']) && $t['status'] !== 'gozleyir'): $bs = (int)strtotime((string)$t['baslama']); $bt = $t['status'] === 'bitdi' && !empty($t['bitme']) ? (int)strtotime((string)$t['bitme']) : time(); ?><small class="muted" style="font-weight:400">başladı <?= axca_h(o_dt((string)$t['baslama'])) ?><?= $t['status'] === 'bitdi' ? ' · bitdi ' . axca_h(o_dt((string)$t['bitme'])) . ' · icra ' : ' · keçib ' ?><b><?= axca_h(o_dur($bt - $bs)) ?></b></small><?php endif; ?>
             <?php if ($t['status'] !== 'bitdi'): ?>
             <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
               <?php if ($t['status'] === 'gozleyir'): ?><button class="btn ghost" name="act" value="force" type="submit" title="Sıranı gözləmədən aktiv et"><i class="bi bi-lightning"></i></button><?php endif; ?>

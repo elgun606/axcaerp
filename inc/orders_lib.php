@@ -411,3 +411,34 @@ function o_arxiv_ensure(mysqli $c): bool {
     if ($q && $q->num_rows > 0) return $ok = true;
     return $ok = (bool)$c->query("ALTER TABLE sifarisler ADD COLUMN arxiv TINYINT NOT NULL DEFAULT 0");
 }
+
+
+/* ================= Vaxt köməkçiləri (Bakı saatı) ================= */
+
+/** sifarisler.created_at: sifarişin daxil olma anı (tam vaxt). Köhnə sifarişlərdə boş qalır (yalnız tarix məlum). */
+function o_created_ensure(mysqli $c): void {
+    static $d = false; if ($d) return; $d = true;
+    if (!d_col($c, 'sifarisler', 'created_at')) {
+        $c->query('ALTER TABLE sifarisler ADD COLUMN created_at DATETIME NULL');
+        $c->query('ALTER TABLE sifarisler MODIFY created_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP');
+    }
+}
+/** Sifarişin daxil olma vaxtı: [yazı, dəqiq vaxt varmı]. */
+function o_entry(array $o): array {
+    $ca = trim((string)($o['created_at'] ?? ''));
+    if ($ca !== '' && $ca > '1000') return [$ca, true];
+    return [(string)($o['tarix'] ?? ''), false];
+}
+/** 06.12.2026 19:52 (yalnız tarix varsa yalnız tarix). */
+function o_dt(?string $s): string {
+    $s = trim((string)$s); if ($s === '' || $s < '1000') return '—';
+    $t = strtotime($s); if (!$t) return '—';
+    return (strlen($s) <= 10 || substr($s, 11, 8) === '00:00:00') ? date('d.m.Y', $t) : date('d.m.Y H:i', $t);
+}
+/** Dəqiq müddət: 2 gün 3 saat 15 dəq. */
+function o_dur(int $sec): string {
+    $sec = max(0, $sec); if ($sec < 60) return $sec . ' san';
+    $m = intdiv($sec, 60); $d = intdiv($m, 1440); $h = intdiv($m % 1440, 60); $mm = $m % 60; $p = [];
+    if ($d) $p[] = $d . ' gün'; if ($h) $p[] = $h . ' saat'; if ($mm || !$p) $p[] = $mm . ' dəq';
+    return implode(' ', $p);
+}

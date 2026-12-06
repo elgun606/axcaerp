@@ -85,7 +85,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
       <?php if (in_array($t['status'], ['icrada', 'bitdi'], true) && !empty($t['baslama'])):
         $nm = ie_norm($GLOBALS['conn'], (string)$t['nov'], (string)$t['ad']);
         if ($t['status'] === 'icrada'): $el = max(0, time() - (int)strtotime((string)$t['baslama'])); $late = $nm > 0 && $el > $nm * 1.5; ?>
-        <div style="margin-top:8px;font-size:14px;<?= $late ? 'color:#c0392b;font-weight:700' : '' ?>">⏱ İcrada: <span class="tkT" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>"><?= axca_h(ie_dur($el)) ?></span><?= $nm > 0 ? ' · adətən ~' . axca_h(ie_dur($nm)) . ($late ? ' — <b>gecikir</b>' : '') : '' ?></div>
+        <div style="margin-top:8px;font-size:14px;<?= $late ? 'color:#c0392b;font-weight:700' : '' ?>">⏱ Başladı <?= axca_h(o_dt((string)$t['baslama'])) ?> · keçib: <span class="tkT" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>"><?= axca_h(ie_dur($el)) ?></span><?= $nm > 0 ? ' · adətən ~' . axca_h(ie_dur($nm)) . ($late ? ' — <b>gecikir</b>' : '') : '' ?></div>
         <?php elseif (!empty($t['bitme'])): $du = (int)strtotime((string)$t['bitme']) - (int)strtotime((string)$t['baslama']); ?><div class="muted" style="font-size:12px;margin-top:6px">İcra müddəti: <?= axca_h(ie_dur(max(0, $du))) ?><?= $nm > 0 ? ' (adətən ~' . axca_h(ie_dur($nm)) . ')' : '' ?></div><?php endif; endif; ?>
       <?php foreach (($GLOBALS['TKP'][(int)$t['id']] ?? []) as $pr): $pim = json_decode((string)$pr['sekiller'], true) ?: []; ?>
         <div style="margin-top:8px;border:1px solid #f5b5b0;background:#fdecea;border-radius:10px;padding:8px 12px;font-size:14px"><b style="color:#c0392b">⚠️ Dayanıb: <?= axca_h(ie_types()[$pr['novu']] ?? '') ?></b> <span class="muted" style="font-size:12px"><?= axca_h($pr['uad'] ?? '') ?> · <?= axca_h(substr((string)$pr['created_at'], 5, 11)) ?></span><?= trim((string)$pr['qeyd']) !== '' ? '<br>' . nl2br(axca_h($pr['qeyd'])) : '' ?>
@@ -95,7 +95,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
       <?php if ($t['status'] === 'gozleyir'): ?>
         <div style="margin-top:8px;font-size:13px;color:#b4500f"><i class="bi bi-hourglass-split"></i> Hələ başlamaq olmaz<?= $wait !== '' ? ': <b>' . axca_h($wait) . '</b> bitməlidir' : '' ?>. Növbə çatanda aktiv olacaq.</div>
       <?php endif; ?>
-      <?php if ($t['status'] === 'bitdi'): ?><div class="muted" style="font-size:12px;margin-top:6px">Bitdi: <?= axca_h(substr((string)$t['bitme'], 0, 16)) ?></div><?php endif; ?>
+      <?php if ($t['status'] === 'bitdi'): ?><div class="muted" style="font-size:12px;margin-top:6px">Bitdi: <?= axca_h(o_dt((string)$t['bitme'])) ?><?= !empty($t['baslama']) ? ' · başladı ' . axca_h(o_dt((string)$t['baslama'])) : '' ?></div><?php endif; ?>
       <?php if (in_array($t['status'], ['aktiv', 'icrada', 'gozleyir'], true)): ?>
       <form method="post" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
         <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
@@ -115,7 +115,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
 
 axca_layout_start('Tapşırıqlar', 'tapshiriq');
 ?>
-<script>setInterval(function(){var n=Math.floor(Date.now()/1000);document.querySelectorAll('.tkT').forEach(function(e){var s=Math.max(0,n-(+e.dataset.t0)),m=Math.floor(s/60),h=Math.floor(m/60);e.textContent=h>0?h+' saat '+(m%60)+' dəq':m+' dəq '+(s%60)+' san'})},1000);</script>
+<script>setInterval(function(){var n=Math.floor(Date.now()/1000);document.querySelectorAll('.tkT').forEach(function(e){var s=Math.max(0,n-(+e.dataset.t0)),m=Math.floor(s/60),h=Math.floor(m/60);var dd=Math.floor(h/24);e.textContent=dd>0?dd+' gün '+(h%24)+' saat '+(m%60)+' dəq':h>0?h+' saat '+(m%60)+' dəq':m+' dəq '+(s%60)+' san'})},1000);</script>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <h1 style="margin:0">Tapşırıqlarım</h1>
   <?php if ($isStaff): ?><a class="btn ghost" style="margin-left:auto" href="tapshiriqlar.php<?= $all ? '' : '?hamisi=1' ?>"><?= $all ? 'Yalnız mənimkilər' : 'Bütün ustaların tapşırıqları' ?></a><?php endif; ?>

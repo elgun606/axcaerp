@@ -36,4 +36,6 @@ if ($conn->connect_error) {
     die(AXCA_DEBUG ? ('DB xetasi: ' . $conn->connect_error) : 'DB baglanti xetasi.');
 }
 $conn->set_charset('utf8mb4');
+// Bütün vaxtlar Bakı saatı ilə (NOW() və CURRENT_TIMESTAMP da). Bakıda yay/qış vaxtı yoxdur: həmişə UTC+4.
+$conn->query("SET time_zone = '+04:00'");
 unset($__cfg, $__file, $__tmp, $__host, $__user, $__pass, $__name, $__port);
