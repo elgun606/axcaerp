@@ -6,6 +6,7 @@ require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/orders_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
+require_once __DIR__ . '/inc/kenar_lib.php';
 
 $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
@@ -110,7 +111,8 @@ $bolme = [];
 if (d_table($conn, 'sifaris_hesabat_bolmeleri') && d_table($conn, 'hesabat_bolmeleri')) {
     $adCol = d_pick($conn, 'hesabat_bolmeleri', ['ad', 'title', 'name', 'slug']);
     $hasSl = d_col($conn, 'sifaris_hesabat_bolmeleri', 'status_slug');
-    if ($adCol !== '') $bolme = d_rows($conn, "SELECT h.`$adCol` AS ad, " . ($hasSl ? 'x.status_slug' : "''") . " AS st
+    kn_link_order($conn, $id);
+    if ($adCol !== '') $bolme = d_rows($conn, "SELECT h.`$adCol` AS ad, LOWER(COALESCE(h.slug,'')) AS bslug, " . ($hasSl ? 'x.status_slug' : "''") . " AS st
                                                FROM sifaris_hesabat_bolmeleri x JOIN hesabat_bolmeleri h ON h.id = x.bolme_id WHERE x.sifaris_id=$id ORDER BY h.id");
 }
 
@@ -311,7 +313,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   <?php if ($bolme): ?>
   <section class="card"><h3>Bölmələr üzrə status</h3>
     <?php foreach ($bolme as $b): ?>
-      <div class="kv"><span><?= axca_h($b['ad']) ?></span><b><?= o_pill((string)$b['st'], $stMap) ?></b></div>
+      <div class="kv"><span><?= axca_h($b['ad']) ?></span><b><?php $kt = in_array($b['bslug'] ?? '', ['cnc', 'suse', 'membran'], true) ? kn_bolme_status($conn, (int)$id, $b['bslug']) : ''; echo $kt !== '' ? '<span class="pill" style="background:var(--border);color:var(--text)">' . axca_h($kt) . '</span>' : o_pill((string)$b['st'], $stMap); ?></b></div>
     <?php endforeach; ?>
   </section>
   <?php endif; ?>

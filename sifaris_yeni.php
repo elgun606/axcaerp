@@ -204,9 +204,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     o_save_images($conn, $newId, 'sekil', 5);
                     o_save_images($conn, $newId, 'membran_texture_file', 1);
                     o_save_images($conn, $newId, 'cnc_texture_file', 1);
+                    kn_ensure_bolme($conn);
                     wf_init_order_statuses($conn, $newId, $catScopes);
                     ss_init_order($conn, $newId, $catScopes);
                     tk_create_for_order($conn, $newId, $ids, array_map('intval', (array)($_POST['tk_alt'] ?? [])));
+                    kn_link_order($conn, $newId);
 
                     $ak = array_filter(array_map('intval', (array)($_POST['aksesuar_material_id'] ?? [])), fn($v) => $v > 0);
                     if ($ak && d_table($conn, 'sifaris_aksesuar')) {

@@ -145,3 +145,39 @@ function kn_ready(mysqli $c, array $k, string $by): bool {
     kn_notify_admins($c, 'HAZIRDIR: ' . $k['tedarukcu'], 'Sifariş №' . $k['sifaris_id'] . ' (' . $T[0] . ') hazırdır. Sürücüyə götürmək işi düşdü.');
     return true;
 }
+
+
+/** hesabat_bolmeleri-də cnc / suse / membran bölmələri olsun (sifarişin "Bölmələr üzrə status"u üçün). */
+function kn_ensure_bolme(mysqli $c): void {
+    static $done = false; if ($done) return; $done = true;
+    if (!d_table($c, 'hesabat_bolmeleri') || !d_col($c, 'hesabat_bolmeleri', 'slug')) return;
+    $ad = d_pick($c, 'hesabat_bolmeleri', ['ad', 'title', 'name']);
+    foreach (['cnc' => 'CNC', 'suse' => 'Şüşə / güzgü', 'membran' => 'Membran'] as $slug => $name) {
+        if (d_one($c, "SELECT id FROM hesabat_bolmeleri WHERE LOWER(slug)='$slug' LIMIT 1")) continue;
+        $cols = ['slug']; $vals = ["'$slug'"];
+        if ($ad !== '') { $cols[] = $ad; $vals[] = "'" . $c->real_escape_string($name) . "'"; }
+        if (d_col($c, 'hesabat_bolmeleri', 'aktiv')) { $cols[] = 'aktiv'; $vals[] = '1'; }
+        $c->query('INSERT INTO hesabat_bolmeleri (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', $vals) . ')');
+    }
+}
+
+/** Sifarişin kənar tapşırıqlarına uyğun bölmə sətirləri sifaris_hesabat_bolmeleri-də olsun (köhnə sifarişlər də). */
+function kn_link_order(mysqli $c, int $oid): void {
+    if ($oid <= 0 || !d_table($c, 'sifaris_hesabat_bolmeleri') || !d_table($c, 'sifaris_tapshiriq')) return;
+    kn_ensure_bolme($c);
+    $seen = [];
+    foreach (d_rows($c, "SELECT nov FROM sifaris_tapshiriq WHERE sifaris_id=$oid") as $t) {
+        $k = kn_type_of((string)$t['nov']); if ($k === '' || isset($seen[$k])) continue; $seen[$k] = 1;
+        $b = d_one($c, "SELECT id FROM hesabat_bolmeleri WHERE LOWER(slug)='$k' LIMIT 1");
+        if ($b) $c->query('INSERT IGNORE INTO sifaris_hesabat_bolmeleri (sifaris_id, bolme_id) VALUES (' . $oid . ', ' . (int)$b['id'] . ')');
+    }
+}
+
+/** Kənar bölmənin mətn statusu: hesabat tələb olunur / təchizatçı mərhələsi / təhvil alındı */
+function kn_bolme_status(mysqli $c, int $oid, string $slug): string {
+    $n = ['cnc' => 'CNC', 'suse' => 'Şüşə', 'membran' => 'Membran'][$slug] ?? '';
+    if ($n === '') return '';
+    $k = d_one($c, "SELECT status FROM kenar_is WHERE sifaris_id=$oid AND tip='" . $c->real_escape_string($slug) . "' AND status<>'legv' ORDER BY id DESC LIMIT 1");
+    if (!$k) return "$n hesabat tələb olunur";
+    return ['gonderildi' => "$n: təchizatçı təsdiqi gözlənilir", 'tesdiq' => "$n: təchizatçıda hazırlanır", 'hazir' => "$n hazırdır, sürücü götürməlidir", 'qebul' => "$n təhvil alındı"][$k['status']] ?? $n;
+}
