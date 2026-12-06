@@ -67,11 +67,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $r = $ok ? [true, 'Anbar silindi' . ($to > 0 ? ' (qalıq və rezervlər seçilən anbara köçürüldü).' : '.')] : [false, 'Silinmədi: ' . $err];
                 }
             }
+        } elseif ($a === 'res_cancel') {
+            $rid = (int)($_POST['rid'] ?? 0);
+            if ($rid > 0) { $conn->query("UPDATE product_reservations SET state='cancelled' WHERE id=$rid AND state='reserved'"); $r = [true, 'Rezerv ləğv edildi.']; } else { $conn->query("UPDATE product_reservations SET state='cancelled' WHERE product_id=$pid AND state='reserved'"); $r = [true, 'Bu məhsulun bütün rezervləri ləğv edildi.']; }
         } elseif ($a === 'del') {
             $tot = (int)(d_one($conn, "SELECT COALESCE(SUM(say),0) n FROM product_stock WHERE product_id=$pid")['n'] ?? 0);
             $ord = d_table($conn, 'sifarisler') && d_col($conn, 'sifarisler', 'product_id') ? (int)(d_one($conn, "SELECT COUNT(*) n FROM sifarisler WHERE product_id=$pid")['n'] ?? 0) : 0;
             $rvd = (int)(d_one($conn, "SELECT COALESCE(SUM(qty),0) n FROM product_reservations WHERE product_id=$pid AND state='reserved'")['n'] ?? 0);
-            if ($rvd > 0) $r = [false, 'Bu məhsul üçün sifarişlərdə ' . $rvd . ' ədəd rezerv var, silinə bilməz.'];
+            if ($rvd > 0) $r = [false, 'Bu məhsul üçün sifarişlərdə ' . $rvd . ' ədəd rezerv var. Məhsulun «Əməliyyat» menyusunda «Rezervlər» siyahısından ləğv edin, sonra silin.'];
             elseif ($ord > 0) $r = [false, 'Bu məhsul ' . $ord . ' sifarişdə istifadə olunub, silinə bilməz.'];
             else { $conn->query("DELETE FROM product_stock WHERE product_id=$pid"); $conn->query("DELETE FROM product_history WHERE product_id=$pid"); $conn->query("DELETE FROM products WHERE id=$pid"); $r = [true, 'Məhsul silindi' . ($tot > 0 ? ' (anbardakı ' . $tot . ' ədəd qalıq da silindi).' : '.')]; }
         }
@@ -80,6 +83,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 
 $ans = hz_anbarlar($conn); $stock = hz_stock($conn); $resv = hz_reserved($conn);
+$resList = []; $hasOrd = d_table($conn, 'sifarisler');
+foreach (d_rows($conn, "SELECT r.id, r.order_id, r.product_id, r.qty, " . ($hasOrd ? "s.sifaris_id AS kod, s.musteri_adi" : "'' AS kod, '' AS musteri_adi") . " FROM product_reservations r " . ($hasOrd ? "LEFT JOIN sifarisler s ON s.id=r.order_id " : '') . "WHERE r.state='reserved' ORDER BY r.id") as $rr) $resList[(int)$rr['product_id']][] = $rr;
 $kats = []; foreach (d_rows($conn, 'SELECT id, ad FROM kateqoriyalar ORDER BY ad') as $r0) $kats[(int)$r0['id']] = (string)$r0['ad'];
 $q = trim((string)($_GET['q'] ?? '')); $kat = (int)($_GET['kat'] ?? 0); $f = (string)($_GET['f'] ?? ''); $hid = (int)($_GET['h'] ?? 0);
 $all = d_rows($conn, 'SELECT * FROM products ORDER BY id DESC'); $rows = []; $tot = 0; $totRes = 0; $nZero = 0; $val = 0.0;
@@ -142,6 +147,10 @@ axca_layout_start('Hazır məhsullar', 'products');
     <input class="inp" name="en" value="<?= axca_h((string)(float)$p['en']) ?>" placeholder="En"><input class="inp" name="derinlik" value="<?= axca_h((string)(float)$p['derinlik']) ?>" placeholder="Dərinlik"><input class="inp" name="hundurluk" value="<?= axca_h((string)(float)$p['hundurluk']) ?>" placeholder="Hündürlük"><span></span>
     <input class="inp" name="metal_rengi" value="<?= axca_h((string)($p['metal_rengi'] ?? '')) ?>" placeholder="Metal rəngi"><input class="inp" name="laminant_rengi" value="<?= axca_h((string)($p['laminant_rengi'] ?? '')) ?>" placeholder="Laminant rəngi">
     <button class="btn" type="submit" style="grid-column:1/3">Saxla</button></form></details>
+  <?php if (!empty($resList[$id])): ?><div style="margin-top:8px;padding:8px;border:1px solid #fcd34d;background:#fffbeb;border-radius:8px;font-size:13px"><b>Rezervlər (<?= (int)$p['rs'] ?> ədəd):</b>
+    <?php foreach ($resList[$id] as $rr): ?><div style="display:flex;gap:6px;align-items:center;margin-top:4px"><a href="sifaris_bax.php?id=<?= (int)$rr['order_id'] ?>" target="_blank"><?= axca_h((string)($rr['kod'] ?: '#' . $rr['order_id'])) ?></a><span class="muted"><?= axca_h((string)$rr['musteri_adi']) ?></span> <b>×<?= (int)$rr['qty'] ?></b>
+      <form method="post" style="margin-left:auto" onsubmit="return confirm('Bu sifarişin rezervi ləğv edilsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="res_cancel"><input type="hidden" name="rid" value="<?= (int)$rr['id'] ?>"><button class="btn ghost" type="submit">Ləğv</button></form></div><?php endforeach; ?>
+    <form method="post" style="margin-top:6px" onsubmit="return confirm('Bütün rezervlər ləğv edilsin? Sifarişlər bu məhsulsuz qalacaq.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="res_cancel"><input type="hidden" name="pid" value="<?= $id ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">Hamısını ləğv et</button></form></div><?php endif; ?>
   <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><a href="hazir_mehsullar.php?h=<?= $id ?>">📜 Tarixçə</a>
   <form method="post" onsubmit="return confirm('«<?= axca_h(addslashes($p['ad'])) ?>» silinsin?<?= (int)$p['ph'] > 0 ? ' Anbardakı ' . (int)$p['ph'] . ' ədəd qalıq da silinəcək.' : '' ?>')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="del"><input type="hidden" name="pid" value="<?= $id ?>"><button class="btn ghost" style="color:#b91c1c" type="submit">🗑 Sil</button></form></div></details></td></tr>
 <?php endforeach; if (!$rows): ?><tr><td colspan="<?= 9 + count($ans) ?>" class="muted" style="padding:16px">Hazır məhsul tapılmadı.</td></tr><?php endif; ?></tbody></table></div></section>
