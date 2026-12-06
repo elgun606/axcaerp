@@ -35,6 +35,11 @@ function mq_gate_ensure(mysqli $c): void {
  * İstehsala (hesabata) buraxılmayıb? Müqavilə var, imzalanmayıb, admin də təsdiq etməyib və istehsal hələ başlamayıb.
  * Müqaviləsi olmayan və ya istehsalı artıq başlamış sifarişlərə toxunmur.
  */
+/** İş əmri mühərrikini yükləyir (müştərinin açdığı ictimai səhifələrdə tasks_lib özü yüklənmir) və növbəni hesablayır. */
+function mq_open_tasks(mysqli $c, int $oid): void {
+    require_once __DIR__ . '/tasks_lib.php';
+    tk_advance($c, $oid);
+}
 function mq_blocked(mysqli $c, int $oid): bool {
     if ($oid <= 0 || !d_table($c, 'sifaris_muqavile')) return false;
     $m = d_one($c, "SELECT status FROM sifaris_muqavile WHERE sifaris_id=$oid ORDER BY id DESC LIMIT 1");
@@ -51,7 +56,8 @@ function mq_blocked(mysqli $c, int $oid): bool {
  * Sifarişlər/tapşırıqlar/masa səhifələri açılanda çağırılır (hər sessiyada ən çox 2 dəqiqədən bir).
  */
 function mq_heal(mysqli $c): int {
-    if (!d_table($c, 'sifaris_tapshiriq') || !d_table($c, 'sifaris_muqavile') || !function_exists('tk_advance')) return 0;
+    if (!d_table($c, 'sifaris_tapshiriq') || !d_table($c, 'sifaris_muqavile')) return 0;
+    require_once __DIR__ . '/tasks_lib.php';
     if (session_status() === PHP_SESSION_ACTIVE) { if (time() - (int)($_SESSION['mq_heal_t'] ?? 0) < 120) return 0; $_SESSION['mq_heal_t'] = time(); }
     mq_gate_ensure($c); $n = 0;
     $del = (d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '') . (d_col($c, 'sifarisler', 'arxiv') ? ' AND s.arxiv=0' : '');
@@ -67,7 +73,7 @@ function mq_admin_release(mysqli $c, int $oid, string $by): void {
     mq_gate_ensure($c);
     $st = $c->prepare('UPDATE sifarisler SET imza_tesdiq=1, imza_tesdiq_by=?, imza_tesdiq_at=NOW() WHERE id=?');
     if ($st) { $st->bind_param('si', $by, $oid); $st->execute(); $st->close(); }
-    if (function_exists('tk_advance')) tk_advance($c, $oid);
+    mq_open_tasks($c, $oid);
 }
 
 function mq_placeholders(): array {
@@ -248,7 +254,7 @@ function mq_sign(mysqli $c, array $m, string $ad, string $png, string $ip, strin
         $nt = $c->prepare("INSERT INTO admin_notifications (type, title, body, link, to_user_id) VALUES ('order_sign', ?, ?, ?, 0)");
         if ($nt) { $ttl = 'Müqavilə imzalandı: ' . $code; $body = "$ad müqaviləni onlayn imzaladı."; $lnk = 'sifaris_bax.php?id=' . (int)$m['sifaris_id']; $nt->bind_param('sss', $ttl, $body, $lnk); $nt->execute(); $nt->close(); }
     }
-    try { if (function_exists('tk_advance')) tk_advance($c, (int)$m['sifaris_id']); } catch (Throwable $e) { error_log('mq_sign tk_advance: ' . $e->getMessage()); } // xəta olsa mq_heal sonradan açacaq
+    try { mq_open_tasks($c, (int)$m['sifaris_id']); } catch (Throwable $e) { error_log('mq_sign tk_advance: ' . $e->getMessage()); } // xəta olsa mq_heal sonradan açacaq
     try { require_once __DIR__ . '/wa_lib.php'; wa_notify($c, (int)$m['sifaris_id'], 'imzalandi'); } catch (Throwable $e) { error_log('wa imzalandi: ' . $e->getMessage()); }
     return [true, 'Müqavilə imzalandı. Təşəkkür edirik!'];
 }
