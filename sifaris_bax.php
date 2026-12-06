@@ -8,12 +8,18 @@ require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
 require_once __DIR__ . '/inc/kenar_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
+require_once __DIR__ . '/inc/wa_lib.php';
 
 $id = (int)($_GET['id'] ?? 0);
 $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1") : [];
 if (!$o) { http_response_code(404); axca_layout_start('Sifariş tapılmadı', 'orders'); echo '<div class="card">Sifariş tapılmadı. <a href="sifarisler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
 
 o_prio_ensure($conn);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'wa' && axca_csrf_ok($_POST['csrf'] ?? '')) {
+    $ev = (string)($_POST['ev'] ?? '');
+    if (in_array($ev, ['imza_xatirlat', 'borc', 'qebul', 'hazir'], true)) { [$okW, $msgW] = wa_notify($conn, $id, $ev, false); $_SESSION['bax_flash'] = ['wa', $okW ? 'WhatsApp mesajı göndərildi.' : $msgW]; }
+    header('Location: sifaris_bax.php?id=' . $id); exit;
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'imza_ok' && axca_csrf_ok($_POST['csrf'] ?? '')) {
     if (in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true)) {
         mq_admin_release($conn, $id, (string)($_SESSION['login'] ?? ''));
@@ -252,6 +258,22 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     </form>
     <?php endif; ?>
   <?php endif; ?>
+</section>
+
+<?php
+  wa_ensure($conn); $waLog = d_rows($conn, "SELECT * FROM wa_mesaj WHERE sifaris_id=$id ORDER BY id DESC LIMIT 15"); $waEv = wa_events();
+  $waLbl = ['novbede' => 'növbədə', 'gonderildi' => 'göndərildi', 'catdi' => 'çatdı', 'oxundu' => 'oxundu ✓✓', 'xeta' => 'xəta'];
+?>
+<section class="card" style="margin-top:12px">
+  <h3 style="margin-top:0"><i class="bi bi-whatsapp"></i> WhatsApp mesajları (avtomatik)</h3>
+  <?php if ($flashOk && $flashOk[0] === 'wa'): ?><div class="warn" style="margin-bottom:10px"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+    <?php foreach (['imza_xatirlat' => 'İmza xatırlat', 'borc' => 'Borc xatırlat', 'hazir' => '"Hazırdır" göndər', 'qebul' => 'Qəbul mesajını təkrarla'] as $ek => $el): ?>
+    <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" onsubmit="return confirm('Müştəriyə WhatsApp mesajı göndərilsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="wa"><input type="hidden" name="ev" value="<?= $ek ?>"><button class="btn ghost sm" type="submit"><?= axca_h($el) ?></button></form>
+    <?php endforeach; ?>
+  </div>
+  <?php if (!$waLog): ?><div class="muted" style="font-size:13px">Bu sifariş üçün hələ mesaj göndərilməyib. (Şablonlar <a href="wa_ayar.php">WhatsApp mesajları</a> səhifəsində qurulur.)</div>
+  <?php else: foreach ($waLog as $wm): ?><div class="kv"><span><?= axca_h($waEv[$wm['hadise']][0] ?? $wm['hadise']) ?><?= $wm['xeta'] ? '<br><small style="color:#c0392b">' . axca_h($wm['xeta']) . '</small>' : '' ?></span><b style="font-size:13px"><?= axca_h($waLbl[$wm['status']] ?? $wm['status']) ?> · <?= axca_h(substr((string)$wm['created_at'], 0, 16)) ?></b></div><?php endforeach; endif; ?>
 </section>
 
 <section class="card" style="margin-top:12px">

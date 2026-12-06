@@ -233,5 +233,6 @@ function mq_sign(mysqli $c, array $m, string $ad, string $png, string $ip, strin
         if ($nt) { $ttl = 'Müqavilə imzalandı: ' . $code; $body = "$ad müqaviləni onlayn imzaladı."; $lnk = 'sifaris_bax.php?id=' . (int)$m['sifaris_id']; $nt->bind_param('sss', $ttl, $body, $lnk); $nt->execute(); $nt->close(); }
     }
     if (function_exists('tk_advance')) tk_advance($c, (int)$m['sifaris_id']);
+    try { require_once __DIR__ . '/wa_lib.php'; wa_notify($c, (int)$m['sifaris_id'], 'imzalandi'); } catch (Throwable $e) { error_log('wa imzalandi: ' . $e->getMessage()); }
     return [true, 'Müqavilə imzalandı. Təşəkkür edirik!'];
 }

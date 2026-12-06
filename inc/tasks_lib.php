@@ -329,6 +329,7 @@ function tk_create_for_order(mysqli $c, int $orderId, array $catIds, array $choi
 function tk_advance(mysqli $c, int $orderId, bool $announceWaiting = false): void {
     tk_advance_core($c, $orderId, $announceWaiting);
     require_once __DIR__ . '/status_lib.php'; ss_sync_order($c, $orderId);
+    try { require_once __DIR__ . '/wa_lib.php'; wa_auto_events($c, $orderId); } catch (Throwable $e) { error_log('wa_auto_events: ' . $e->getMessage()); }
 }
 /** Kənar iş (şüşə/CNC/membran) olan sifarişdə çatdırılmadan əvvəl MÜTLƏQ "Son yığım" mərhələsi olmalıdır; yoxdursa yaradılır. */
 function tk_ensure_son_yigim(mysqli $c, int $orderId, array $rows): bool {
