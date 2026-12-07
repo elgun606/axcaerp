@@ -28,17 +28,17 @@ function rt_board(mysqli $c, bool $fresh = false): array {
     if (!$fresh && is_file($f) && time() - filemtime($f) < 600) { $j = json_decode((string)file_get_contents($f), true); if (is_array($j)) return $j; }
     $R = rt_calc($c, $ym); $rows = []; foreach ($R['rows'] as $r) $rows[] = ['ad' => $r['ad'], 'is' => $r['s_is'], 'dav' => $r['s_mes'], 'seh' => $r['s_seh'], 'qur' => $r['s_qur'], 'cem' => $r['total'], 'done' => $r['done'], 'att' => $r['hasAtt'], 'qurSet' => $r['qur'] !== null];
     $win = []; foreach ($R['win'] as $k => $u) $win[$k] = $R['rows'][$u]['ad'];
-    $o = ['ym' => $ym, 'rows' => array_slice($rows, 0, 8), 'win' => $win, 'at' => date('H:i')]; @file_put_contents($f, json_encode($o, JSON_UNESCAPED_UNICODE)); return $o;
+    $o = ['ym' => $ym, 'rows' => array_slice($rows, 0, 15), 'win' => $win, 'at' => date('H:i')]; @file_put_contents($f, json_encode($o, JSON_UNESCAPED_UNICODE)); return $o;
 }
 
 function rt_calc(mysqli $c, string $ym): array {
     rt_ensure($c); mz_ensure($c);
     if (!preg_match('/^\d{4}-\d{2}$/', $ym)) $ym = date('Y-m');
     $a = $ym . '-01 00:00:00'; $b = date('Y-m-t', strtotime($ym . '-01')) . ' 23:59:59';
-    $users = tk_users($c); $cal = mz_calendar($c, $ym); $rows = [];
+    $users = tk_users($c); $nm = usr_names($c); $cal = mz_calendar($c, $ym); $rows = [];
     foreach (mz_workers($c, $ym) as $id => $w) {
         if (in_array(strtolower((string)($w['rol'] ?? '')), ['admin', 'superadmin'], true)) continue;
-        $rows[$id] = ['id' => $id, 'ad' => (string)($users[$id]['login'] ?? $w['login']), 'done' => 0, 'help' => 0, 'hours' => 0.0, 'err' => 0, 'errp' => 0, 'gelen' => 0, 'gelmeyen' => 0, 'gec' => 0, 'hasAtt' => false, 'qur' => null, 'qurN' => 0];
+        $rows[$id] = ['id' => $id, 'ad' => (string)($nm[$id] ?? $users[$id]['login'] ?? $w['login']), 'done' => 0, 'help' => 0, 'hours' => 0.0, 'err' => 0, 'errp' => 0, 'gelen' => 0, 'gelmeyen' => 0, 'gec' => 0, 'hasAtt' => false, 'qur' => null, 'qurN' => 0];
     }
     /* bitən tapşırıqlar */
     foreach (d_rows($c, "SELECT icraci, bitirdi_user, komek_ids, TIMESTAMPDIFF(MINUTE, baslama, bitme) AS dk FROM sifaris_tapshiriq WHERE status='bitdi' AND bitme BETWEEN '$a' AND '$b'") as $t) {

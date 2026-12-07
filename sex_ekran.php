@@ -26,25 +26,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ack'])) { sx_
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0b1220;color:#e5ecf6;display:flex;flex-direction:column;overflow:hidden}
-header{display:flex;align-items:center;gap:16px;padding:14px 26px;background:#111a2e;border-bottom:1px solid #1f2b45;flex:none}
+header{display:flex;align-items:center;gap:16px;padding:8px 22px;background:#111a2e;border-bottom:1px solid #1f2b45;flex:none}
 header h1{margin:0;font-size:26px}.sp{flex:1}#clk{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
 #snd{border:0;border-radius:12px;padding:10px 18px;font-size:17px;font-weight:700;cursor:pointer;background:#f59e0b;color:#1a1200}#snd.on{background:#14532d;color:#bbf7d0}
-main{flex:1;padding:26px;display:flex;flex-direction:column;gap:18px;overflow:auto}
-.call{display:flex;align-items:center;gap:26px;background:#14213d;border:3px solid #3b82f6;border-radius:22px;padding:24px 32px;cursor:pointer;animation:pulse 1.4s infinite}
-.call .nm{font-size:60px;font-weight:800;line-height:1.05}.call .arr{font-size:54px;color:#60a5fa}.call .ms{font-size:56px;font-weight:700;color:#fde68a}
+main{flex:1;min-height:0;padding:14px 22px;display:flex;flex-direction:column;gap:12px}
+.call{display:flex;align-items:center;gap:26px;background:#14213d;border:3px solid #3b82f6;border-radius:22px;padding:14px 28px;cursor:pointer;animation:pulse 1.4s infinite}
+.call .nm{font-size:48px;font-weight:800;line-height:1.05}.call .arr{font-size:54px;color:#60a5fa}.call .ms{font-size:46px;font-weight:700;color:#fde68a}
 .call .sub{font-size:22px;color:#94a3b8;margin-top:8px}.call .tm{margin-left:auto;font-size:26px;color:#94a3b8;text-align:right}.call .tm b{display:block;font-size:20px;color:#7dd3fc;margin-top:6px}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,.55)}50%{box-shadow:0 0 0 18px rgba(59,130,246,0)}}
 .empty{margin:auto;text-align:center;color:#475569}.empty b{display:block;font-size:44px;color:#64748b;margin-bottom:10px}.empty span{font-size:22px}
-#bd{background:#111a2e;border:1px solid #1f2b45;border-radius:20px;padding:20px 26px}
-#bd h2{margin:0 0 4px;font-size:26px}#bd .sm{color:#64748b;font-size:15px;margin-bottom:14px}
-.win{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px}.win div{background:#16233f;border-radius:14px;padding:12px 16px}.win span{display:block;color:#94a3b8;font-size:15px}.win b{font-size:28px;color:#fde68a}
-#bd table{width:100%;border-collapse:collapse;font-size:22px}#bd th{color:#64748b;font-size:15px;font-weight:600;text-align:right;padding:4px 10px}#bd th:nth-child(1),#bd td:nth-child(1){text-align:left}#bd td{padding:8px 10px;text-align:right;border-top:1px solid #1f2b45;font-variant-numeric:tabular-nums}
-#bd td.tt{font-weight:800;color:#fde68a;font-size:26px}#bd td.nm2{font-weight:700}.bar{display:inline-block;height:8px;border-radius:4px;background:#3b82f6;vertical-align:middle;margin-right:8px}
+#bd{flex:1;min-height:0;display:flex;flex-direction:column;background:#111a2e;border:1px solid #1f2b45;border-radius:18px;padding:10px 22px}
+#bd h2{margin:0 0 4px;font-size:clamp(18px,2.6vh,30px);color:#94a3b8;font-weight:700;letter-spacing:.04em}
+.rw{flex:1;min-height:30px;display:flex;align-items:center;gap:18px;border-top:1px solid #1f2b45;font-size:clamp(16px,3.7vh,44px);font-weight:800}
+.rw .no{width:2.2em;color:#64748b;text-align:right}.rw .nm3{flex:0 0 38%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rw .tr{flex:1;height:.55em;background:#1a2640;border-radius:.3em;overflow:hidden}.rw .tr i{display:block;height:100%;background:#3b82f6;border-radius:.3em}
+.rw .sc{width:2.6em;text-align:right;color:#fde68a}.rw.top .nm3{color:#fde68a}.rw.top .tr i{background:#f59e0b}
 #veil{position:fixed;inset:0;background:rgba(5,10,20,.92);display:grid;place-items:center;z-index:9;text-align:center}
 #veil button{font-size:30px;font-weight:800;padding:26px 48px;border:0;border-radius:20px;background:#f59e0b;color:#1a1200;cursor:pointer}#veil p{color:#94a3b8;font-size:18px;margin-top:18px}
 </style></head><body>
 <header><h1>🔔 Sex ekranı</h1><span class="sp"></span><button id="snd" type="button">🔊 Səs: söndürülüb</button><span id="clk"></span></header>
-<main><div id="m" style="display:flex;flex-direction:column;gap:18px"></div><div id="bd" style="display:none"></div></main>
+<main><div id="m" style="display:flex;flex-direction:column;gap:12px;flex:none;max-height:38vh;overflow:auto"></div><div id="bd" style="display:none"></div></main>
 <div id="veil"><div><button type="button" id="go">🔊 Səsi aktiv et</button><p>Brauzer səsi yalnız bir toxunuşdan sonra icazə verir. Ekranı bir dəfə basın.</p></div></div>
 <script>
 const KEY=<?= json_encode($key) ?>;let sound=false,seen={},voice=null,lang='az-AZ';
@@ -64,12 +64,8 @@ async function poll(){try{const r=await fetch('sex_ekran.php?poll=1&k='+encodeUR
   j.calls.forEach(c=>{const s=seen[c.id];if(!s){seen[c.id]={t:now,n:1};speak(phrase(c),2)}else if(sound&&now-s.t>(s.n===1?20000:60000)){s.t=now;s.n++;speak(phrase(c),1)}});
   Object.keys(seen).forEach(k=>{if(!j.calls.find(c=>String(c.id)===k))delete seen[k]});render(j.calls)}catch(e){}}
 const MON=['','Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
-function board(b){const e=$('#bd');if(!b.rows.length){e.style.display='none';return}e.style.display='block';
- const W={usta:'🏆 Ayın ustası',is:'💪 Ən çox işləyən',mes:'🕘 Ən məsuliyyətli',sehvsiz:'🎯 Ən səhvsiz'};
- e.innerHTML='<h2>🏆 '+MON[+b.ym.slice(5)]+' reytinqi · 100 bal</h2><div class="sm">İş 25% · Davamiyyət 25% · Səhvsizlik 25% · Quraşdırma 25% · yeniləndi '+esc(b.at)+'</div>'
- +'<div class="win">'+Object.keys(W).filter(k=>b.win[k]).map(k=>'<div><span>'+W[k]+'</span><b>'+esc(b.win[k])+'</b></div>').join('')+'</div>'
- +'<table><thead><tr><th>İşçi</th><th>İş</th><th>Davamiyyət</th><th>Səhvsizlik</th><th>Quraşdırma</th><th>Cəmi</th></tr></thead><tbody>'
- +b.rows.map((r,i)=>'<tr><td class="nm2">'+(i+1)+'. '+esc(r.ad)+'</td><td>'+r.is+'</td><td>'+r.dav+'</td><td>'+r.seh+'</td><td>'+r.qur+'</td><td class="tt"><span class="bar" style="width:'+Math.round(r.cem*1.6)+'px"></span>'+r.cem+'</td></tr>').join('')+'</tbody></table>'}
+function board(b){const e=$('#bd');if(!b.rows.length){e.style.display='none';return}e.style.display='flex';
+ e.innerHTML='<h2>'+MON[+b.ym.slice(5)].toLocaleUpperCase('az-AZ')+' REYTİNQİ · 100 BAL</h2>'+b.rows.map((r,i)=>'<div class="rw'+(i===0?' top':'')+'"><span class="no">'+(i+1)+'</span><span class="nm3">'+esc(r.ad.toLocaleUpperCase('az-AZ'))+(i===0?' 🏆':'')+'</span><span class="tr"><i style="width:'+Math.max(2,Math.min(100,r.cem))+'%"></i></span><span class="sc">'+Math.round(r.cem)+'</span></div>').join('')}
 async function rank(){try{const r=await fetch('sex_ekran.php?rank=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(r.ok)board(await r.json())}catch(e){}}
 poll();setInterval(poll,3000);rank();setInterval(rank,300000);
 </script></body></html>

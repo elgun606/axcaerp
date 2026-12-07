@@ -13,6 +13,12 @@ function rt_back(string $ym, bool $ok, string $m, string $hf = ''): void { $_SES
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) rt_back($ym, false, 'Sessiya xətası, səhifəni yeniləyin.');
     $do = (string)($_POST['do'] ?? ''); $uid = (int)($_POST['uid'] ?? 0); $users = tk_users($conn);
+    if ($do === 'ad') {
+        $g = mb_substr(trim((string)($_POST['ad'] ?? '')), 0, 60); usr_names($conn);
+        if (!isset($users[$uid])) rt_back($ym, false, 'İşçi tapılmadı.');
+        $st = $conn->prepare('UPDATE users SET gorunen_ad=? WHERE id=?'); $st->bind_param('si', $g, $uid); $st->execute(); $st->close();
+        rt_back($ym, true, 'Ad yadda saxlandı: ' . ($g !== '' ? $g : $users[$uid]['login']), (string)($_POST['hefte'] ?? ''));
+    }
     if ($do === 'qur') {
         $hf = rt_monday((string)($_POST['hefte'] ?? '')); $q = mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 200); $txt = trim((string)($_POST['bal'] ?? ''));
         if (!isset($users[$uid])) rt_back($ym, false, 'İşçi tapılmadı.');
@@ -73,7 +79,7 @@ axca_layout_start('Usta reytinqi', 'reytinq');
 <?php $i = 0; foreach ($rows as $id => $r): $i++; ?>
 <tr>
   <td data-l="#"><?= $i ?></td>
-  <td data-l="İşçi"><a href="usta.php?id=<?= (int)$id ?>"><b><?= axca_h($r['ad']) ?></b></a><?php foreach ($win as $k => $wu) if ($wu === $id) echo ' <span title="' . axca_h(RT_NOV[$k]) . '">' . $icon[$k] . '</span>'; ?></td>
+  <td data-l="İşçi"><form method="post" style="display:flex;gap:4px;margin:0;align-items:center"><input type="hidden" name="csrf" value="<?= axca_h($tok) ?>"><input type="hidden" name="do" value="ad"><input type="hidden" name="uid" value="<?= (int)$id ?>"><input type="hidden" name="hefte" value="<?= axca_h($hf) ?>"><input class="inp" name="ad" value="<?= axca_h($r['ad']) ?>" title="Monitorda görünən ad (məs. Fərid)" style="width:130px;font-weight:700" onchange="this.form.submit()"></form><?php foreach ($win as $k => $wu) if ($wu === $id) echo ' <span title="' . axca_h(RT_NOV[$k]) . '">' . $icon[$k] . '</span>'; ?></td>
   <td class="n" data-l="Bitən iş"><?= $r['done'] ?></td><td class="n" data-l="Köməkçi"><?= $r['help'] ?></td><td class="n" data-l="Saat"><?= number_format($r['hours'], 1) ?></td>
   <td class="n" data-l="Davamiyyət"><?= $r['hasAtt'] ? $r['gelen'] . ' / ' . $r['gec'] . ' / ' . $r['gelmeyen'] : '<span class="muted">məlumat yox</span>' ?></td>
   <td class="n" data-l="Səhv"><?= $r['err'] ?></td>

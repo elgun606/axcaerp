@@ -40,9 +40,19 @@ function sx_ack(mysqli $c, int $id): void { if (sx_ensure($c)) $c->query("UPDATE
 /** Ekranda aktiv çağırışlar (son 15 dəqiqə, təsdiqlənməyib). */
 function sx_active(mysqli $c): array {
     if (!sx_ensure($c)) return [];
-    $rows = d_rows($c, "SELECT g.id, g.user_id, g.stansiya_id, g.tapshiriq_id, g.tip, g.metn, g.created_at, u.login AS ad, s.ad AS masa, t.ad AS is_ad, o.sifaris_id AS kod
+    $rows = d_rows($c, "SELECT g.id, g.user_id, g.stansiya_id, g.tapshiriq_id, g.tip, g.metn, g.created_at, u.login AS ad0, s.ad AS masa, t.ad AS is_ad, o.sifaris_id AS kod
         FROM sex_cagiris g LEFT JOIN users u ON u.id=g.user_id LEFT JOIN stansiyalar s ON s.id=g.stansiya_id LEFT JOIN sifaris_tapshiriq t ON t.id=g.tapshiriq_id LEFT JOIN sifarisler o ON o.id=t.sifaris_id
         WHERE g.ack_at IS NULL AND g.created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE) AND (g.tapshiriq_id=0 OR t.status IS NULL OR t.status<>'bitdi') ORDER BY g.id DESC LIMIT 12");
-    foreach ($rows as &$r) { $r['ad'] = (string)($r['ad'] ?? '?'); $r['masa'] = (string)($r['masa'] ?? ''); $r['say'] = sx_say($r['ad'], $r['masa']); }
+    $nm = usr_names($c);
+    foreach ($rows as &$r) { $r['ad'] = (string)($nm[(int)$r['user_id']] ?? $r['ad0'] ?? '?'); $r['masa'] = (string)($r['masa'] ?? ''); $r['say'] = sx_say($r['ad'], $r['masa']); }
     return $rows;
+}
+
+/** İşçinin görünən adı (users.gorunen_ad, məs. «Fərid»); boşdursa login. Sütun yoxdursa yaradılır. Qaytarır [id => ad]. */
+function usr_names(mysqli $c): array {
+    static $m = null; if ($m !== null) return $m;
+    if (!d_col($c, 'users', 'gorunen_ad')) @$c->query("ALTER TABLE users ADD COLUMN gorunen_ad VARCHAR(60) NULL");
+    $m = []; $has = d_col($c, 'users', 'gorunen_ad');
+    foreach (d_rows($c, 'SELECT id, login' . ($has ? ', gorunen_ad' : '') . ' FROM users') as $r) { $g = $has ? trim((string)($r['gorunen_ad'] ?? '')) : ''; $m[(int)$r['id']] = $g !== '' ? $g : (string)$r['login']; }
+    return $m;
 }
