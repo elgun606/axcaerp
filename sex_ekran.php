@@ -26,9 +26,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ack'])) { sx_
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0b1220;color:#e5ecf6;display:flex;flex-direction:column;overflow:hidden}
-header{display:flex;align-items:center;gap:16px;padding:8px 22px;background:#111a2e;border-bottom:1px solid #1f2b45;flex:none}
+header{display:flex;align-items:center;gap:16px;padding:6px 22px;background:#0b1220;flex:none}
 header h1{margin:0;font-size:26px}.sp{flex:1}#clk{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
-#snd{border:0;border-radius:12px;padding:10px 18px;font-size:17px;font-weight:700;cursor:pointer;background:#f59e0b;color:#1a1200}#snd.on{background:#14532d;color:#bbf7d0}
+#snd{border:0;border-radius:10px;padding:4px 10px;font-size:16px;opacity:.6;font-weight:700;cursor:pointer;background:#f59e0b;color:#1a1200}#snd.on{background:#14532d;color:#bbf7d0}
 main{flex:1;min-height:0;padding:14px 22px;display:flex;flex-direction:column;gap:12px}
 .call{display:flex;align-items:center;gap:26px;background:#14213d;border:3px solid #3b82f6;border-radius:22px;padding:14px 28px;cursor:pointer;animation:pulse 1.4s infinite}
 .call .nm{font-size:48px;font-weight:800;line-height:1.05}.call .arr{font-size:54px;color:#60a5fa}.call .ms{font-size:46px;font-weight:700;color:#fde68a}
@@ -43,7 +43,7 @@ main{flex:1;min-height:0;padding:14px 22px;display:flex;flex-direction:column;ga
 #veil{position:fixed;inset:0;background:rgba(5,10,20,.92);display:grid;place-items:center;z-index:9;text-align:center}
 #veil button{font-size:30px;font-weight:800;padding:26px 48px;border:0;border-radius:20px;background:#f59e0b;color:#1a1200;cursor:pointer}#veil p{color:#94a3b8;font-size:18px;margin-top:18px}
 </style></head><body>
-<header><h1>🔔 Sex ekranı</h1><span class="sp"></span><button id="snd" type="button">🔊 Səs: söndürülüb</button><span id="clk"></span></header>
+<header><span class="sp"></span><button id="snd" type="button" title="Səs">🔇</button><span id="clk"></span></header>
 <main><div id="m" style="display:flex;flex-direction:column;gap:12px;flex:none;max-height:38vh;overflow:auto"></div><div id="bd" style="display:none"></div></main>
 <div id="veil"><div><button type="button" id="go">🔊 Səsi aktiv et</button><p>Brauzer səsi yalnız bir toxunuşdan sonra icazə verir. Ekranı bir dəfə basın.</p></div></div>
 <script>
@@ -54,8 +54,8 @@ if('speechSynthesis' in window){pick();speechSynthesis.onvoiceschanged=pick}
 function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[880,1175,880].forEach((f,i)=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=f;o.type='sine';o.connect(g);g.connect(a.destination);const t=a.currentTime+i*.22;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.start(t);o.stop(t+.22)})}catch(e){}}
 function phrase(c){const tr=/^tr/i.test(lang),m=(c.masa||'').replace(/\s*masas[ıi]\s*$/i,'').trim(),n=c.ad.charAt(0).toUpperCase()+c.ad.slice(1);if(tr)return m?n+', '+m+' masasına yaklaşın.':n+', lütfen yaklaşın.';return m?n+', '+m+' masasına yaxınlaş.':n+', yaxınlaşın.'}
 function speak(t,rep){if(!sound)return;beep();if(!('speechSynthesis' in window))return;setTimeout(()=>{for(let i=0;i<(rep||1);i++){const u=new SpeechSynthesisUtterance(t);u.lang=lang;if(voice)u.voice=voice;u.rate=.92;u.volume=1;speechSynthesis.speak(u)}},800)}
-function unlock(){sound=true;$('#veil').style.display='none';$('#snd').className='on';$('#snd').textContent='🔊 Səs: aktiv';speak(/^tr/i.test(lang)?'Atölye ekranı hazır':'Sex ekranı hazırdır',1)}
-const $=s=>document.querySelector(s);$('#go').onclick=unlock;$('#snd').onclick=()=>{if(sound){sound=false;speechSynthesis.cancel();$('#snd').className='';$('#snd').textContent='🔊 Səs: söndürülüb'}else unlock()};
+function unlock(){sound=true;$('#veil').style.display='none';$('#snd').className='on';$('#snd').textContent='🔊';speak(/^tr/i.test(lang)?'Atölye ekranı hazır':'Sex ekranı hazırdır',1)}
+const $=s=>document.querySelector(s);$('#go').onclick=unlock;$('#snd').onclick=()=>{if(sound){sound=false;speechSynthesis.cancel();$('#snd').className='';$('#snd').textContent='🔇'}else unlock()};
 function clock(){const d=new Date();$('#clk').textContent=d.toLocaleTimeString('az',{hour:'2-digit',minute:'2-digit'})}clock();setInterval(clock,15000);
 function render(calls){const m=$('#m');if(!calls.length){m.innerHTML='';return}
  m.innerHTML=calls.map(c=>'<div class="call" data-id="'+c.id+'"><div><div class="nm">'+esc(c.ad)+'</div></div><div class="arr">→</div><div><div class="ms">'+esc(c.masa||'Sex')+'</div><div class="sub">'+esc(c.is?c.is+(c.kod?' · sifariş '+c.kod:''):c.metn)+'</div></div><div class="tm">'+esc(c.vaxt)+'<b>toxunun: gəldi</b></div></div>').join('');

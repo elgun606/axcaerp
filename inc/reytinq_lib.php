@@ -39,7 +39,7 @@ function rt_candidates(mysqli $c, string $ym): array {
         . " OR u.id IN (SELECT icraci FROM sifaris_tapshiriq WHERE icraci IS NOT NULL AND created_at > DATE_SUB(NOW(), INTERVAL 120 DAY))"
         . " OR EXISTS (SELECT 1 FROM sifaris_tapshiriq t WHERE t.created_at > DATE_SUB(NOW(), INTERVAL 120 DAY) AND (FIND_IN_SET(u.id, REPLACE(t.usta_ids,' ','')) OR FIND_IN_SET(u.id, REPLACE(IFNULL(t.komek_ids,''),' ',''))))";
     foreach (d_rows($c, 'SELECT u.id, u.login' . ($rol ? ', u.rol' : ", '' AS rol") . ($hid ? ', u.reytinq_gizli AS gz' : ', 0 AS gz') . " FROM users u WHERE ($cond) ORDER BY u.login") as $r) {
-        if (in_array(strtolower((string)$r['rol']), ['admin', 'superadmin'], true)) continue;
+        if (preg_match('/admin|r[əe]is|çatdır|catdir|sürücü|surucu|müdir|mudir|menecer|manager/iu', (string)$r['rol'])) continue; // işçi olmayan rollar reytinqə düşmür
         $out[(int)$r['id']] = $r + ['hidden' => (int)$r['gz'] === 1];
     }
     return $out;
