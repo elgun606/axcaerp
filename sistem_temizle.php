@@ -16,7 +16,7 @@ $PLAN = [
     'Sifarişlər və istehsalat' => ['sifarisler' => 'del', 'sifaris_tapshiriq' => 'del', 'sifaris_aksesuar' => 'del', 'sifaris_eta' => 'del', 'sifaris_muqavile' => 'del', 'sifaris_sekiller' => 'del',
         'sifaris_hesabat_bolmeleri' => 'del', 'sifaris_sikayet' => 'del', 'product_reservations' => 'del', 'is_emri' => 'del', 'is_emri_detallar' => 'del', 'is_emri_problem' => 'del', 'hesabatlar' => 'del',
         'kenar_is' => 'del', 'kenar_is_detal' => 'del', 'mdf_kesim_baslik' => 'del', 'mdf_kesim_detallar' => 'del', 'catdirilma_reys' => 'del', 'catdirilma_setir' => 'del', 'surucu_isler' => 'del',
-        'surucu_mal' => 'del', 'sex_cagiris' => 'del', 'musteri_ball' => 'del', 'admin_notifications' => 'del'],
+        'surucu_mal' => 'del', 'surucu_hesab' => 'del', 'sex_cagiris' => 'del', 'musteri_ball' => 'del', 'admin_notifications' => 'del'],
     'Xərclər və nisyələr' => ['gunluk_xercler' => 'del'],
     'Hazır məhsullar (siyahı, qalıq, tarixçə)' => ['product_stock' => 'del', 'product_history' => 'del', 'products' => 'del'],
     'Maya dəyəri: sabit aylıq xərclər (icarə, kommunal...) — yalnız qutunu işarələsəniz' => ['maya_sabit' => 'del'],
