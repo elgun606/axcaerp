@@ -22,4 +22,7 @@ return [
     'TG_WEBHOOK_SECRET' => '',
     'TG_ADMIN_CHAT_ID' => '',
     'TG_USER_ID' => '',
+    // Fabrikin koordinatı (xəritə və məsafə üçün): Google Maps-dan sağ klik ilə götürün
+    'FABRIK_LAT' => '',
+    'FABRIK_LNG' => '',
 ];

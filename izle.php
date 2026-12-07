@@ -11,6 +11,7 @@ require_once __DIR__ . '/inc/muqavile_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
 require_once __DIR__ . '/inc/sikayet_lib.php';
 require_once __DIR__ . '/inc/chat_lib.php';
+require_once __DIR__ . '/inc/konum_lib.php';
 
 function ih($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 header('X-Robots-Tag: noindex, nofollow');
