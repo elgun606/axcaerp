@@ -64,7 +64,9 @@ textarea:focus{border-color:#2563eb;background:#fff}
 <div id="msgs"></div>
 <div class="sug" id="sug"></div>
 <div id="chips">
+  <button>Gündəlik xülasə ver</button>
   <button>Bugün çatdırılmalı sifarişlər hansılardır?</button>
+  <button>Borclu müştərilər kimlərdir?</button>
   <button>Kənardan nə almaq lazımdır?</button>
   <button>Bu gün kim işdədir?</button>
 </div>

@@ -10,7 +10,7 @@ require_once __DIR__ . '/dash_lib.php';
 function st_f($v): float { return (float)str_replace([' ', ','], ['', '.'], trim((string)$v)); }
 function st_n(float $n): string { return number_format($n, 2, '.', ' '); }
 
-function st_ensure(mysqli $c): void {
+function sat_ensure(mysqli $c): void {
     static $done = false; if ($done) return; $done = true;
     $c->query("CREATE TABLE IF NOT EXISTS satis_manual (
         id INT AUTO_INCREMENT PRIMARY KEY, tarix DATE NOT NULL, saat TIME NULL, musteri_adi VARCHAR(190) DEFAULT NULL, telefon VARCHAR(50) DEFAULT NULL,

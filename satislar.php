@@ -5,7 +5,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/satis_lib.php';
-st_ensure($conn);
+sat_ensure($conn);
 
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $methods = ['Nağd', 'Kart', 'Köçürmə', 'Digər'];

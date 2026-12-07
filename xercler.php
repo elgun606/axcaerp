@@ -6,7 +6,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/xerc_lib.php';
 require_once __DIR__ . '/inc/satis_lib.php';
-xr_ensure($conn); st_ensure($conn); an_ensure($conn);
+xr_ensure($conn); sat_ensure($conn); an_ensure($conn);
 
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $flash = $_SESSION['xr_flash'] ?? null; unset($_SESSION['xr_flash']);
