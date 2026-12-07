@@ -222,7 +222,8 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
         <small><span class="pill" style="background:<?= $run ? '#1d4f9a' : '#7a3a10' ?>"><?= $run ? 'İcrada' : 'Sırası çatıb' ?></span>
           <?php if ($ps): ?><span class="pill" style="background:<?= axca_h($ps['color']) ?>"><i class="bi <?= axca_h($ps['icon']) ?>"></i> <?= (int)$ps['no'] ?>/<?= (int)$ps['total'] ?> · <?= axca_h($ps['label']) ?></span><?php endif; ?>
           <?php if ($run): ?> · <?= axca_h(o_dt((string)$t['baslama'])) ?> başladı<?= (int)$t['icraci'] > 0 ? ' · ' . axca_h($users[(int)$t['icraci']]['login'] ?? '') : '' ?>
-          <?= $nm > 0 ? ' · <span style="color:var(--mut)">adətən ~' . axca_h(ie_dur($nm)) . '</span>' : '' ?><?php endif; ?></small></div>
+          <?= $nm > 0 ? ' · <span style="color:var(--mut)">adətən ~' . axca_h(ie_dur($nm)) . '</span>' : '' ?><?php endif; ?>
+          <?php foreach (tk_komek($t) as $kid): ?> <span class="pill" style="background:#0f766e">🤝 <?= axca_h($users[$kid]['login'] ?? ('#' . $kid)) ?> · köməkçi</span><?php endforeach; ?></small></div>
       <?php if ($run): ?><div class="bigt tkT <?= $late ? 'late' : '' ?>" data-t0="<?= (int)strtotime((string)$t['baslama']) ?>" data-nm="<?= (int)$nm ?>" title="İşə başlayandan keçən vaxt"><?= gmdate('H:i:s', min($el, 359999)) ?></div><?php endif; ?>
       <?php $inCheck = (bool)array_filter($revs[(int)$t['id']] ?? [], fn($x) => $x['status'] === 'yoxlama'); ?>
       <?php if ($inCheck): ?><span class="pill" style="background:#3a2a10;color:#fcd9a0;border:1px solid #7a5a1f;font-size:14px;padding:8px 16px">⬆ Əvvəl yuxarıdakı səhvi yoxlayın</span><?php else: ?>
