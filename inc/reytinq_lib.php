@@ -3,14 +3,14 @@ declare(strict_types=1);
 /**
  * inc/reytinq_lib.php - Ustaların aylıq reytinqi və mükafatı.
  * 100 bal = 4 kateqoriya x 25%: İŞ (bitirdiyi tapşırıq, köməkçi yarım say), DAVAMİYYƏT (gəlmə/gecikmə), SƏHVSİZLİK (təsdiqlənmiş səhvlər),
- *   QURAŞDIRMA (admin həftəlik 0-100 qiymət verir; ayın həftələrinin ortası).
+ *   QURAŞDIRMA (admin hər gün 0-100 qiymət verir; ayın günlərinin ortası).
  */
 require_once __DIR__ . '/maas_lib.php';
 require_once __DIR__ . '/tasks_lib.php';
 
 function rt_ensure(mysqli $c): bool {
     static $d = null; if ($d !== null) return $d;
-    $a = $c->query("CREATE TABLE IF NOT EXISTS usta_qurasdirma (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, hefte DATE NOT NULL, bal INT NOT NULL, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, UNIQUE KEY u (user_id, hefte)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $a = $c->query("CREATE TABLE IF NOT EXISTS usta_qurasdirma (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, hefte DATE NOT NULL COMMENT 'qiymət günü', bal INT NOT NULL, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, UNIQUE KEY u (user_id, hefte)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $a = $a && $c->query("CREATE TABLE IF NOT EXISTS usta_bal (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, ym CHAR(7) NOT NULL, bal INT NOT NULL, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, KEY(ym, user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $b = $c->query("CREATE TABLE IF NOT EXISTS usta_mukafat (id INT AUTO_INCREMENT PRIMARY KEY, ym CHAR(7) NOT NULL, nov VARCHAR(12) NOT NULL, user_id INT NOT NULL, mebleg DECIMAL(10,2) NOT NULL DEFAULT 0, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, UNIQUE KEY u (ym, nov)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     return $d = (bool)($a && $b);
@@ -31,13 +31,28 @@ function rt_board(mysqli $c, bool $fresh = false): array {
     $o = ['ym' => $ym, 'rows' => array_slice($rows, 0, 15), 'win' => $win, 'at' => date('H:i')]; @file_put_contents($f, json_encode($o, JSON_UNESCAPED_UNICODE)); return $o;
 }
 
+/** Reytinqdə iştirak edən işçilər: maaş cədvəlində olanlar, rolu «usta» olanlar, son 120 gündə tapşırığı olanlar (admin və gizlədilənlər xaric). */
+function rt_candidates(mysqli $c, string $ym): array {
+    if (!d_col($c, 'users', 'reytinq_gizli')) @$c->query("ALTER TABLE users ADD COLUMN reytinq_gizli TINYINT(1) NOT NULL DEFAULT 0");
+    $hid = d_col($c, 'users', 'reytinq_gizli'); $rol = d_col($c, 'users', 'rol'); $out = [];
+    $cond = "u.id IN (SELECT user_id FROM isci_maas)" . ($rol ? " OR LOWER(u.rol) LIKE '%usta%'" : '')
+        . " OR u.id IN (SELECT icraci FROM sifaris_tapshiriq WHERE icraci IS NOT NULL AND created_at > DATE_SUB(NOW(), INTERVAL 120 DAY))"
+        . " OR EXISTS (SELECT 1 FROM sifaris_tapshiriq t WHERE t.created_at > DATE_SUB(NOW(), INTERVAL 120 DAY) AND (FIND_IN_SET(u.id, REPLACE(t.usta_ids,' ','')) OR FIND_IN_SET(u.id, REPLACE(IFNULL(t.komek_ids,''),' ',''))))";
+    foreach (d_rows($c, 'SELECT u.id, u.login' . ($rol ? ', u.rol' : ", '' AS rol") . ($hid ? ', u.reytinq_gizli AS gz' : ', 0 AS gz') . " FROM users u WHERE ($cond) ORDER BY u.login") as $r) {
+        if (in_array(strtolower((string)$r['rol']), ['admin', 'superadmin'], true)) continue;
+        $out[(int)$r['id']] = $r + ['hidden' => (int)$r['gz'] === 1];
+    }
+    return $out;
+}
+
 function rt_calc(mysqli $c, string $ym): array {
     rt_ensure($c); mz_ensure($c);
     if (!preg_match('/^\d{4}-\d{2}$/', $ym)) $ym = date('Y-m');
     $a = $ym . '-01 00:00:00'; $b = date('Y-m-t', strtotime($ym . '-01')) . ' 23:59:59';
     $users = tk_users($c); $nm = usr_names($c); $cal = mz_calendar($c, $ym); $rows = [];
-    foreach (mz_workers($c, $ym) as $id => $w) {
-        if (in_array(strtolower((string)($w['rol'] ?? '')), ['admin', 'superadmin'], true)) continue;
+    $hiddenN = 0;
+    foreach (rt_candidates($c, $ym) as $id => $w) {
+        if ($w['hidden']) { $hiddenN++; continue; }
         $rows[$id] = ['id' => $id, 'ad' => (string)($nm[$id] ?? $users[$id]['login'] ?? $w['login']), 'done' => 0, 'help' => 0, 'hours' => 0.0, 'err' => 0, 'errp' => 0, 'gelen' => 0, 'gelmeyen' => 0, 'gec' => 0, 'hasAtt' => false, 'qur' => null, 'qurN' => 0];
     }
     /* bitən tapşırıqlar */
@@ -51,7 +66,7 @@ function rt_calc(mysqli $c, string $ym): array {
         $u = (int)$e['sehv_user']; if (!isset($rows[$u])) continue;
         $rows[$u]['err'] += (int)$e['n']; $rows[$u]['errp'] += (int)$e['n'] * ([1 => 1, 2 => 2, 3 => 4][(int)$e['ciddilik']] ?? 1);
     }
-    /* quraşdırma: ayın həftələri (bazar ertəsi tarixi həmin aydadır) üzrə admin qiymətlərinin ortası */
+    /* quraşdırma: ayın qiymət verilmiş günləri üzrə admin qiymətlərinin ortası */
     foreach (d_rows($c, "SELECT user_id, AVG(bal) a, COUNT(*) n FROM usta_qurasdirma WHERE hefte BETWEEN '" . substr($a, 0, 10) . "' AND '" . substr($b, 0, 10) . "' GROUP BY user_id") as $m) if (isset($rows[(int)$m['user_id']])) { $rows[(int)$m['user_id']]['qur'] = round((float)$m['a'], 1); $rows[(int)$m['user_id']]['qurN'] = (int)$m['n']; }
     /* davamiyyət */
     foreach ($rows as $id => &$r) {
@@ -82,5 +97,5 @@ function rt_calc(mysqli $c, string $ym): array {
     };
     $win = ['usta' => $best('total', ['eff']), 'is' => $best('eff', ['s_seh']), 'mes' => $best('s_mes', ['eff']), 'sehvsiz' => $best('s_seh', ['eff'])];
     uasort($rows, fn($x, $y) => [$y['total'], $y['eff']] <=> [$x['total'], $x['eff']]);
-    return ['rows' => $rows, 'win' => array_filter($win), 'min' => $min, 'ym' => $ym];
+    return ['rows' => $rows, 'win' => array_filter($win), 'min' => $min, 'ym' => $ym, 'hidden' => $hiddenN];
 }
