@@ -107,7 +107,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 't
             $n = tk_create_for_order($conn, $id, $kids0);
             $_SESSION['bax_flash'] = ['task', $n > 0 ? $n . ' iş əmri yaradıldı.' : 'Bu kateqoriyalar üçün iş əmri şablonu yoxdur (Kateqoriyalar bölməsində əlavə edin).'];
         } else {
-            $_SESSION['bax_flash'] = ['task', tk_action($conn, (int)($_POST['tid'] ?? 0), (string)($_POST['act'] ?? ''), (int)($_SESSION['user_id'] ?? 0), true, ['roles' => (array)($_POST['rollar'] ?? []), 'users' => (array)($_POST['usta'] ?? [])])[1]];
+            $_SESSION['bax_flash'] = ['task', tk_action($conn, (int)($_POST['tid'] ?? 0), (string)($_POST['act'] ?? ''), (int)($_SESSION['user_id'] ?? 0), true, ['roles' => (array)($_POST['rollar'] ?? []), 'users' => (array)($_POST['usta'] ?? []), 'user' => (int)($_POST['user'] ?? 0)])[1]];
         }
         header('Location: sifaris_bax.php?id=' . $id); exit;
     }
@@ -500,7 +500,13 @@ axca_layout_start('Sifariş ' . $code, 'orders');
           <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="assign"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
             <div class="chips"><?php foreach ($tkRoles as $rn => $rl): if (empty($tkHold[$rn]) && !in_array($rn, $tR, true)) continue; ?><label class="chipcb"><input type="checkbox" name="rollar[]" value="<?= axca_h($rl) ?>" <?= in_array($rn, $tR, true) ? 'checked' : '' ?>><span><?= axca_h($rl) ?></span></label><?php endforeach; ?></div>
             <div class="chips" style="margin-top:6px"><?php foreach ($tkUsers as $uid2 => $u2): ?><label class="chipcb"><input type="checkbox" name="usta[]" value="<?= $uid2 ?>" <?= in_array($uid2, $tU, true) ? 'checked' : '' ?>><span><?= axca_h($u2['login']) ?></span></label><?php endforeach; ?></div>
-            <button class="btn" type="submit" style="margin-top:8px"><i class="bi bi-check2"></i> Saxla</button></form></details>
+            <button class="btn" type="submit" style="margin-top:8px"><i class="bi bi-check2"></i> Saxla</button></form>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)"><b style="font-size:13px">🤝 Köməkçi işçilər (eyni işdə birgə işləyirlər)</b>
+            <div style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap"><?php $tK = tk_komek($t); foreach ($tK as $ku): ?><span class="pill" style="background:#e8f7ee;color:#166534"><?= axca_h($tkUsers[$ku]['login'] ?? ('#' . $ku)) ?>
+              <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline;margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="komek_del"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>"><input type="hidden" name="user" value="<?= $ku ?>"><button type="submit" style="background:none;border:0;cursor:pointer;color:#b91c1c;font-weight:700" title="Çıxar">×</button></form></span><?php endforeach; if (!$tK) echo '<span class="muted" style="font-size:12px">Yoxdur</span>'; ?></div>
+            <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="task"><input type="hidden" name="act" value="komek_add"><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
+              <div class="chips"><?php $presB = st_present_today($conn); $ordB = $tkUsers; uksort($ordB, fn($a, $b) => (isset($presB[$b]) <=> isset($presB[$a])) ?: strcasecmp($tkUsers[$a]['login'], $tkUsers[$b]['login'])); foreach ($ordB as $uk => $uv): if (in_array($uk, $tK, true)) continue; ?><label class="chipcb"><input type="checkbox" name="usta[]" value="<?= $uk ?>"><span><?= isset($presB[$uk]) ? '🟢 ' : '' ?><?= axca_h($uv['login']) ?></span></label><?php endforeach; ?></div>
+              <button class="btn ghost" type="submit" style="margin-top:6px">＋ Köməkçi əlavə et</button></form></div></details>
         <?php endif; ?>
       <?php endforeach; ?>
     <?php endif; ?>

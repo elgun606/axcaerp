@@ -49,7 +49,7 @@ function tk_ensure(mysqli $c): bool {
         KEY s (sifaris_id), KEY st (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     // əvvəlki versiyada yaranmış cədvəllərə yeni sütunları əlavə et
-    foreach ([['kateqoriya_is_emrleri', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'icraci', 'INT NULL'], ['kateqoriya_is_emrleri', 'stansiya_id', 'INT NOT NULL DEFAULT 0'], ['sifaris_tapshiriq', 'stansiya_id', 'INT NOT NULL DEFAULT 0'], ['kateqoriya_is_emrleri', 'qrup', "VARCHAR(40) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'qrup', "VARCHAR(40) NOT NULL DEFAULT ''"]] as [$t, $col, $def]) {
+    foreach ([['kateqoriya_is_emrleri', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'rollar', "VARCHAR(255) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'icraci', 'INT NULL'], ['sifaris_tapshiriq', 'komek_ids', "VARCHAR(255) NOT NULL DEFAULT ''"], ['kateqoriya_is_emrleri', 'stansiya_id', 'INT NOT NULL DEFAULT 0'], ['sifaris_tapshiriq', 'stansiya_id', 'INT NOT NULL DEFAULT 0'], ['kateqoriya_is_emrleri', 'qrup', "VARCHAR(40) NOT NULL DEFAULT ''"], ['sifaris_tapshiriq', 'qrup', "VARCHAR(40) NOT NULL DEFAULT ''"]] as [$t, $col, $def]) {
         $q = $c->query("SHOW COLUMNS FROM `$t` LIKE '$col'");
         if ($q && $q->num_rows === 0) $c->query("ALTER TABLE `$t` ADD COLUMN `$col` $def");
     }
@@ -412,9 +412,20 @@ function tk_advance_core(mysqli $c, int $orderId, bool $announceWaiting = false)
 }
 
 /** Staff həmişə bacarır. Digərləri: konkret seçilibsə və ya tapşırığın rollarından birinə sahibdirsə. */
+/** Sex rəisi rolu varmı (admin təyinatı kimi işçi təyin edə bilən rəhbər). */
+function tk_is_lead(mysqli $c, int $uid): bool {
+    static $m = [];
+    if (!isset($m[$uid])) { $m[$uid] = false; foreach (tk_user_roles($c, $uid) as $r) if (in_array($r, ['sex rəisi', 'sex reisi', 'sexin rəisi'], true)) $m[$uid] = true; }
+    return $m[$uid];
+}
+/** Admin və ya sex rəisi: tapşırığa işçi əlavə/çıxara bilər. */
+function tk_can_manage(mysqli $c, int $uid, bool $isStaff): bool { return $isStaff || tk_is_lead($c, $uid); }
+function tk_komek(array $task): array { return array_values(array_filter(array_map('intval', explode(',', (string)($task['komek_ids'] ?? ''))))); }
+
 function tk_can_act(mysqli $c, array $task, int $userId, bool $isStaff): bool {
     if ($isStaff) return true;
     if (in_array($userId, array_map('intval', explode(',', (string)$task['usta_ids'])), true)) return true;
+    if (in_array($userId, tk_komek($task), true)) return true;
     if ((int)($task['stansiya_id'] ?? 0) > 0 && st_user_ok($c, (int)$task['stansiya_id'], $userId)) return true;
     $need = tk_roles_unpack((string)($task['rollar'] ?? ''));
     return $need && array_intersect($need, tk_user_roles($c, $userId));
@@ -422,7 +433,7 @@ function tk_can_act(mysqli $c, array $task, int $userId, bool $isStaff): bool {
 
 /** SQL şərti: bu istifadəçiyə aid tapşırıqlar (cədvəl alias-ı $a). */
 function tk_visible_sql(mysqli $c, int $userId, string $a = 't'): string {
-    $conds = ["FIND_IN_SET($userId, REPLACE($a.usta_ids,' ',''))"];
+    $conds = ["FIND_IN_SET($userId, REPLACE($a.usta_ids,' ',''))", "FIND_IN_SET($userId, REPLACE($a.komek_ids,' ',''))"];
     foreach (tk_user_roles($c, $userId) as $r) $conds[] = "$a.rollar LIKE '%|" . str_replace(['\\', '%', '_', "'"], ['\\\\', '\\%', '\\_', "''"], $c->real_escape_string($r)) . "|%'";
     if ($sts = st_for_user($c, $userId)) $conds[] = "$a.stansiya_id IN (" . implode(',', $sts) . ')';
     return '(' . implode(' OR ', $conds) . ')';
@@ -436,7 +447,8 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
     if (!tk_ensure($c)) return [false, 'Cədvəl yoxdur.'];
     $t = d_one($c, "SELECT * FROM sifaris_tapshiriq WHERE id=$taskId LIMIT 1");
     if (!$t) return [false, 'Tapşırıq tapılmadı.'];
-    if (!tk_can_act($c, $t, $userId, $isStaff)) return [false, 'Bu tapşırıq sizə aid deyil.'];
+    $mgr = tk_can_manage($c, $userId, $isStaff);
+    if (!tk_can_act($c, $t, $userId, $isStaff) && !($mgr && in_array($act, ['komek_add', 'komek_del', 'assign'], true))) return [false, 'Bu tapşırıq sizə aid deyil.'];
     $oid = (int)$t['sifaris_id']; $icraci = (int)($t['icraci'] ?? 0);
     if ($act === 'start') {
         if ($t['status'] === 'gozleyir') return [false, 'Əvvəlki mərhələ hələ bitməyib, sıra gözləyin.'];
@@ -448,7 +460,7 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
     if ($act === 'finish') {
         if ($t['status'] === 'gozleyir') return [false, 'Əvvəlki mərhələ hələ bitməyib.'];
         if ($t['status'] === 'bitdi') return [false, 'Artıq bitib.'];
-        if ($icraci > 0 && $icraci !== $userId && !$isStaff) return [false, 'Bu tapşırığı başqası icra edir.'];
+        if ($icraci > 0 && $icraci !== $userId && !$mgr && !in_array($userId, tk_komek($t), true)) return [false, 'Bu tapşırığı başqası icra edir.'];
         if (tk_prob_table($c) && d_one($c, "SELECT id FROM is_emri_problem WHERE hedef_id=$taskId AND status='yoxlama' LIMIT 1")) return [false, 'Növbəti mərhələ qüsur bildirib. Əvvəl yoxlayın: «Qüsur doğrudur» və ya «Qüsur yoxdur» seçin.'];
         $c->query("UPDATE sifaris_tapshiriq SET status='bitdi', bitme=NOW(), baslama=COALESCE(baslama, NOW()), icraci=COALESCE(icraci, $userId), bitirdi_user=$userId WHERE id=$taskId");
         /* düzəldilmiş (qüsuru təsdiqlənmiş) mərhələ bitdi: problem həll olunur, hold açılır, iş bildirən mərhələyə qayıdır */
@@ -458,7 +470,24 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
         tk_advance($c, $oid);
         return [true, 'Tapşırıq bitdi: ' . $t['ad']];
     }
-    if (!$isStaff) return [false, 'Əməliyyat tanınmadı.'];
+    if ($act === 'komek_add' || $act === 'komek_del') {
+        if (!$mgr) return [false, 'Köməkçi təyin etmək yalnız admin və sex rəisi üçündür.'];
+        if ($t['status'] === 'bitdi') return [false, 'Bitmiş tapşırığa işçi əlavə olunmur.'];
+        $cur = tk_komek($t); $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$oid")['sifaris_id'] ?? $oid);
+        if ($act === 'komek_del') {
+            $u = (int)($opt['user'] ?? 0); $cur = array_values(array_diff($cur, [$u]));
+            $c->query("UPDATE sifaris_tapshiriq SET komek_ids='" . implode(',', $cur) . "' WHERE id=$taskId");
+            return [true, 'Köməkçi çıxarıldı.'];
+        }
+        $all = tk_users($c); $main = array_map('intval', explode(',', (string)$t['usta_ids'])); $add = [];
+        foreach (array_unique(array_map('intval', (array)($opt['users'] ?? []))) as $u) if ($u > 0 && isset($all[$u]) && !in_array($u, $cur, true) && $u !== $icraci) $add[] = $u;
+        if (!$add) return [false, 'İşçi seçin (artıq əlavə olunmuşlar təkrar əlavə edilmir).'];
+        $cur = array_slice(array_merge($cur, $add), 0, 20);
+        $c->query("UPDATE sifaris_tapshiriq SET komek_ids='" . implode(',', $cur) . "' WHERE id=$taskId");
+        tk_notify_ids($c, $add, 'Köməkçi kimi təyin olundunuz: ' . $t['ad'], "Sifariş $code üçün «" . $t['ad'] . "» işində iştirak edəcəksiniz.");
+        return [true, implode(', ', array_map(fn($u) => $all[$u]['login'], $add)) . ' köməkçi kimi əlavə olundu: ' . $t['ad']];
+    }
+    if (!$isStaff && !($act === 'assign' && $mgr)) return [false, 'Əməliyyat tanınmadı.'];
     if ($act === 'force') {
         if ($t['status'] !== 'gozleyir') return [false, 'Tapşırıq artıq aktivdir.'];
         $c->query("UPDATE sifaris_tapshiriq SET status='aktiv' WHERE id=$taskId");

@@ -10,8 +10,9 @@ require_once __DIR__ . '/inc/muqavile_lib.php';
 
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $isStaff = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
-$all = $isStaff && !empty($_GET['hamisi']);
-$ready = tk_ensure($conn); if ($ready) { tk_backfill_kenar($conn); mq_heal($conn); }
+$ready = tk_ensure($conn);
+$mgr = tk_can_manage($conn, $uid, $isStaff); $GLOBALS['MGR'] = $mgr;
+$all = $mgr && !empty($_GET['hamisi']); if ($ready) { tk_backfill_kenar($conn); mq_heal($conn); }
 $msg = $_SESSION['tk_flash'] ?? null; unset($_SESSION['tk_flash']);
 
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -25,7 +26,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $_SESSION['tk_flash'] = ie_problem_review($conn, (int)($_POST['pid'] ?? 0), $uid, (string)($_POST['qerar'] ?? ''), (string)($_POST['qeyd'] ?? ''), $isStaff);
         } elseif ($act === 'resolve' && $isStaff) {
             $_SESSION['tk_flash'] = ie_problem_resolve($conn, (int)($_POST['pid'] ?? 0), $uid, (string)($_POST['qeyd'] ?? '')) ? [true, 'Problem həll olundu.'] : [false, 'Problem tapılmadı.'];
-        } else $_SESSION['tk_flash'] = tk_action($conn, $tid, $act, $uid, $isStaff);
+        } else $_SESSION['tk_flash'] = tk_action($conn, $tid, $act, $uid, $isStaff, ['users' => (array)($_POST['users'] ?? []), 'user' => (int)($_POST['user'] ?? 0)]);
         header('Location: tapshiriqlar.php' . ($all ? '?hamisi=1' : '') . (($_GET['sifaris'] ?? '') !== '' ? ($all ? '&' : '?') . 'sifaris=' . (int)$_GET['sifaris'] : '')); exit;
     }
 }
@@ -78,6 +79,20 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
       </div>
       <?php if (trim((string)$t['aciqlama']) !== ''): ?><div class="notes" style="margin-top:8px;max-height:110px;overflow:auto"><?= nl2br(axca_h($t['aciqlama'])) ?></div><?php endif; ?>
       <div class="muted" style="font-size:12px;margin-top:6px">Kimlərə: <?= axca_h(tk_target_label($users, $rolesAll, (string)$t['usta_ids'], (string)$t['rollar'], (int)($t['stansiya_id'] ?? 0) > 0 ? st_name($GLOBALS['conn'], (int)$t['stansiya_id']) : '')) ?><?php if ((int)($t['icraci'] ?? 0) > 0): ?> · İcraçı: <b><?= axca_h($users[(int)$t['icraci']]['login'] ?? '—') ?></b><?= (int)$t['icraci'] === $uid ? ' (siz)' : '' ?><?php endif; ?></div>
+      <?php $kmk = tk_komek($t); if ($kmk || ($GLOBALS['MGR'] && $t['status'] !== 'bitdi')): ?>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <?php if ((int)($t['icraci'] ?? 0) > 0): ?><span class="pill" style="background:#e0efff;color:#1757ac">👤 <?= axca_h($users[(int)$t['icraci']]['login'] ?? '—') ?> (icraçı)</span><?php endif; ?>
+        <?php foreach ($kmk as $ku): ?><span class="pill" style="background:#e8f7ee;color:#166534">🤝 <?= axca_h($users[$ku]['login'] ?? ('#' . $ku)) ?>
+          <?php if ($GLOBALS['MGR'] && $t['status'] !== 'bitdi'): ?><form method="post" style="display:inline;margin:0" onsubmit="return confirm('Köməkçi çıxarılsın?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>"><input type="hidden" name="act" value="komek_del"><input type="hidden" name="user" value="<?= $ku ?>"><button type="submit" style="background:none;border:0;cursor:pointer;color:#b91c1c;font-weight:700;padding:0 0 0 4px" title="Çıxar">×</button></form><?php endif; ?></span><?php endforeach; ?>
+        <?php if ($GLOBALS['MGR'] && $t['status'] !== 'bitdi'): $pres = st_present_today($GLOBALS['conn']); $has = array_merge($kmk, array_map('intval', explode(',', (string)$t['icraci']))); ?>
+        <details style="display:inline-block"><summary class="btn ghost" style="cursor:pointer;padding:4px 10px;font-size:13px;display:inline-block">＋ İşçi əlavə et</summary>
+          <form method="post" style="margin-top:6px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);min-width:240px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>"><input type="hidden" name="act" value="komek_add">
+            <div class="muted" style="font-size:12px;margin-bottom:4px">Bu işə birlikdə baxacaq işçiləri seçin (🟢 bu gün işdədir)</div>
+            <div class="chips" style="max-height:170px;overflow:auto"><?php $ord = $users; uksort($ord, fn($a, $b) => (isset($pres[$b]) <=> isset($pres[$a])) ?: strcasecmp($users[$a]['login'], $users[$b]['login'])); foreach ($ord as $uu => $ur): if (in_array($uu, $has, true)) continue; ?>
+              <label class="chipcb"><input type="checkbox" name="users[]" value="<?= $uu ?>"><span><?= isset($pres[$uu]) ? '🟢 ' : '' ?><?= axca_h($ur['login']) ?></span></label><?php endforeach; ?></div>
+            <button class="btn" type="submit" style="margin-top:8px">Əlavə et</button></form></details>
+        <?php endif; ?>
+      </div><?php endif; ?>
       <?php $inf = ie_order_info($GLOBALS['conn'], (int)$t['sifaris_id']); if ($inf['imgs'] || $inf['acc'] || $inf['istek'] !== '' || $inf['istifade'] !== ''): ?>
       <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;font-size:14px">📋 Təfərrüatlar<?= $inf['imgs'] ? ' · ' . count($inf['imgs']) . ' şəkil' : '' ?><?= $inf['acc'] ? ' · ' . count($inf['acc']) . ' aksesuar' : '' ?></summary>
         <?php if ($inf['imgs']): ?><div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0"><?php foreach ($inf['imgs'] as $im): $u = 'uploads/orders/' . rawurlencode($im); ?><a href="<?= axca_h($u) ?>" target="_blank" rel="noopener"><img src="<?= axca_h($u) ?>" alt="" loading="lazy" style="width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--border)"></a><?php endforeach; ?></div><?php endif; ?>
@@ -119,7 +134,7 @@ function tk_card(array $t, array $users, bool $isStaff, bool $all, string $wait 
       <form method="post" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
         <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
         <?php if ($t['status'] === 'aktiv'): ?><button class="btn" name="act" value="start" type="submit"><i class="bi bi-play-fill"></i> Başla</button><?php endif; ?>
-        <?php if (in_array($t['status'], ['aktiv', 'icrada'], true) && ((int)($t['icraci'] ?? 0) === 0 || (int)$t['icraci'] === $uid || $isStaff)): ?><button class="btn green" name="act" value="finish" type="submit" onclick="return confirm('Tapşırıq bitdi?')"><i class="bi bi-check2-circle"></i> Bitir</button><?php endif; ?>
+        <?php if (in_array($t['status'], ['aktiv', 'icrada'], true) && ((int)($t['icraci'] ?? 0) === 0 || (int)$t['icraci'] === $uid || $isStaff || in_array($uid, tk_komek($t), true) || !empty($GLOBALS['MGR']))): ?><button class="btn green" name="act" value="finish" type="submit" onclick="return confirm('Tapşırıq bitdi?')"><i class="bi bi-check2-circle"></i> Bitir</button><?php endif; ?>
         <?php if ($t['status'] === 'gozleyir' && $isStaff): ?><button class="btn ghost" name="act" value="force" type="submit"><i class="bi bi-lightning"></i> Sıranı gözləmədən aktiv et</button><?php endif; ?>
       </form>
       <?php endif; ?>
@@ -142,7 +157,7 @@ axca_layout_start('Tapşırıqlar', 'tapshiriq');
 <script>setInterval(function(){var n=Math.floor(Date.now()/1000);document.querySelectorAll('.tkT').forEach(function(e){var s=Math.max(0,n-(+e.dataset.t0)),m=Math.floor(s/60),h=Math.floor(m/60);var dd=Math.floor(h/24);e.textContent=dd>0?dd+' gün '+(h%24)+' saat '+(m%60)+' dəq':h>0?h+' saat '+(m%60)+' dəq':m+' dəq '+(s%60)+' san'})},1000);</script>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <h1 style="margin:0">Tapşırıqlarım</h1>
-  <?php if ($isStaff): ?><a class="btn ghost" style="margin-left:auto" href="tapshiriqlar.php<?= $all ? '' : '?hamisi=1' ?>"><?= $all ? 'Yalnız mənimkilər' : 'Bütün ustaların tapşırıqları' ?></a><?php endif; ?>
+  <?php if ($mgr): ?><a class="btn ghost" style="margin-left:auto" href="tapshiriqlar.php<?= $all ? '' : '?hamisi=1' ?>"><?= $all ? 'Yalnız mənimkilər' : 'Bütün ustaların tapşırıqları' ?></a><?php endif; ?>
 </div>
 <?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
 <?php if (!$ready): ?><div class="warn" style="margin-top:12px">Tapşırıq cədvəli yaradıla bilmədi.</div><?php endif; ?>
