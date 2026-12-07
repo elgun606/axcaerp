@@ -1,0 +1,68 @@
+<?php
+/**
+ * Telegram bot: yalnız bir admin söhbəti (TG_ADMIN_CHAT_ID) qəbul olunur. Mesajlar Asistentə (as_chat) gedir.
+ * Qısayollar mətni AI üçün tam təlimata çevirir. Açarlar config.local.php-də: TG_BOT_TOKEN, TG_WEBHOOK_SECRET, TG_ADMIN_CHAT_ID, TG_USER_ID.
+ */
+require_once __DIR__ . '/asist_lib.php';
+
+function tg_cfg(): array {
+    static $c = null; if ($c !== null) return $c;
+    $f = []; $p = dirname(__DIR__) . '/config.local.php';
+    if (is_file($p)) { $t = include $p; if (is_array($t)) $f = $t; }
+    $g = fn(string $k, string $def = '') => (string)($f[$k] ?? getenv('AXCA_' . $k) ?: $def);
+    return $c = ['token' => $g('TG_BOT_TOKEN'), 'secret' => $g('TG_WEBHOOK_SECRET'), 'chat' => $g('TG_ADMIN_CHAT_ID'), 'uid' => (int)$g('TG_USER_ID', '0')];
+}
+
+/** Telegram-a mətn göndərir (plain text, 4000 simvola qədər). */
+function tg_send(string $chatId, string $text): bool {
+    $cfg = tg_cfg(); if ($cfg['token'] === '') return false;
+    $text = mb_substr($text, 0, 4000);
+    $ch = curl_init('https://api.telegram.org/bot' . $cfg['token'] . '/sendMessage');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_POSTFIELDS => ['chat_id' => $chatId, 'text' => $text, 'disable_web_page_preview' => 'true']]);
+    $r = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    if ($r === false || $code !== 200) { error_log('tg_send HTTP ' . $code); return false; }
+    return true;
+}
+
+/** Qısayollar: komanda => [təsvir, AI-yə göndərilən təlimat ({arg} yerinə ilk arqument qoyulur)]. */
+function tg_shortcuts(): array {
+    return [
+        '/bugun'   => ['Bu günün qısa xülasəsi', 'Bu gün nə olub? Qısa xülasə ver: satış, təhvil, ödənişlər, gecikən işlər.'],
+        '/borc'    => ['Borclu müştəri və sürücülər', 'Borcu olan müştəriləri və sürücüləri göstər, ən böyük borcdan başla.'],
+        '/sifaris' => ['Sifariş haqqında məlumat: /sifaris KOD', 'Sifariş {arg} haqqında tam məlumat ver: status, məbləğ, ödəniş, qalıq borc.'],
+        '/odenis'  => ['Ödəniş yaz: /odenis KOD MƏBLƏĞ', 'Sifariş {arg} üçün ödəniş yaz (son arqument məbləğdir, AZN). Əvvəl sifarişi yoxla, sonra yaz.'],
+        '/xerc'    => ['Xərc yaz: /xerc MƏBLƏĞ TİP', 'Xərc yaz: {arg}. Məbləğ və tipi mesajdan çıxar, uyğun tipi tap.'],
+        '/tapsiriq' => ['Tapşırıq ver: /tapsiriq MƏTN', 'Bu tapşırığı yarat və uyğun işçiyə ver: {arg}'],
+        '/geri'    => ['Son əməliyyatı geri al', 'Son əməliyyatımı geri al (asist_log üzrə ən son geri alına bilən əməliyyat).'],
+        '/yardim'  => ['Bu siyahı', null],
+        '/temiz'   => ['Söhbət tarixçəsini təmizlə', null],
+    ];
+}
+
+/** Mesajı emal edir: [cavab mətni]. */
+function tg_handle(mysqli $c, int $uid, string $text): string {
+    $text = trim($text);
+    if ($text === '') return 'Mətn yazın. Qısayollar üçün /yardim.';
+    $sc = tg_shortcuts();
+    if ($text[0] === '/') {
+        $parts = preg_split('/\s+/', $text, 2); $cmd = mb_strtolower(explode('@', $parts[0])[0]); $arg = trim($parts[1] ?? '');
+        if ($cmd === '/yardim' || $cmd === '/start') {
+            $out = "Qısayollar:\n"; foreach ($sc as $k => [$d]) $out .= "$k — $d\n";
+            return $out . "\nQalan mesajları adi dildə yazın, məsələn: «Gülər 50 AZN verdi».";
+        }
+        if ($cmd === '/temiz') { $c->query("DELETE FROM asist_msg WHERE user_id=$uid"); return 'Söhbət təmizləndi.'; }
+        if (isset($sc[$cmd])) {
+            $tpl = $sc[$cmd][1];
+            if (strpos($tpl, '{arg}') !== false) {
+                if ($arg === '') return 'Format: ' . $sc[$cmd][0];
+                $tpl = str_replace('{arg}', $arg, $tpl);
+            }
+            $r = as_chat($c, $uid, $tpl);
+            return (string)($r['reply'] ?? 'Cavab alınmadı.');
+        }
+        return 'Belə qısayol yoxdur. /yardim yazın.';
+    }
+    $r = as_chat($c, $uid, $text);
+    return (string)($r['reply'] ?? 'Cavab alınmadı.');
+}
