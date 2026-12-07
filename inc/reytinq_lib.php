@@ -2,15 +2,16 @@
 declare(strict_types=1);
 /**
  * inc/reytinq_lib.php - Ustaların aylıq reytinqi və mükafatı.
- * Bal = 40% İŞ (bitirdiyi tapşırıq, köməkçi yarım say) + 30% MƏSULİYYƏT (gəlmə/gecikmə) + 30% SƏHVSİZLİK (təsdiqlənmiş səhvlər)
- *       + rəhbərin əl ilə verdiyi bal (±, ayda ən çox ±15).
+ * 100 bal = 4 kateqoriya x 25%: İŞ (bitirdiyi tapşırıq, köməkçi yarım say), DAVAMİYYƏT (gəlmə/gecikmə), SƏHVSİZLİK (təsdiqlənmiş səhvlər),
+ *   QURAŞDIRMA (admin həftəlik 0-100 qiymət verir; ayın həftələrinin ortası).
  */
 require_once __DIR__ . '/maas_lib.php';
 require_once __DIR__ . '/tasks_lib.php';
 
 function rt_ensure(mysqli $c): bool {
     static $d = null; if ($d !== null) return $d;
-    $a = $c->query("CREATE TABLE IF NOT EXISTS usta_bal (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, ym CHAR(7) NOT NULL, bal INT NOT NULL, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, KEY(ym, user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $a = $c->query("CREATE TABLE IF NOT EXISTS usta_qurasdirma (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, hefte DATE NOT NULL, bal INT NOT NULL, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, UNIQUE KEY u (user_id, hefte)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $a = $a && $c->query("CREATE TABLE IF NOT EXISTS usta_bal (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, ym CHAR(7) NOT NULL, bal INT NOT NULL, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, KEY(ym, user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $b = $c->query("CREATE TABLE IF NOT EXISTS usta_mukafat (id INT AUTO_INCREMENT PRIMARY KEY, ym CHAR(7) NOT NULL, nov VARCHAR(12) NOT NULL, user_id INT NOT NULL, mebleg DECIMAL(10,2) NOT NULL DEFAULT 0, qeyd VARCHAR(200) NOT NULL DEFAULT '', created_by INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, UNIQUE KEY u (ym, nov)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     return $d = (bool)($a && $b);
 }
@@ -18,6 +19,18 @@ function rt_ensure(mysqli $c): bool {
 const RT_NOV = ['usta' => 'Ayın ustası', 'is' => 'Ən çox işləyən', 'mes' => 'Ən məsuliyyətli', 'sehvsiz' => 'Ən səhvsiz'];
 
 /** Ay üzrə bütün ustaların göstəriciləri və xalları. Qaytarır ['rows'=>[uid=>row], 'win'=>[nov=>uid]]. */
+/** Həftənin bazar ertəsi (Y-m-d). */
+function rt_monday(?string $d = null): string { $t = strtotime($d ?: 'today'); return date('Y-m-d', strtotime('monday this week', $t)); }
+
+/** Sex monitoru üçün: kiçik cache (10 dəq) ilə cari ayın reytinqi. */
+function rt_board(mysqli $c, bool $fresh = false): array {
+    $ym = date('Y-m'); $f = sys_get_temp_dir() . '/axca_rt_' . md5(__DIR__) . '_' . $ym . '.json';
+    if (!$fresh && is_file($f) && time() - filemtime($f) < 600) { $j = json_decode((string)file_get_contents($f), true); if (is_array($j)) return $j; }
+    $R = rt_calc($c, $ym); $rows = []; foreach ($R['rows'] as $r) $rows[] = ['ad' => $r['ad'], 'is' => $r['s_is'], 'dav' => $r['s_mes'], 'seh' => $r['s_seh'], 'qur' => $r['s_qur'], 'cem' => $r['total'], 'done' => $r['done'], 'att' => $r['hasAtt'], 'qurSet' => $r['qur'] !== null];
+    $win = []; foreach ($R['win'] as $k => $u) $win[$k] = $R['rows'][$u]['ad'];
+    $o = ['ym' => $ym, 'rows' => array_slice($rows, 0, 8), 'win' => $win, 'at' => date('H:i')]; @file_put_contents($f, json_encode($o, JSON_UNESCAPED_UNICODE)); return $o;
+}
+
 function rt_calc(mysqli $c, string $ym): array {
     rt_ensure($c); mz_ensure($c);
     if (!preg_match('/^\d{4}-\d{2}$/', $ym)) $ym = date('Y-m');
@@ -25,7 +38,7 @@ function rt_calc(mysqli $c, string $ym): array {
     $users = tk_users($c); $cal = mz_calendar($c, $ym); $rows = [];
     foreach (mz_workers($c, $ym) as $id => $w) {
         if (in_array(strtolower((string)($w['rol'] ?? '')), ['admin', 'superadmin'], true)) continue;
-        $rows[$id] = ['id' => $id, 'ad' => (string)($users[$id]['login'] ?? $w['login']), 'done' => 0, 'help' => 0, 'hours' => 0.0, 'err' => 0, 'errp' => 0, 'gelen' => 0, 'gelmeyen' => 0, 'gec' => 0, 'hasAtt' => false, 'man' => 0];
+        $rows[$id] = ['id' => $id, 'ad' => (string)($users[$id]['login'] ?? $w['login']), 'done' => 0, 'help' => 0, 'hours' => 0.0, 'err' => 0, 'errp' => 0, 'gelen' => 0, 'gelmeyen' => 0, 'gec' => 0, 'hasAtt' => false, 'qur' => null, 'qurN' => 0];
     }
     /* bitən tapşırıqlar */
     foreach (d_rows($c, "SELECT icraci, bitirdi_user, komek_ids, TIMESTAMPDIFF(MINUTE, baslama, bitme) AS dk FROM sifaris_tapshiriq WHERE status='bitdi' AND bitme BETWEEN '$a' AND '$b'") as $t) {
@@ -38,8 +51,8 @@ function rt_calc(mysqli $c, string $ym): array {
         $u = (int)$e['sehv_user']; if (!isset($rows[$u])) continue;
         $rows[$u]['err'] += (int)$e['n']; $rows[$u]['errp'] += (int)$e['n'] * ([1 => 1, 2 => 2, 3 => 4][(int)$e['ciddilik']] ?? 1);
     }
-    /* əl ilə verilən bal */
-    foreach (d_rows($c, "SELECT user_id, SUM(bal) s FROM usta_bal WHERE ym='" . $c->real_escape_string($ym) . "' GROUP BY user_id") as $m) if (isset($rows[(int)$m['user_id']])) $rows[(int)$m['user_id']]['man'] = max(-15, min(15, (int)$m['s']));
+    /* quraşdırma: ayın həftələri (bazar ertəsi tarixi həmin aydadır) üzrə admin qiymətlərinin ortası */
+    foreach (d_rows($c, "SELECT user_id, AVG(bal) a, COUNT(*) n FROM usta_qurasdirma WHERE hefte BETWEEN '" . substr($a, 0, 10) . "' AND '" . substr($b, 0, 10) . "' GROUP BY user_id") as $m) if (isset($rows[(int)$m['user_id']])) { $rows[(int)$m['user_id']]['qur'] = round((float)$m['a'], 1); $rows[(int)$m['user_id']]['qurN'] = (int)$m['n']; }
     /* davamiyyət */
     foreach ($rows as $id => &$r) {
         try { $S = mz_calc($c, $id, $ym, $cal)['s']; $r['gelen'] = (int)$S['gelen']; $r['gelmeyen'] = (int)$S['gelmeyen']; $r['gec'] = (int)$S['gec_gun']; $r['hasAtt'] = $r['gelen'] > 0; } catch (Throwable $e) { error_log('rt_calc: ' . $e->getMessage()); }
@@ -52,7 +65,8 @@ function rt_calc(mysqli $c, string $ym): array {
         $days = $r['gelen'] + $r['gelmeyen'];
         $r['s_mes'] = ($r['hasAtt'] && $days > 0) ? round(max(0, 100 - 100 * ($r['gelmeyen'] + 0.5 * $r['gec']) / $days), 1) : 70.0;
         $r['s_seh'] = $r['eff'] > 0 ? round(max(0, 100 * (1 - $r['errp'] / max(3.0, (float)$r['eff']))), 1) : 0.0;
-        $r['total'] = round(0.4 * $r['s_is'] + 0.3 * $r['s_mes'] + 0.3 * $r['s_seh'] + $r['man'], 1);
+        $r['s_qur'] = $r['qur'] !== null ? (float)$r['qur'] : 70.0;
+        $r['total'] = round(0.25 * ($r['s_is'] + $r['s_mes'] + $r['s_seh'] + $r['s_qur']), 1);
     }
     unset($r);
     /* qalib: ən azı 3 iş (heç kimdə yoxdursa ən azı 1) */

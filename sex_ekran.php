@@ -7,6 +7,7 @@ require_once __DIR__ . '/session_init.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/dash_lib.php';
 require_once __DIR__ . '/inc/sex_lib.php';
+require_once __DIR__ . '/inc/reytinq_lib.php';
 $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
 if (!sx_ensure($conn) || $key === '' || !hash_equals(sx_token($conn), $key)) {
     http_response_code(404);
@@ -18,6 +19,7 @@ if (isset($_GET['poll'])) {
     echo json_encode(['calls' => array_map(fn($r) => ['id' => (int)$r['id'], 'ad' => $r['ad'], 'masa' => $r['masa'], 'say' => $r['say'], 'is' => (string)($r['is_ad'] ?? ''), 'kod' => (string)($r['kod'] ?? ''), 'tip' => $r['tip'], 'metn' => $r['metn'], 'vaxt' => substr((string)$r['created_at'], 11, 5)], sx_active($conn))], JSON_UNESCAPED_UNICODE);
     exit;
 }
+if (isset($_GET['rank'])) { header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode(rt_board($conn), JSON_UNESCAPED_UNICODE); exit; }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ack'])) { sx_ack($conn, (int)$_POST['ack']); header('Content-Type: application/json'); echo '{"ok":true}'; exit; }
 ?><!DOCTYPE html>
 <html lang="az"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sex ekranı</title>
@@ -33,11 +35,16 @@ main{flex:1;padding:26px;display:flex;flex-direction:column;gap:18px;overflow:au
 .call .sub{font-size:22px;color:#94a3b8;margin-top:8px}.call .tm{margin-left:auto;font-size:26px;color:#94a3b8;text-align:right}.call .tm b{display:block;font-size:20px;color:#7dd3fc;margin-top:6px}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,.55)}50%{box-shadow:0 0 0 18px rgba(59,130,246,0)}}
 .empty{margin:auto;text-align:center;color:#475569}.empty b{display:block;font-size:44px;color:#64748b;margin-bottom:10px}.empty span{font-size:22px}
+#bd{background:#111a2e;border:1px solid #1f2b45;border-radius:20px;padding:20px 26px}
+#bd h2{margin:0 0 4px;font-size:26px}#bd .sm{color:#64748b;font-size:15px;margin-bottom:14px}
+.win{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px}.win div{background:#16233f;border-radius:14px;padding:12px 16px}.win span{display:block;color:#94a3b8;font-size:15px}.win b{font-size:28px;color:#fde68a}
+#bd table{width:100%;border-collapse:collapse;font-size:22px}#bd th{color:#64748b;font-size:15px;font-weight:600;text-align:right;padding:4px 10px}#bd th:nth-child(1),#bd td:nth-child(1){text-align:left}#bd td{padding:8px 10px;text-align:right;border-top:1px solid #1f2b45;font-variant-numeric:tabular-nums}
+#bd td.tt{font-weight:800;color:#fde68a;font-size:26px}#bd td.nm2{font-weight:700}.bar{display:inline-block;height:8px;border-radius:4px;background:#3b82f6;vertical-align:middle;margin-right:8px}
 #veil{position:fixed;inset:0;background:rgba(5,10,20,.92);display:grid;place-items:center;z-index:9;text-align:center}
 #veil button{font-size:30px;font-weight:800;padding:26px 48px;border:0;border-radius:20px;background:#f59e0b;color:#1a1200;cursor:pointer}#veil p{color:#94a3b8;font-size:18px;margin-top:18px}
 </style></head><body>
 <header><h1>🔔 Sex ekranı</h1><span class="sp"></span><button id="snd" type="button">🔊 Səs: söndürülüb</button><span id="clk"></span></header>
-<main id="m"><div class="empty"><b>Çağırış yoxdur</b><span>Köməkçi təyin olunanda burada və səslə elan olunacaq</span></div></main>
+<main><div id="m" style="display:flex;flex-direction:column;gap:18px"></div><div id="bd" style="display:none"></div></main>
 <div id="veil"><div><button type="button" id="go">🔊 Səsi aktiv et</button><p>Brauzer səsi yalnız bir toxunuşdan sonra icazə verir. Ekranı bir dəfə basın.</p></div></div>
 <script>
 const KEY=<?= json_encode($key) ?>;let sound=false,seen={},voice=null,lang='az-AZ';
@@ -50,11 +57,19 @@ function speak(t,rep){if(!sound)return;beep();if(!('speechSynthesis' in window))
 function unlock(){sound=true;$('#veil').style.display='none';$('#snd').className='on';$('#snd').textContent='🔊 Səs: aktiv';speak(/^tr/i.test(lang)?'Atölye ekranı hazır':'Sex ekranı hazırdır',1)}
 const $=s=>document.querySelector(s);$('#go').onclick=unlock;$('#snd').onclick=()=>{if(sound){sound=false;speechSynthesis.cancel();$('#snd').className='';$('#snd').textContent='🔊 Səs: söndürülüb'}else unlock()};
 function clock(){const d=new Date();$('#clk').textContent=d.toLocaleTimeString('az',{hour:'2-digit',minute:'2-digit'})}clock();setInterval(clock,15000);
-function render(calls){const m=$('#m');if(!calls.length){m.innerHTML='<div class="empty"><b>Çağırış yoxdur</b><span>Köməkçi təyin olunanda burada və səslə elan olunacaq</span></div>';return}
+function render(calls){const m=$('#m');if(!calls.length){m.innerHTML='';return}
  m.innerHTML=calls.map(c=>'<div class="call" data-id="'+c.id+'"><div><div class="nm">'+esc(c.ad)+'</div></div><div class="arr">→</div><div><div class="ms">'+esc(c.masa||'Sex')+'</div><div class="sub">'+esc(c.is?c.is+(c.kod?' · sifariş '+c.kod:''):c.metn)+'</div></div><div class="tm">'+esc(c.vaxt)+'<b>toxunun: gəldi</b></div></div>').join('');
  m.querySelectorAll('.call').forEach(e=>e.onclick=async()=>{const fd=new FormData();fd.append('k',KEY);fd.append('ack',e.dataset.id);await fetch('sex_ekran.php',{method:'POST',body:fd});poll()})}
 async function poll(){try{const r=await fetch('sex_ekran.php?poll=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const now=Date.now();
   j.calls.forEach(c=>{const s=seen[c.id];if(!s){seen[c.id]={t:now,n:1};speak(phrase(c),2)}else if(sound&&now-s.t>(s.n===1?20000:60000)){s.t=now;s.n++;speak(phrase(c),1)}});
   Object.keys(seen).forEach(k=>{if(!j.calls.find(c=>String(c.id)===k))delete seen[k]});render(j.calls)}catch(e){}}
-poll();setInterval(poll,3000);
+const MON=['','Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
+function board(b){const e=$('#bd');if(!b.rows.length){e.style.display='none';return}e.style.display='block';
+ const W={usta:'🏆 Ayın ustası',is:'💪 Ən çox işləyən',mes:'🕘 Ən məsuliyyətli',sehvsiz:'🎯 Ən səhvsiz'};
+ e.innerHTML='<h2>🏆 '+MON[+b.ym.slice(5)]+' reytinqi · 100 bal</h2><div class="sm">İş 25% · Davamiyyət 25% · Səhvsizlik 25% · Quraşdırma 25% · yeniləndi '+esc(b.at)+'</div>'
+ +'<div class="win">'+Object.keys(W).filter(k=>b.win[k]).map(k=>'<div><span>'+W[k]+'</span><b>'+esc(b.win[k])+'</b></div>').join('')+'</div>'
+ +'<table><thead><tr><th>İşçi</th><th>İş</th><th>Davamiyyət</th><th>Səhvsizlik</th><th>Quraşdırma</th><th>Cəmi</th></tr></thead><tbody>'
+ +b.rows.map((r,i)=>'<tr><td class="nm2">'+(i+1)+'. '+esc(r.ad)+'</td><td>'+r.is+'</td><td>'+r.dav+'</td><td>'+r.seh+'</td><td>'+r.qur+'</td><td class="tt"><span class="bar" style="width:'+Math.round(r.cem*1.6)+'px"></span>'+r.cem+'</td></tr>').join('')+'</tbody></table>'}
+async function rank(){try{const r=await fetch('sex_ekran.php?rank=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(r.ok)board(await r.json())}catch(e){}}
+poll();setInterval(poll,3000);rank();setInterval(rank,300000);
 </script></body></html>

@@ -9,17 +9,19 @@ if (!in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmi
 rt_ensure($conn);
 $me = (int)($_SESSION['user_id'] ?? 0);
 $ym = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['ay'] ?? '')) ? (string)$_GET['ay'] : date('Y-m');
-function rt_back(string $ym, bool $ok, string $m): void { $_SESSION['rt_flash'] = [$ok, $m]; header('Location: reytinq.php?ay=' . $ym); exit; }
+function rt_back(string $ym, bool $ok, string $m, string $hf = ''): void { $_SESSION['rt_flash'] = [$ok, $m]; header('Location: reytinq.php?ay=' . $ym . ($hf !== '' ? '&hefte=' . $hf : '')); exit; }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) rt_back($ym, false, 'Sessiya xətası, səhifəni yeniləyin.');
     $do = (string)($_POST['do'] ?? ''); $uid = (int)($_POST['uid'] ?? 0); $users = tk_users($conn);
-    if ($do === 'bal') {
-        $bal = max(-10, min(10, (int)($_POST['bal'] ?? 0))); $q = mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 200);
-        if (!isset($users[$uid]) || $bal === 0) rt_back($ym, false, 'İşçi seçin və 0-dan fərqli bal yazın (-10 … +10).');
-        $st = $conn->prepare('INSERT INTO usta_bal (user_id, ym, bal, qeyd, created_by, created_at) VALUES (?,?,?,?,?,NOW())'); $st->bind_param('isisi', $uid, $ym, $bal, $q, $me); $st->execute(); $st->close();
-        rt_back($ym, true, $users[$uid]['login'] . ': ' . ($bal > 0 ? '+' : '') . $bal . ' bal əlavə olundu.');
+    if ($do === 'qur') {
+        $hf = rt_monday((string)($_POST['hefte'] ?? '')); $q = mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 200); $txt = trim((string)($_POST['bal'] ?? ''));
+        if (!isset($users[$uid])) rt_back($ym, false, 'İşçi tapılmadı.');
+        if ($txt === '') { $st = $conn->prepare('DELETE FROM usta_qurasdirma WHERE user_id=? AND hefte=?'); $st->bind_param('is', $uid, $hf); $st->execute(); $st->close(); rt_back(substr($hf, 0, 7), true, $users[$uid]['login'] . ': həftəlik qiymət silindi.', $hf); }
+        $bal = max(0, min(100, (int)$txt));
+        $st = $conn->prepare('INSERT INTO usta_qurasdirma (user_id, hefte, bal, qeyd, created_by, created_at) VALUES (?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE bal=VALUES(bal), qeyd=VALUES(qeyd), created_by=VALUES(created_by), created_at=NOW()');
+        $st->bind_param('isisi', $uid, $hf, $bal, $q, $me); $st->execute(); $st->close();
+        rt_back(substr($hf, 0, 7), true, $users[$uid]['login'] . ': quraşdırma ' . $bal . '/100 (həftə ' . date('d.m', strtotime($hf)) . ').', $hf);
     }
-    if ($do === 'bal_del') { $conn->query('DELETE FROM usta_bal WHERE id=' . (int)($_POST['id'] ?? 0) . " AND ym='" . $conn->real_escape_string($ym) . "'"); rt_back($ym, true, 'Bal silindi.'); }
     if ($do === 'award') {
         $nov = (string)($_POST['nov'] ?? ''); $mb = max(0, round((float)str_replace(',', '.', (string)($_POST['mebleg'] ?? '0')), 2)); $q = mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 200);
         if (!isset(RT_NOV[$nov]) || !isset($users[$uid])) rt_back($ym, false, 'Qalib tapılmadı.');
@@ -34,7 +36,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $flash = $_SESSION['rt_flash'] ?? null; unset($_SESSION['rt_flash']);
 $R = rt_calc($conn, $ym); $rows = $R['rows']; $win = $R['win'];
 $aw = []; foreach (d_rows($conn, "SELECT * FROM usta_mukafat WHERE ym='" . $conn->real_escape_string($ym) . "'") as $x) $aw[$x['nov']] = $x;
-$bals = d_rows($conn, "SELECT b.*, u.login FROM usta_bal b LEFT JOIN users u ON u.id=b.user_id WHERE b.ym='" . $conn->real_escape_string($ym) . "' ORDER BY b.id DESC");
+$hf = rt_monday((string)($_GET['hefte'] ?? ''));
+$qw = []; foreach (d_rows($conn, "SELECT user_id, bal, qeyd FROM usta_qurasdirma WHERE hefte='" . $conn->real_escape_string($hf) . "'") as $x) $qw[(int)$x['user_id']] = $x;
 $tok = axca_csrf();
 $aylar = ['01' => 'Yanvar', '02' => 'Fevral', '03' => 'Mart', '04' => 'Aprel', '05' => 'May', '06' => 'İyun', '07' => 'İyul', '08' => 'Avqust', '09' => 'Sentyabr', '10' => 'Oktyabr', '11' => 'Noyabr', '12' => 'Dekabr'];
 $ayAd = ($aylar[substr($ym, 5, 2)] ?? '') . ' ' . substr($ym, 0, 4);
@@ -42,8 +45,9 @@ $icon = ['usta' => '🏆', 'is' => '💪', 'mes' => '🕘', 'sehvsiz' => '🎯']
 axca_layout_start('Usta reytinqi', 'reytinq');
 ?>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0">🏆 Usta reytinqi</h1>
-  <form method="get" style="display:flex;gap:6px;align-items:center;margin:0"><input class="inp" type="month" name="ay" value="<?= axca_h($ym) ?>" onchange="this.form.submit()"></form></div>
-<div class="muted" style="margin:6px 0 12px;font-size:14px"><b><?= axca_h($ayAd) ?></b> üçün avtomatik hesablanır: <b>İş 40%</b> (bitirdiyi tapşırıq, köməkçi yarım sayılır) + <b>Məsuliyyət 30%</b> (gəlməmə və gecikmə) + <b>Səhvsizlik 30%</b> (təsdiqlənmiş səhvlər, ağır səhv çox salır) + sizin verdiyiniz əlavə bal. Qalib olmaq üçün ən azı <?= (int)$R['min'] ?> bitmiş iş lazımdır.</div>
+  <form method="get" style="display:flex;gap:6px;align-items:center;margin:0"><input class="inp" type="month" name="ay" value="<?= axca_h($ym) ?>" onchange="this.form.submit()">
+  <span class="muted" style="font-size:13px">Quraşdırma həftəsi:</span><input class="inp" type="date" name="hefte" value="<?= axca_h($hf) ?>" onchange="this.form.submit()"></form></div>
+<div class="muted" style="margin:6px 0 12px;font-size:14px"><b><?= axca_h($ayAd) ?></b> üçün 100 bal, 4 kateqoriya × 25%: <b>İş</b> (bitirdiyi tapşırıq, köməkçi yarım sayılır) · <b>Davamiyyət</b> (gəlməmə, gecikmə) · <b>Səhvsizlik</b> (təsdiqlənmiş səhvlər, ağır səhv çox salır) · <b>Quraşdırma</b> (sistem olmadığından admin <u>həftəlik</u> 0-100 qiymət verir, ayın həftələrinin ortası götürülür). Qalib olmaq üçün ən azı <?= (int)$R['min'] ?> bitmiş iş lazımdır. Nəticə sex monitorunda hər gün göstərilir.</div>
 <?php if ($flash): ?><div class="warn" style="background:<?= $flash[0] ? '#e8f7ee;color:#116b35;border-color:#9ad3b0' : '#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($flash[1]) ?></div><?php endif; ?>
 
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-bottom:14px">
@@ -65,7 +69,7 @@ axca_layout_start('Usta reytinqi', 'reytinq');
 <?php endforeach; ?>
 </div>
 
-<div class="card" style="padding:0;margin-bottom:14px"><table class="rt"><thead><tr><th>#</th><th>İşçi</th><th class="n">Bitən iş</th><th class="n">Köməkçi</th><th class="n">Saat</th><th class="n">Gəlmə / gec / gəlməyib</th><th class="n">Səhv</th><th class="n">İş</th><th class="n">Məsul.</th><th class="n">Səhvsiz.</th><th class="n">Əlavə</th><th class="n">Cəmi</th><th>Əlavə bal ver</th></tr></thead><tbody>
+<div class="card" style="padding:0;margin-bottom:14px"><table class="rt"><thead><tr><th>#</th><th>İşçi</th><th class="n">Bitən iş</th><th class="n">Köməkçi</th><th class="n">Saat</th><th class="n">Gəlmə / gec / gəlməyib</th><th class="n">Səhv</th><th class="n">İş</th><th class="n">Davam.</th><th class="n">Səhvsiz.</th><th class="n">Quraş.</th><th class="n">Cəmi</th><th>Quraşdırma: həftə <?= axca_h(date("d.m", strtotime($hf))) ?></th></tr></thead><tbody>
 <?php $i = 0; foreach ($rows as $id => $r): $i++; ?>
 <tr>
   <td data-l="#"><?= $i ?></td>
@@ -74,16 +78,12 @@ axca_layout_start('Usta reytinqi', 'reytinq');
   <td class="n" data-l="Davamiyyət"><?= $r['hasAtt'] ? $r['gelen'] . ' / ' . $r['gec'] . ' / ' . $r['gelmeyen'] : '<span class="muted">məlumat yox</span>' ?></td>
   <td class="n" data-l="Səhv"><?= $r['err'] ?></td>
   <td class="n" data-l="İş"><?= $r['s_is'] ?></td><td class="n" data-l="Məsuliyyət"><?= $r['s_mes'] ?></td><td class="n" data-l="Səhvsizlik"><?= $r['s_seh'] ?></td>
-  <td class="n" data-l="Əlavə"><?= $r['man'] > 0 ? '+' . $r['man'] : $r['man'] ?></td><td class="n" data-l="Cəmi"><b><?= $r['total'] ?></b></td>
-  <td data-l="Bal"><form method="post" style="display:flex;gap:4px;margin:0"><input type="hidden" name="csrf" value="<?= axca_h($tok) ?>"><input type="hidden" name="do" value="bal"><input type="hidden" name="uid" value="<?= (int)$id ?>">
-    <input class="inp" name="bal" type="number" min="-10" max="10" placeholder="±" style="width:64px"><input class="inp" name="qeyd" placeholder="səbəb" style="width:130px"><button class="btn ghost" type="submit">+</button></form></td>
+  <td class="n" data-l="Quraşdırma"><?= $r['s_qur'] ?><?= $r['qur'] === null ? '<span class="muted" title="qiymət verilməyib, neytral 70">*</span>' : '' ?></td><td class="n" data-l="Cəmi"><b><?= $r['total'] ?></b></td>
+  <td data-l="Quraşdırma qiyməti"><form method="post" style="display:flex;gap:4px;margin:0"><input type="hidden" name="csrf" value="<?= axca_h($tok) ?>"><input type="hidden" name="do" value="qur"><input type="hidden" name="uid" value="<?= (int)$id ?>"><input type="hidden" name="hefte" value="<?= axca_h($hf) ?>">
+    <input class="inp" name="bal" type="number" min="0" max="100" placeholder="0-100" value="<?= isset($qw[$id]) ? (int)$qw[$id]['bal'] : '' ?>" style="width:74px"><input class="inp" name="qeyd" placeholder="qeyd" value="<?= axca_h($qw[$id]['qeyd'] ?? '') ?>" style="width:120px"><button class="btn ghost" type="submit">✔</button></form></td>
 </tr>
 <?php endforeach; if (!$rows): ?><tr><td colspan="13" class="muted" style="padding:16px">Bu ay üçün işçi məlumatı yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div>
-<div class="muted" style="font-size:12px;margin-bottom:14px">Davamiyyət məlumatı olmayan işçiyə məsuliyyət balı neytral (70) verilir. Əlavə bal ayda ən çox ±15 hesablanır. Mükafat məbləği maaşa avtomatik əlavə olunmur, yalnız qeyd olunur və işçiyə bildiriş göndərilir.</div>
+<div class="muted" style="font-size:12px;margin-bottom:14px">* Qiymət verilməyib: neytral 70 sayılır. Davamiyyət məlumatı olmayan işçiyə də 70 verilir. Həftə seçmək üçün tarixi dəyişin (həftənin bazar ertəsi götürülür). Quraşdırma qiymətini boş buraxıb ✔ basmaq həmin həftənin qiymətini silir. Mükafat məbləği maaşa avtomatik əlavə olunmur, yalnız qeyd olunur və işçiyə bildiriş göndərilir.</div>
 
-<?php if ($bals): ?><div class="card"><b>Bu ay verilmiş əlavə ballar</b><table class="rt" style="margin-top:8px"><tbody>
-<?php foreach ($bals as $b): ?><tr><td><?= axca_h($b['login'] ?? '?') ?></td><td class="n"><b><?= (int)$b['bal'] > 0 ? '+' : '' ?><?= (int)$b['bal'] ?></b></td><td><?= axca_h($b['qeyd']) ?></td><td class="muted"><?= axca_h(substr((string)$b['created_at'], 0, 16)) ?></td>
-<td><form method="post" style="margin:0" onsubmit="return confirm('Bal silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h($tok) ?>"><input type="hidden" name="do" value="bal_del"><input type="hidden" name="id" value="<?= (int)$b['id'] ?>"><button class="btn ghost" type="submit">Sil</button></form></td></tr><?php endforeach; ?>
-</tbody></table></div><?php endif; ?>
 <?php axca_layout_end(); ?>

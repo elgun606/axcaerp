@@ -295,7 +295,7 @@ function as_t_cust_wait(mysqli $c): string {
 function as_t_reytinq(mysqli $c, array $a): array {
     $ym = preg_match('/^\d{4}-\d{2}$/', (string)($a['ay'] ?? '')) ? (string)$a['ay'] : date('Y-m'); $R = rt_calc($c, $ym); $o = ['ay' => $ym, 'qaliblar' => [], 'ustalar' => []];
     foreach ($R['win'] as $k => $u) $o['qaliblar'][RT_NOV[$k]] = $R['rows'][$u]['ad'];
-    foreach ($R['rows'] as $r) $o['ustalar'][] = ['ad' => $r['ad'], 'bitən_iş' => $r['done'], 'köməkçi' => $r['help'], 'səhv' => $r['err'], 'iş_bal' => $r['s_is'], 'məsuliyyət_bal' => $r['s_mes'], 'səhvsizlik_bal' => $r['s_seh'], 'əlavə' => $r['man'], 'cəmi' => $r['total']];
+    foreach ($R['rows'] as $r) $o['ustalar'][] = ['ad' => $r['ad'], 'bitən_iş' => $r['done'], 'köməkçi' => $r['help'], 'səhv' => $r['err'], 'iş_bal' => $r['s_is'], 'səhvsizlik_bal' => $r['s_seh'], 'davamiyyət_bal' => $r['s_mes'], 'quraşdırma_bal' => $r['s_qur'], 'cəmi' => $r['total']];
     return [json_encode($o, JSON_UNESCAPED_UNICODE), null];
 }
 
