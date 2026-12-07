@@ -45,15 +45,16 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 function pick(){const v=speechSynthesis.getVoices();voice=v.find(x=>/^az/i.test(x.lang))||v.find(x=>/^tr/i.test(x.lang))||null;lang=voice?voice.lang:'az-AZ'}
 if('speechSynthesis' in window){pick();speechSynthesis.onvoiceschanged=pick}
 function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[880,1175,880].forEach((f,i)=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=f;o.type='sine';o.connect(g);g.connect(a.destination);const t=a.currentTime+i*.22;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.start(t);o.stop(t+.22)})}catch(e){}}
+function phrase(c){const tr=/^tr/i.test(lang),m=(c.masa||'').replace(/\s*masas[ıi]\s*$/i,'').trim(),n=c.ad.charAt(0).toUpperCase()+c.ad.slice(1);if(tr)return m?n+', '+m+' masasına yaklaşın.':n+', lütfen yaklaşın.';return m?n+', '+m+' masasına yaxınlaş.':n+', yaxınlaşın.'}
 function speak(t,rep){if(!sound)return;beep();if(!('speechSynthesis' in window))return;setTimeout(()=>{for(let i=0;i<(rep||1);i++){const u=new SpeechSynthesisUtterance(t);u.lang=lang;if(voice)u.voice=voice;u.rate=.92;u.volume=1;speechSynthesis.speak(u)}},800)}
-function unlock(){sound=true;$('#veil').style.display='none';$('#snd').className='on';$('#snd').textContent='🔊 Səs: aktiv';speak('Sex ekranı hazırdır',1)}
+function unlock(){sound=true;$('#veil').style.display='none';$('#snd').className='on';$('#snd').textContent='🔊 Səs: aktiv';speak(/^tr/i.test(lang)?'Atölye ekranı hazır':'Sex ekranı hazırdır',1)}
 const $=s=>document.querySelector(s);$('#go').onclick=unlock;$('#snd').onclick=()=>{if(sound){sound=false;speechSynthesis.cancel();$('#snd').className='';$('#snd').textContent='🔊 Səs: söndürülüb'}else unlock()};
 function clock(){const d=new Date();$('#clk').textContent=d.toLocaleTimeString('az',{hour:'2-digit',minute:'2-digit'})}clock();setInterval(clock,15000);
 function render(calls){const m=$('#m');if(!calls.length){m.innerHTML='<div class="empty"><b>Çağırış yoxdur</b><span>Köməkçi təyin olunanda burada və səslə elan olunacaq</span></div>';return}
  m.innerHTML=calls.map(c=>'<div class="call" data-id="'+c.id+'"><div><div class="nm">'+esc(c.ad)+'</div></div><div class="arr">→</div><div><div class="ms">'+esc(c.masa||'Sex')+'</div><div class="sub">'+esc(c.is?c.is+(c.kod?' · sifariş '+c.kod:''):c.metn)+'</div></div><div class="tm">'+esc(c.vaxt)+'<b>toxunun: gəldi</b></div></div>').join('');
  m.querySelectorAll('.call').forEach(e=>e.onclick=async()=>{const fd=new FormData();fd.append('k',KEY);fd.append('ack',e.dataset.id);await fetch('sex_ekran.php',{method:'POST',body:fd});poll()})}
 async function poll(){try{const r=await fetch('sex_ekran.php?poll=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const now=Date.now();
-  j.calls.forEach(c=>{const s=seen[c.id];if(!s){seen[c.id]={t:now,n:1};speak(c.say,2)}else if(sound&&now-s.t>(s.n===1?20000:60000)){s.t=now;s.n++;speak(c.say,1)}});
+  j.calls.forEach(c=>{const s=seen[c.id];if(!s){seen[c.id]={t:now,n:1};speak(phrase(c),2)}else if(sound&&now-s.t>(s.n===1?20000:60000)){s.t=now;s.n++;speak(phrase(c),1)}});
   Object.keys(seen).forEach(k=>{if(!j.calls.find(c=>String(c.id)===k))delete seen[k]});render(j.calls)}catch(e){}}
 poll();setInterval(poll,3000);
 </script></body></html>
