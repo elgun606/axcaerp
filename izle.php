@@ -70,11 +70,21 @@ if ($o && (isset($_GET['poll']) || (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST
     }
     echo json_encode($out, JSON_UNESCAPED_UNICODE); exit;
 }
-if ($o && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array(($_POST['do'] ?? ''), ['mesaj', 'problem'], true)) {
+if ($o && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array(($_POST['do'] ?? ''), ['mesaj', 'problem', 'konum'], true)) {
     $oidp = (int)$o['id']; $kk9 = cu_key((string)($o['telefon'] ?? '')); $do = (string)$_POST['do'];
     $back = 'izle.php?i=' . $oidp . '&k=' . rawurlencode($k);
     if (!hash_equals((string)$_SESSION['iz_csrf'], (string)($_POST['csrf'] ?? ''))) $izErr = 'Səhifəni yeniləyib yenidən göndərin.';
     elseif ($kk9 === '') $izErr = 'Sifarişdə telefon nömrəsi yoxdur, bizimlə əlaqə saxlayın.';
+    elseif ($do === 'konum') {
+        $la = (float)str_replace(',', '.', (string)($_POST['lat'] ?? '')); $ln = (float)str_replace(',', '.', (string)($_POST['lng'] ?? ''));
+        if (abs($la) < 0.0001 || abs($ln) < 0.0001 || abs($la) > 90 || abs($ln) > 180) $izErr = 'Konum alınmadı. Brauzerdə konum icazəsini verin və yenidən cəhd edin.';
+        else {
+            $ok = d_col($conn, 'sifarisler', 'konum_lat') || $conn->query("ALTER TABLE sifarisler ADD COLUMN konum_lat DECIMAL(10,7) NULL, ADD COLUMN konum_lng DECIMAL(10,7) NULL, ADD COLUMN konum_tarix DATETIME NULL");
+            $st = $conn->prepare('UPDATE sifarisler SET konum_lat=?, konum_lng=?, konum_tarix=NOW() WHERE id=?');
+            if ($ok && $st) { $st->bind_param('ddi', $la, $ln, $oidp); $st->execute(); $st->close(); header('Location: ' . $back . '&konum=1#konum'); exit; }
+            $izErr = 'Konum yadda saxlanılmadı, bir az sonra yenidən cəhd edin.';
+        }
+    }
     elseif ($do === 'mesaj') {
         $metn = trim((string)($_POST['metn'] ?? ''));
         $rc = (int)(d_one($conn, "SELECT COUNT(*) n FROM musteri_mesaj WHERE tel9='" . $conn->real_escape_string($kk9) . "' AND kim='musteri' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)")['n'] ?? 0);
@@ -256,6 +266,18 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <div style="color:var(--t2);font-size:13px;margin-top:4px"><?= $eta['type'] === 'auto' ? 'Oxşar işlərin orta icra müddətinə əsasən hesablanıb. Dəqiq tarix dəyişə bilər.' : 'Tarix dəyişərsə sizə bildirəcəyik.' ?></div>
     <?php if ($etaNote !== ''): ?><div class="notes" style="text-align:left"><?= ih($etaNote) ?></div><?php endif; ?>
   </div><?php endif; ?>
+
+  <div class="c" id="konum"><h2>📍 Çatdırılma ünvanı</h2>
+    <?php if (!empty($_GET['konum'])): ?><p style="color:#15803d;font-weight:700">Konumunuz qeyd olundu. Təşəkkür edirik.</p><?php endif; ?>
+    <?php if ($izErr && (($_POST['do'] ?? '') === 'konum')): ?><p style="color:#b91c1c"><?= ih($izErr) ?></p><?php endif; ?>
+    <?php if (!empty($o['konum_lat'] ?? null)): ?><p class="muted">Son göndərilən konum: <?= ih(substr((string)($o['konum_tarix'] ?? ''), 0, 16)) ?>. İstəsəniz yenidən göndərə bilərsiniz.</p><?php else: ?><p class="muted">Kuryerin ünvanı tapması üçün konumunuzu göndərin.</p><?php endif; ?>
+    <form method="post" action="izle.php?i=<?= (int)$o['id'] ?>&k=<?= ih(rawurlencode($k)) ?>" id="konumF">
+      <input type="hidden" name="do" value="konum"><input type="hidden" name="csrf" value="<?= ih($_SESSION['iz_csrf']) ?>">
+      <input type="hidden" name="lat" id="kLat"><input type="hidden" name="lng" id="kLng">
+      <button type="button" id="kBtn" class="btn" style="width:100%">📍 Konumumu göndər</button>
+    </form>
+    <script>(function(){var b=document.getElementById('kBtn');if(!b)return;b.onclick=function(){if(!navigator.geolocation){alert('Brauzeriniz konumu dəstəkləmir.');return;}b.disabled=true;b.textContent='Konum alınır…';navigator.geolocation.getCurrentPosition(function(p){document.getElementById('kLat').value=p.coords.latitude;document.getElementById('kLng').value=p.coords.longitude;document.getElementById('konumF').submit();},function(){b.disabled=false;b.textContent='📍 Konumumu göndər';alert('Konum alınmadı. Brauzerdə konum icazəsini yoxlayın.');},{enableHighAccuracy:true,timeout:15000,maximumAge:0});};})();</script>
+  </div>
 
   <div class="c"><h2>Sifariş məlumatı</h2>
     <div class="kv"><span>Məhsul</span><b><?= ih($prod !== '' ? $prod : '—') ?><?= $miq > 1 ? ' × ' . (int)$miq : '' ?></b></div>
