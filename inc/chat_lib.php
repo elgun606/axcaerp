@@ -12,7 +12,7 @@ function ai_cfg(): array {
     $f = []; $p = dirname(__DIR__) . '/config.local.php';
     if (is_file($p)) { $t = include $p; if (is_array($t)) $f = $t; }
     $g = fn(string $k, string $def = '') => (string)($f[$k] ?? getenv('AXCA_' . $k) ?: $def);
-    return $c = ['key' => $g('AI_API_KEY'), 'model' => $g('AI_MODEL', 'claude-haiku-5-5'), 'base' => rtrim($g('AI_API_BASE', 'https://api.anthropic.com'), '/')];
+    return $c = ['key' => $g('AI_API_KEY'), 'model' => $g('AI_MODEL', 'claude-haiku-5-5'), 'base' => rtrim($g('AI_API_BASE', 'https://api.anthropic.com'), '/'), 'asist_model' => $g('AI_ASIST_MODEL', 'claude-sonnet-5-5')];
 }
 function ai_ready(): bool { return ai_cfg()['key'] !== ''; }
 

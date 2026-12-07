@@ -7,6 +7,7 @@ require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/isemri_lib.php';
 require_once __DIR__ . '/inc/muqavile_lib.php';
+require_once __DIR__ . '/inc/asist_lib.php';
 
 $uid = (int)($_SESSION['user_id'] ?? 0);
 $isStaff = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
@@ -19,7 +20,11 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $msg = [false, 'Sessiya xətası, səhifəni yeniləyin.'];
     else {
         $act = (string)($_POST['act'] ?? ''); $tid = (int)($_POST['id'] ?? 0);
-        if ($act === 'problem') {
+        if ($act === 'note_done') {
+            as_ensure($conn); $nid = (int)($_POST['nid'] ?? 0); $nn = d_one($conn, "SELECT user_ids FROM asist_tapshiriq WHERE id=$nid AND status='acik'");
+            if ($nn && ($isStaff || in_array($uid, array_map('intval', explode(',', (string)$nn['user_ids'])), true))) { $conn->query("UPDATE asist_tapshiriq SET status='bitdi', done_at=NOW(), done_by=$uid WHERE id=$nid"); $_SESSION['tk_flash'] = [true, 'Qeyd bitmiş kimi işarələndi.']; }
+            else $_SESSION['tk_flash'] = [false, 'Bu qeyd sizə aid deyil.'];
+        } elseif ($act === 'problem') {
             $tt = d_one($conn, "SELECT * FROM sifaris_tapshiriq WHERE id=$tid");
             $_SESSION['tk_flash'] = ($tt && tk_can_act($conn, $tt, $uid, $isStaff)) ? ie_problem_add($conn, $tid, $uid, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0), (int)($_POST['cidd'] ?? 2)) : [false, 'Bu tapşırıq sizə aid deyil.'];
         } elseif ($act === 'review') {
@@ -161,6 +166,17 @@ axca_layout_start('Tapşırıqlar', 'tapshiriq');
 </div>
 <?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
 <?php if (!$ready): ?><div class="warn" style="margin-top:12px">Tapşırıq cədvəli yaradıla bilmədi.</div><?php endif; ?>
+<?php
+as_ensure($conn);
+$notes = d_rows($conn, "SELECT n.*, s.sifaris_id AS kod FROM asist_tapshiriq n LEFT JOIN sifarisler s ON s.id=n.sifaris_id WHERE n.status='acik'" . ($all ? '' : " AND FIND_IN_SET($uid, n.user_ids)") . ' ORDER BY n.id DESC LIMIT 30');
+if ($notes): ?>
+<h3 style="margin:16px 0 8px">📌 Verilmiş qeydlər / tapşırıqlar (<?= count($notes) ?>)</h3>
+<?php foreach ($notes as $n): ?>
+<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+  <div style="flex:1;min-width:200px"><b><?= axca_h((string)$n['metn']) ?></b><div class="muted" style="font-size:13px"><?= $n['kime'] !== '' ? 'Kimə: ' . axca_h((string)$n['kime']) . ' · ' : '' ?><?= $n['kod'] ? 'Sifariş ' . axca_h((string)$n['kod']) . ' · ' : '' ?><?= axca_h(substr((string)$n['created_at'], 0, 16)) ?></div></div>
+  <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="note_done"><input type="hidden" name="nid" value="<?= (int)$n['id'] ?>"><button class="btn">Bitdi</button></form>
+</div>
+<?php endforeach; endif; ?>
 
 <h3 style="margin:16px 0 8px">İndi görüləcək işlər (<?= count($groups['work']) ?>)</h3>
 <?php foreach ($groups['work'] as $t) tk_card($t, $users, $isStaff, $all, '', $rolesAll, $uid); if (!$groups['work']) echo '<div class="card muted">Hazırda aktiv tapşırıq yoxdur.</div>'; ?>

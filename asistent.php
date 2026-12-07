@@ -1,0 +1,108 @@
+<?php
+/** asistent.php - Asistent: səslə/yazı ilə sistemi idarə edən çat (quraşdırıla bilən tətbiq, PWA). Yalnız admin. */
+require_once __DIR__ . '/inc/auth_guard.php';
+axca_require_staff();
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/inc/asist_lib.php';
+$uid = (int)($_SESSION['user_id'] ?? 0);
+$hist = as_load($conn, $uid);
+$csrf = axca_csrf();
+$ready = ai_ready();
+?><!DOCTYPE html>
+<html lang="az"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>AXCA Asistent</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AXCA"><link rel="apple-touch-icon" href="assets/icon-192.png"><link rel="icon" href="assets/icon-192.png">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f1f5f9;color:#0f172a;display:flex;flex-direction:column;height:100dvh;overscroll-behavior:none}
+header{background:#0f172a;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px;flex:none}
+header .logo{width:34px;height:34px;border-radius:10px;background:#2563eb;display:grid;place-items:center;font-weight:800;font-size:14px}
+header h1{font-size:16px;margin:0;font-weight:700;line-height:1.1}header small{display:block;font-weight:400;color:#94a3b8;font-size:12px}
+header .sp{flex:1}header a,header button{color:#cbd5e1;background:none;border:0;font-size:13px;text-decoration:none;padding:6px 8px;border-radius:8px;cursor:pointer}
+header a:hover,header button:hover{background:#1e293b}
+#msgs{flex:1;overflow-y:auto;padding:14px 12px 8px;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
+.b{max-width:88%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word;box-shadow:0 1px 2px rgba(15,23,42,.06)}
+.b.u{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:5px}
+.b.a{align-self:flex-start;background:#fff;border-bottom-left-radius:5px}
+.b.err{background:#fef2f2;color:#991b1b}
+.act{align-self:flex-start;max-width:92%;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:8px 10px;display:flex;gap:10px;align-items:center;font-size:14px;color:#065f46}
+.act.off{background:#f1f5f9;border-color:#e2e8f0;color:#64748b;text-decoration:line-through}
+.act .t{flex:1}.act button{flex:none;border:1px solid #6ee7b7;background:#fff;color:#047857;border-radius:9px;padding:5px 10px;font-size:13px;font-weight:600;cursor:pointer}
+.act.off button{display:none}
+.dots{align-self:flex-start;background:#fff;border-radius:16px;padding:12px 16px;display:flex;gap:5px}
+.dots i{width:7px;height:7px;border-radius:50%;background:#94a3b8;animation:d 1s infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes d{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-3px)}}
+.hello{margin:auto;text-align:center;color:#64748b;padding:20px;max-width:340px}.hello b{display:block;color:#0f172a;font-size:18px;margin-bottom:6px}
+#chips{display:flex;gap:8px;overflow-x:auto;padding:4px 12px 8px;flex:none;scrollbar-width:none}#chips::-webkit-scrollbar{display:none}
+#chips button{flex:none;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:7px 13px;font-size:14px;cursor:pointer;white-space:nowrap}
+form{flex:none;display:flex;gap:8px;align-items:flex-end;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e2e8f0}
+textarea{flex:1;resize:none;border:1px solid #cbd5e1;border-radius:20px;padding:10px 14px;font:inherit;max-height:120px;min-height:44px;outline:none;background:#f8fafc}
+textarea:focus{border-color:#2563eb;background:#fff}
+.rb{flex:none;width:46px;height:46px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;font-size:20px;color:#fff}
+#mic{background:#475569}#mic.on{background:#dc2626;animation:p 1.1s infinite}#send{background:#2563eb}#send:disabled{opacity:.45}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(220,38,38,.5)}100%{box-shadow:0 0 0 16px rgba(220,38,38,0)}}
+.opt{display:flex;align-items:center;gap:6px;font-size:12px;color:#64748b;padding:0 14px 6px;flex:none}
+.warn{background:#fffbeb;color:#92400e;padding:8px 14px;font-size:13px;flex:none}
+</style></head><body>
+<header>
+  <div class="logo">AX</div>
+  <div><h1>Asistent<small>səslə və ya yazı ilə idarə et</small></h1></div>
+  <span class="sp"></span>
+  <button id="inst" hidden>⬇ Quraşdır</button>
+  <button id="clr" title="Söhbəti təmizlə">🗑</button>
+  <a href="admin.php">Panel</a>
+</header>
+<?php if (!$ready): ?><div class="warn">AI açarı qurulmayıb. Serverdə <b>config.local.php</b> faylına <b>AI_API_KEY</b> əlavə edin.</div><?php endif; ?>
+<div id="msgs"></div>
+<div id="chips">
+  <button>Bugün çatdırılmalı sifarişlər hansılardır?</button>
+  <button>Kənardan nə almaq lazımdır?</button>
+  <button>Bu gün kim işdədir?</button>
+</div>
+<label class="opt"><input type="checkbox" id="auto" checked> Danışıb bitirəndə avtomatik göndər</label>
+<form id="f" autocomplete="off">
+  <textarea id="t" rows="1" placeholder="Yazın və ya 🎤 basıb danışın…" enterkeyhint="send"></textarea>
+  <button type="button" class="rb" id="mic" aria-label="Səslə yaz">🎤</button>
+  <button type="submit" class="rb" id="send" aria-label="Göndər">➤</button>
+</form>
+<script>
+const CSRF=<?= json_encode($csrf) ?>, HIST=<?= json_encode($hist, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+const $=s=>document.querySelector(s), box=$('#msgs'), inp=$('#t'), sendBtn=$('#send'), micBtn=$('#mic');
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+function scroll(){box.scrollTop=box.scrollHeight}
+function bubble(role,text,err){const d=document.createElement('div');d.className='b '+(role==='user'?'u':'a')+(err?' err':'');d.innerHTML=fmt(text);box.appendChild(d);scroll();return d}
+function actCard(a){const d=document.createElement('div');d.className='act'+(a.undone?' off':'');d.innerHTML='<span>✅</span><span class="t">'+esc(a.summary)+(a.undone?' — geri alındı':'')+'</span><button type="button">↩ Geri al</button>';
+  d.querySelector('button').onclick=async()=>{if(!confirm('Bu əməliyyat geri alınsın?\n'+a.summary))return;const r=await api({act:'undo',id:a.id});if(r.ok){d.classList.add('off');d.querySelector('.t').textContent=a.summary+' — geri alındı'}else alert(r.reply||'Alınmadı')};
+  box.appendChild(d);scroll()}
+async function api(p){try{const r=await fetch('asistent_api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({csrf:CSRF},p)),credentials:'same-origin'});
+  if(r.status===401){location.href='login.php';return{ok:false,reply:'Sessiya bitib.'}}return await r.json()}catch(e){return{ok:false,reply:'Şəbəkə xətası. İnterneti yoxlayın.'}}}
+function hello(){if(box.children.length)return;const d=document.createElement('div');d.className='hello';d.id='hello';d.innerHTML='<b>Nə lazımdır?</b>Məsələn:<br>«İbrahim 3311 kodlu sifarişə yönəlt»<br>«Ismixana 30 AZN maaşdan verdim»<br>«Ismixanın maaşı nə qədər qalır?»';box.appendChild(d)}
+HIST.forEach(m=>{bubble(m.role==='user'?'user':'a',m.metn);(m.actions||[]).forEach(actCard)});hello();scroll();
+let busy=false;
+async function send(text){text=(text||'').trim();if(!text||busy)return;busy=true;sendBtn.disabled=true;$('#hello')?.remove();inp.value='';fit();$('#chips').style.display='none';
+  bubble('user',text);const dots=document.createElement('div');dots.className='dots';dots.innerHTML='<i></i><i></i><i></i>';box.appendChild(dots);scroll();
+  const r=await api({act:'send',text});dots.remove();bubble('a',r.reply||'Cavab yoxdur',!r.ok);(r.actions||[]).forEach(actCard);busy=false;sendBtn.disabled=false;if(!matchMedia('(pointer:coarse)').matches)inp.focus()}
+$('#f').onsubmit=e=>{e.preventDefault();send(inp.value)};
+inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send(inp.value)}});
+function fit(){inp.style.height='auto';inp.style.height=Math.min(120,inp.scrollHeight)+'px'}inp.addEventListener('input',fit);
+document.querySelectorAll('#chips button').forEach(b=>b.onclick=()=>send(b.textContent));
+$('#clr').onclick=async()=>{if(!confirm('Söhbət təmizlənsin? (Əməliyyatların geri al qeydləri qalır)'))return;await api({act:'clear'});box.innerHTML='';$('#chips').style.display='';hello()};
+const auto=$('#auto');auto.checked=localStorage.getItem('as_auto')!=='0';auto.onchange=()=>localStorage.setItem('as_auto',auto.checked?'1':'0');
+/* səs tanıma (telefonun öz mühərriki) */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,listening=false,finalTxt='';
+if(!SR){micBtn.style.display='none';auto.parentElement.style.display='none'}
+else{rec=new SR();rec.lang='az-AZ';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+  rec.onresult=e=>{let f='',i='';for(const r of e.results){(r.isFinal?f+=r[0].transcript:i+=r[0].transcript)}finalTxt=f;inp.value=(f+i).trim();fit()};
+  rec.onerror=e=>{listening=false;micBtn.classList.remove('on');if(e.error==='not-allowed'||e.error==='service-not-allowed')alert('Mikrofon icazəsi verilməyib. Brauzer ayarlarından icazə verin.');else if(e.error==='language-not-supported')alert('Bu cihazda Azərbaycan dili səs tanıma dəstəklənmir.')};
+  rec.onend=()=>{const was=listening;listening=false;micBtn.classList.remove('on');if(was&&auto.checked&&inp.value.trim())send(inp.value)};
+  micBtn.onclick=()=>{if(listening){rec.stop();return}if(busy)return;inp.value='';finalTxt='';try{rec.start();listening=true;micBtn.classList.add('on')}catch(e){}}}
+/* quraşdırma */
+let dp=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('#inst').hidden=false});
+$('#inst').onclick=async()=>{if(!dp)return;dp.prompt();await dp.userChoice;dp=null;$('#inst').hidden=true};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
