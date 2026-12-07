@@ -40,7 +40,7 @@ $cnt = d_map($conn, "SELECT surucu_id, COUNT(*) AS n FROM catdirilma_setir WHERE
 
 axca_layout_start('Sürücülər', 'surucu');
 ?>
-<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0">Sürücülər</h1><a class="btn ghost" href="catdirilma.php"><i class="bi bi-box-seam"></i> Çatdırılma masası</a></div>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0">Sürücülər</h1><a class="btn ghost" href="catdirilma.php"><i class="bi bi-box-seam"></i> Çatdırılma masası</a><a class="btn ghost" href="surucu_haqq.php"><i class="bi bi-cash-stack"></i> Haqq hesabatı</a></div>
 <div class="muted" style="margin:6px 0 12px;font-size:14px">Hər sürücü ilə hesab: verdiyim pul, qəbul etdiyi pul, satdığı mal və qalıq borc. Qalıq müsbətdirsə sürücü bizə borcludur, mənfidirsə biz ona borcluyuq.</div>
 <?php if ($flash): ?><div class="card" style="margin-bottom:12px"><b class="<?= $flash[0] ? 'msg-ok' : 'msg-err' ?>"><?= axca_h($flash[1]) ?></b></div><?php endif; ?>
 
