@@ -140,6 +140,7 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'material_qaliq': return [as_t_mat_q($c, $a), null];
             case 'material_giris': return as_t_mat_in($c, $a, $uid);
             case 'maya_ozet': return [as_t_maya($c, $a), null];
+            case 'surucu_haqq': return [as_t_drv_haqq($c, $a), null];
         }
     } catch (Throwable $e) { error_log('asist ' . $tool . ': ' . $e->getMessage()); return ['Xəta baş verdi: əməliyyat icra olunmadı.', null]; }
     return ['Naməlum alət.', null];
@@ -582,6 +583,7 @@ function as_tools_x(): array {
         ['name' => 'surucu_odenis_yaz', 'description' => 'YAZMA: sürücüyə verilən pulu (ödənişi) hesaba yazır. Qalıqdan çıxılır. Geri alına bilər.', 'input_schema' => $obj(['surucu' => $s('Sürücünün adı'), 'mebleg' => $n('Məbləğ AZN, müsbət'), 'tip' => $s('odenis = borcumuz olan haqqı ödədim (standart); avans = borcumuz yoxdur, pul verdim'), 'qeyd' => $s('Qeyd (istəyə görə)')], ['surucu', 'mebleg'])],
         ['name' => 'material_qaliq', 'description' => 'Materialın anbar qalığı və limiti. ad: materialın adının bir hissəsi.', 'input_schema' => $obj(['ad' => $s('Materialın adı və ya onun bir hissəsi')], ['ad'])],
         ['name' => 'material_giris', 'description' => 'YAZMA: anbara material girişi (alınıb gəldi). Qalıq artır. Geri alına bilər.', 'input_schema' => $obj(['ad' => $s('Materialın adı'), 'miqdar' => $n('Miqdar, tam ədəd, müsbət'), 'qeyd' => $s('Qeyd (istəyə görə)')], ['ad', 'miqdar'])],
+        ['name' => 'surucu_haqq', 'description' => 'Sürücü haqq hesabatı (ay üzrə): hər sürücünün çatdırılma sayı, hesablanan haqq, ödənilən, avans və ay sonu qalığı. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
         ['name' => 'maya_ozet', 'description' => 'Maya dəyəri xərc hovuzları: bu ayın maaşları, sabit xərclər, faktiki xərclər və cəmi. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
     ];
 }
@@ -647,4 +649,23 @@ function as_t_maya(mysqli $c, array $a): string {
     foreach ($pools as $p) { if (!empty($p['xaric'])) continue; $tot += (float)$p['mebleg']; $out[] = $p['ad'] . ': ' . as_money((float)$p['mebleg']) . ' AZN'; }
     if (!$out) return 'Bu ay üçün xərc hovuzu yoxdur.';
     return implode("\n", $out) . "\nCəmi: " . as_money($tot) . ' AZN (' . $ym . ', ' . $asof . ' tarixinə qədər)';
+}
+
+function as_t_drv_haqq(mysqli $c, array $a): string {
+    sc_ensure($c);
+    $ym = preg_match('/^\d{4}-\d{2}$/', (string)($a['ay'] ?? '')) ? (string)$a['ay'] : date('Y-m');
+    $from = $ym . '-01'; $to = date('Y-m-t', strtotime($from)); $T = sc_types();
+    $cnt = []; foreach (d_rows($c, "SELECT surucu_id, COUNT(*) n FROM catdirilma_setir WHERE status='catdi' AND bitme_vaxti BETWEEN '$from 00:00:00' AND '$to 23:59:59' GROUP BY surucu_id") as $r) $cnt[(int)$r['surucu_id']] = (int)$r['n'];
+    $mon = []; foreach (d_rows($c, "SELECT surucu_id, nov, SUM(mebleg) m FROM surucu_hesab WHERE silindi=0 AND tarix BETWEEN '$from 00:00:00' AND '$to 23:59:59' GROUP BY surucu_id, nov") as $r) $mon[(int)$r['surucu_id']][(string)$r['nov']] = (float)$r['m'];
+    $bal = sc_balances($c); $lines = [];
+    foreach (sc_drivers($c) as $id => $d) {
+        $m = $mon[(int)$id] ?? []; $n = $cnt[(int)$id] ?? 0;
+        if (!$n && !$m) continue;
+        $hes = ($m['haqq'] ?? 0) + ($m['bonus'] ?? 0) + ($m['xerc'] ?? 0);
+        $pay = ($m['odenis'] ?? 0) + ($m['avans'] ?? 0);
+        [$tx] = sc_bal_text((float)($bal[(int)$id]['bal'] ?? 0));
+        $lines[] = (string)$d['ad'] . ": $n çatdırılma, hesablanan " . as_money($hes) . ' AZN, ödənilən ' . as_money($pay) . ' AZN. Hazırkı: ' . $tx;
+    }
+    if (!$lines) return "$ym ayında sürücü hərəkəti yoxdur.";
+    return "$ym sürücü haqqı:\n" . implode("\n", $lines);
 }
