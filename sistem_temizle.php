@@ -17,7 +17,9 @@ $PLAN = [
         'sifaris_hesabat_bolmeleri' => 'del', 'sifaris_sikayet' => 'del', 'product_reservations' => 'del', 'is_emri' => 'del', 'is_emri_detallar' => 'del', 'is_emri_problem' => 'del', 'hesabatlar' => 'del',
         'kenar_is' => 'del', 'kenar_is_detal' => 'del', 'mdf_kesim_baslik' => 'del', 'mdf_kesim_detallar' => 'del', 'catdirilma_reys' => 'del', 'catdirilma_setir' => 'del', 'surucu_isler' => 'del',
         'surucu_mal' => 'del', 'sex_cagiris' => 'del', 'musteri_ball' => 'del', 'admin_notifications' => 'del'],
-    'Anbar qalıqları (0) və tarixçə' => ['materiallar' => 'zero:stok_say', 'product_stock' => 'zero:say', 'material_history' => 'del', 'product_history' => 'del', 'anbar_alis' => 'del'],
+    'Xərclər və nisyələr' => ['gunluk_xercler' => 'del'],
+    'Hazır məhsullar (siyahı, qalıq, tarixçə)' => ['product_stock' => 'del', 'product_history' => 'del', 'products' => 'del'],
+    'Anbar materialları: qalıq 0 və tarixçə' => ['materiallar' => 'zero:stok_say', 'material_history' => 'del', 'anbar_alis' => 'del'],
 ];
 $exists = fn(string $t): bool => d_table($conn, $t);
 $cnt = function (string $t, string $mode) use ($conn): int { if (str_starts_with($mode, 'zero:')) { $col = substr($mode, 5); return (int)(d_one($conn, "SELECT COUNT(*) n FROM `$t` WHERE `$col` <> 0")['n'] ?? 0); } return (int)(d_one($conn, "SELECT COUNT(*) n FROM `$t`")['n'] ?? 0); };
@@ -66,7 +68,7 @@ $bk = !empty($_SESSION['tmz_backup']) && time() - (int)$_SESSION['tmz_backup'] <
 axca_layout_start('Başlanğıc təmizliyi', 'temizle');
 ?>
 <h1 style="margin:0 0 6px">🧹 Başlanğıc təmizliyi</h1>
-<div class="muted" style="font-size:14px;margin-bottom:12px">Sistemi real işə başlamazdan əvvəl test məlumatından təmizləyir. <b>Geri qaytarılmazdır</b>, ona görə əvvəlcə ehtiyat nüsxə yüklənməlidir. İşçilər, maaşlar, giriş-çıxış, xərclər, müştərilər, material və məhsul adları, masalar <b>silinmir</b>.</div>
+<div class="muted" style="font-size:14px;margin-bottom:12px">Sistemi real işə başlamazdan əvvəl test məlumatından təmizləyir. <b>Geri qaytarılmazdır</b>, ona görə əvvəlcə ehtiyat nüsxə yüklənməlidir. İşçilər, maaşlar və maaş ödənişləri, giriş-çıxış, müştərilər, material adları, xərc növləri, anbarlar, masalar <b>silinmir</b>.</div>
 <?php if ($result): ?><div class="warn" style="background:<?= $result[0] ? '#e8f7ee;color:#116b35;border-color:#9ad3b0' : '#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><b><?= axca_h($result[1]) ?></b></div>
 <?php if ($result[2]): ?><div class="card" style="padding:0;margin:10px 0"><table class="rt"><thead><tr><th>Cədvəl</th><th>Əməliyyat</th><th class="n">Təsirlənən sətir</th><th>Nəticə</th></tr></thead><tbody>
 <?php foreach ($result[2] as [$t, $mode, $n, $ok, $err]): ?><tr><td><?= axca_h($t) ?></td><td><?= str_starts_with($mode, 'zero:') ? 'qalıq 0' : 'silindi' ?></td><td class="n"><?= (int)$n ?></td><td><?= $ok ? '✔' : '❌ ' . axca_h($err) ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; endif; ?>
