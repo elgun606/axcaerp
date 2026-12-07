@@ -16,6 +16,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $ad = mb_substr(trim((string)($_POST['ad'] ?? '')), 0, 120); $m = (float)str_replace(',', '.', (string)($_POST['ayliq'] ?? 0));
         if ($ad === '' || $m <= 0) $flash = [false, 'Ad və məbləğ yazın.']; else { $st = $conn->prepare('INSERT INTO maya_sabit (ad, ayliq) VALUES (?,?)'); $st->bind_param('sd', $ad, $m); $st->execute(); $st->close(); $flash = [true, 'Əlavə olundu.']; }
     } elseif ($do === 'sabit_del') { $conn->query('DELETE FROM maya_sabit WHERE id=' . (int)($_POST['id'] ?? 0)); $flash = [true, 'Silindi.']; }
+    elseif ($do === 'bas') { $b = (string)($_POST['bas'] ?? ''); ma_set($conn, 'baslangic', preg_match('/^\d{4}-\d{2}-\d{2}$/', $b) ? $b : ''); $flash = [true, 'Başlanğıc tarixi saxlandı.']; }
     elseif ($do === 'ayar') {
         ma_set($conn, 'esas', ($_POST['esas'] ?? 'deyer') === 'say' ? 'say' : 'deyer');
         $all = (array)($_POST['tip_all'] ?? []); $inc = (array)($_POST['tip_inc'] ?? []);
@@ -32,6 +33,8 @@ axca_layout_start('Maya dəyəri', 'maya');
 <?php if ($flash): ?><div class="card" style="margin-bottom:12px"><b class="<?= $flash[0] ? 'msg-ok' : 'msg-err' ?>"><?= axca_h($flash[1]) ?></b></div><?php endif; ?>
 <form method="get" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label>Ay<br><input class="inp" type="month" name="ay" value="<?= axca_h($ym) ?>"></label><label>Tarixə qədər<br><input class="inp" type="date" name="t" value="<?= axca_h($sp['asof']) ?>"></label><button class="btn" type="submit">Hesabla</button>
 <span class="muted" style="font-size:13px">Ayın <?= (int)$sp['gun'] ?>/<?= (int)$sp['dim'] ?> günü hesablanıb.</span></form>
+
+<form method="post" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:12px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="bas"><label>Sistemin başlanğıc tarixi<br><input class="inp" type="date" name="bas" value="<?= axca_h(ma_get($conn, 'baslangic', '')) ?>"></label><button class="btn">Saxla</button><span class="muted" style="font-size:13px">Bu tarixdən əvvəlki maaş, sabit və faktiki xərclər maya dəyərinə daxil edilmir. Boş = ayın əvvəlindən.</span></form>
 
 <div class="kpis" style="margin-top:12px">
   <div class="card kpi"><div class="l">Paylanan xərc</div><div class="v"><?= axca_h(d_money($A['pool'])) ?></div></div>

@@ -15,22 +15,24 @@ function ma_get(mysqli $c, string $k, string $def = ''): string { ma_ensure($c);
 function ma_set(mysqli $c, string $k, string $v): void { ma_ensure($c); $st = $c->prepare('REPLACE INTO maya_ayar (k, v) VALUES (?,?)'); $st->bind_param('ss', $k, $v); $st->execute(); $st->close(); }
 
 /** Ay üzrə: [ayın başı, ayın sonu, hesablama günü (asof, ay daxilinə sıxılır), ayın gün sayı, keçən gün sayı] */
-function ma_span(string $ym, string $asof): array {
+function ma_span(string $ym, string $asof, string $bas = ''): array {
     $s = $ym . '-01'; $dim = (int)date('t', strtotime($s)); $e = $ym . '-' . sprintf('%02d', $dim);
     if ($asof < $s) $asof = $s; if ($asof > $e) $asof = $e;
-    return ['s' => $s, 'e' => $e, 'asof' => $asof, 'dim' => $dim, 'gun' => (int)date('j', strtotime($asof))];
+    $f = ($bas !== '' && $bas > $s) ? $bas : $s;   /* başlanğıc tarixi: bundan əvvəlki xərclər nəzərə alınmır */
+    $n = $asof >= $f ? (int)floor((strtotime($asof) - strtotime($f)) / 86400) + 1 : 0;
+    return ['s' => $s, 'e' => $e, 'f' => $f, 'asof' => $asof, 'dim' => $dim, 'gun' => (int)date('j', strtotime($asof)), 'n' => $n];
 }
 
 /** Xərc hovuzları (tarixə qədər hesablanmış). */
 function ma_pools(mysqli $c, string $ym, string $asof): array {
-    ma_ensure($c); $sp = ma_span($ym, $asof); $pools = [];
+    ma_ensure($c); $sp = ma_span($ym, $asof, ma_get($c, 'baslangic', '')); $pools = [];
     // 1) İşçi maaşları (isci_maas.ayliq_maas, işə qəbul/çıxış tarixinə görə günlər üzrə)
     if (d_table($c, 'isci_maas') && d_col($c, 'isci_maas', 'ayliq_maas')) {
         $hasIn = d_col($c, 'isci_maas', 'ise_qebul_tarixi'); $hasOut = d_col($c, 'isci_maas', 'is_bitme'); $sum = 0.0; $n = 0;
         foreach (d_rows($c, 'SELECT ayliq_maas AS m' . ($hasIn ? ', ise_qebul_tarixi AS a' : ", '' AS a") . ($hasOut ? ', is_bitme AS b' : ", '' AS b") . ' FROM isci_maas') as $w) {
             $m = (float)$w['m']; if ($m <= 0) continue;
             $a = substr((string)$w['a'], 0, 10); $b = substr((string)$w['b'], 0, 10);
-            $from = ($a !== '' && $a > '0000-00-00' && $a > $sp['s']) ? $a : $sp['s']; $to = ($b !== '' && $b > '0000-00-00' && $b < $sp['asof']) ? $b : $sp['asof'];
+            $from = ($a !== '' && $a > '0000-00-00' && $a > $sp['f']) ? $a : $sp['f']; $to = ($b !== '' && $b > '0000-00-00' && $b < $sp['asof']) ? $b : $sp['asof'];
             $days = (int)floor((strtotime($to) - strtotime($from)) / 86400) + 1; if ($days <= 0) continue;
             $sum += $m * $days / $sp['dim']; $n++;
         }
@@ -38,13 +40,13 @@ function ma_pools(mysqli $c, string $ym, string $asof): array {
     }
     // 2) Sabit aylıq xərclər (icarə, kommunal və s.) - gündəlik
     foreach (d_rows($c, 'SELECT * FROM maya_sabit WHERE aktiv=1 ORDER BY id') as $r)
-        $pools[] = ['qrup' => 'sabit', 'ad' => $r['ad'] . ' (aylıq ' . number_format((float)$r['ayliq'], 2, '.', '') . ' ₼)', 'mebleg' => round((float)$r['ayliq'] * $sp['gun'] / $sp['dim'], 2), 'id' => (int)$r['id']];
+        $pools[] = ['qrup' => 'sabit', 'ad' => $r['ad'] . ' (aylıq ' . number_format((float)$r['ayliq'], 2, '.', '') . ' ₼)', 'mebleg' => round((float)$r['ayliq'] * $sp['n'] / $sp['dim'], 2), 'id' => (int)$r['id']];
     // 3) Faktiki xərclər (gunluk_xercler: material və s.) - həmin tarixə qədər olduğu kimi
     if (d_table($c, 'gunluk_xercler') && d_col($c, 'gunluk_xercler', 'tarix') && d_col($c, 'gunluk_xercler', 'mebleg')) {
         $tip = d_col($c, 'gunluk_xercler', 'xerc_tip') ? "COALESCE(NULLIF(xerc_tip,''),'Digər')" : "'Xərclər'";
         $dp = d_col($c, 'gunluk_xercler', 'deleted_at') ? ' AND deleted_at IS NULL' : '';
         $xaric = array_filter(array_map('trim', explode('|', ma_get($c, 'xaric', ''))));
-        foreach (d_rows($c, "SELECT $tip AS t, SUM(mebleg) AS s FROM gunluk_xercler WHERE DATE(tarix) BETWEEN '{$sp['s']}' AND '{$sp['asof']}'$dp GROUP BY t ORDER BY s DESC") as $r)
+        foreach (d_rows($c, "SELECT $tip AS t, SUM(mebleg) AS s FROM gunluk_xercler WHERE DATE(tarix) BETWEEN '{$sp['f']}' AND '{$sp['asof']}'$dp GROUP BY t ORDER BY s DESC") as $r)
             $pools[] = ['qrup' => 'faktiki', 'ad' => (string)$r['t'], 'mebleg' => round((float)$r['s'], 2), 'xaric' => in_array((string)$r['t'], $xaric, true)];
     }
     return $pools;
@@ -62,7 +64,7 @@ function ma_delivered(mysqli $c, string $from, string $to): array {
 
 /** Bölüşdürmə: hovuzların cəmi sifarişlərin üzərinə (satış məbləği və ya say üzrə). */
 function ma_alloc(mysqli $c, string $ym, string $asof): array {
-    $sp = ma_span($ym, $asof); $pools = ma_pools($c, $ym, $asof); $esas = ma_get($c, 'esas', 'deyer') === 'say' ? 'say' : 'deyer';
+    $sp = ma_span($ym, $asof, ma_get($c, 'baslangic', '')); $pools = ma_pools($c, $ym, $asof); $esas = ma_get($c, 'esas', 'deyer') === 'say' ? 'say' : 'deyer';
     $pool = 0.0; foreach ($pools as $p) if (empty($p['xaric'])) $pool += (float)$p['mebleg'];
     $deliv = ma_delivered($c, $sp['s'], $sp['asof']); $delAll = ma_delivered($c, '0000-00-00', '9999-12-31'); $rows = []; $sumW = 0.0;
     $hasCode = d_col($c, 'sifarisler', 'sifaris_id'); $hasM = d_col($c, 'sifarisler', 'musteri_adi'); $tot = o_total_expr($c); $adv = o_advance_expr($c);
