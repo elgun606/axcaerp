@@ -1,0 +1,76 @@
+/* assets/modern.css - köhnə sistemdən gətirilən səhifələrin (ümumi hesabat, işçi hesabatı/maaş) müasir üslubu.
+   Heç bir element silinmir, yalnız görünüş yenilənir. body.mo ilə aktivləşir. */
+body.mo{--bg:#f1f5f9;--card:#fff;--text:#0f172a;--muted:#64748b;--border:#e2e8f0;--brand:#2563eb;--brand-d:#1d4ed8;--ok:#16a34a;--bad:#dc2626;--r:14px;--sh:0 1px 2px rgba(15,23,42,.05),0 8px 24px rgba(15,23,42,.06);
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:14px;line-height:1.45;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;margin:0}
+body.mo *{box-sizing:border-box}
+body.mo h1,body.mo h2,body.mo h3{letter-spacing:-.01em;color:var(--text)}
+body.mo a{color:var(--brand)}
+body.mo ::selection{background:#bfdbfe}
+
+/* kartlar / panellər */
+body.mo .card,body.mo .panel,body.mo .tablewrap,body.mo .mini{background:var(--card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh)}
+body.mo .card,body.mo .panel{padding:16px 18px}
+body.mo .mini{padding:10px 14px;margin:6px 8px 6px 0;display:inline-block}
+body.mo .topbar,body.mo .pagehead{background:var(--card);border:1px solid var(--border)!important;border-radius:var(--r);box-shadow:var(--sh);padding:14px 18px!important;margin-bottom:14px!important}
+body.mo .title,body.mo .page-title{font-size:22px!important;font-weight:800!important}
+body.mo .sub,body.mo .page-meta,body.mo .small-note,body.mo .muted{color:var(--muted)!important}
+
+/* düymələr */
+body.mo .btn,body.mo .back-btn,body.mo button,body.mo input[type=submit]{font:inherit;font-weight:700;font-size:13px;border-radius:10px;border:1px solid transparent;padding:8px 14px;cursor:pointer;text-decoration:none;transition:background .15s,box-shadow .15s,transform .05s;display:inline-flex;align-items:center;gap:6px;line-height:1.2}
+body.mo .btn,body.mo .btn.primary{background:var(--brand);color:#fff}
+body.mo .btn:hover{background:var(--brand-d)}
+body.mo .btn.dark{background:#0f172a;color:#fff}body.mo .btn.dark:hover{background:#1e293b}
+body.mo .btn.success{background:#16a34a;color:#fff}body.mo .btn.success:hover{background:#15803d}
+body.mo .btn.danger{background:#fff;color:var(--bad);border-color:#fecaca}body.mo .btn.danger:hover{background:#fef2f2}
+body.mo .btn.mini{padding:5px 10px;font-size:12px;border-radius:8px}
+body.mo .back-btn{background:#fff;color:var(--text);border-color:var(--border)}body.mo .back-btn:hover{background:#f8fafc}
+body.mo button:not(.btn):not(.back-btn):not(.edit-btn):not([class*=close]){background:#0f172a;color:#fff}
+body.mo button:not(.btn):not(.back-btn):not(.edit-btn):hover{background:#1e293b}
+body.mo .btn:active,body.mo button:active{transform:translateY(1px)}
+
+/* formalar */
+body.mo input:not([type=checkbox]):not([type=radio]):not([type=submit]),body.mo select,body.mo textarea,body.mo .inp{font:inherit;font-size:13px;color:var(--text);background:#fff;border:1px solid #cbd5e1;border-radius:9px;padding:7px 10px;outline:none;transition:border-color .15s,box-shadow .15s}
+body.mo input:focus,body.mo select:focus,body.mo textarea:focus,body.mo .inp:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+body.mo input[type=text]{width:auto;min-width:150px}
+body.mo label{font-size:12px;color:var(--muted);font-weight:600}
+body.mo .top-filter{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+body.mo .top-filter .field{display:flex;flex-direction:column;gap:3px}
+
+/* cədvəllər */
+body.mo table{border-collapse:separate;border-spacing:0;width:100%;background:transparent}
+body.mo th,body.mo td{border:0;border-bottom:1px solid #eef2f7;padding:8px 10px;font-size:13px}
+body.mo thead th,body.mo th{background:#f8fafc;color:#475569;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;position:sticky;top:0;z-index:2;border-bottom:1px solid var(--border)}
+body.mo tbody tr:hover td{background:#f8fbff}
+body.mo .tablewrap{overflow:auto}
+body.mo td.num,body.mo .num{font-variant-numeric:tabular-nums}
+body.mo .big-table th,body.mo .big-table td{font-size:13px;font-weight:600;text-align:center}
+body.mo tbody td .inp{min-width:0}
+
+/* KPI kartları */
+body.mo:not(.mo-umumi) .summary{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px!important}
+body.mo-umumi .summary{gap:12px!important}
+body.mo .summary .item,body.mo .s-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh);padding:14px 16px!important;text-align:left;margin:0!important}
+body.mo .summary h3,body.mo .s-card h3{font-size:12px!important;font-weight:700;color:var(--muted)!important;text-transform:none;letter-spacing:0;margin:0 0 6px!important}
+body.mo .s-val,body.mo .summary .val{font-size:22px!important;font-weight:800!important;font-variant-numeric:tabular-nums}
+body.mo .green,body.mo .s-val.green{color:var(--ok)!important}
+body.mo .red,body.mo .s-val.red{color:var(--bad)!important}
+body.mo .flag-pill,body.mo .badge{border-radius:999px;font-size:12px}
+
+/* bildirişlər */
+body.mo .flash,body.mo .warn{border-radius:12px;font-weight:600}
+
+/* mobil */
+@media(max-width:780px){body.mo .topbar,body.mo .pagehead{padding:12px!important}body.mo:not(.mo-umumi) .summary{grid-template-columns:1fr 1fr}body.mo .s-val{font-size:18px!important}}
+
+/* işçi parametrləri cədvəli: sütunların dar qalmasının qarşısını al */
+body.mo .tablewrap table{table-layout:fixed;min-width:1600px}
+body.mo .tablewrap .w-id{width:48px}
+body.mo .tablewrap .w-login{width:130px}
+body.mo .tablewrap .w-mini{width:96px}
+body.mo .tablewrap .w-date{width:150px}
+body.mo .tablewrap .w-time{width:142px}
+body.mo .tablewrap .w-flag{width:100px}
+body.mo .tablewrap .w-act{width:78px}
+body.mo .tablewrap td .inp{width:100%}
+body.mo .tablewrap td select.inp,body.mo .tablewrap td select{width:100%;padding-right:22px}
+body.mo .tablewrap thead th{white-space:normal;line-height:1.2;vertical-align:bottom}

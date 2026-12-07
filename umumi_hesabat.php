@@ -3379,9 +3379,10 @@ document.addEventListener('keydown', function(e){
 
 
 
+<link rel="stylesheet" href="assets/modern.css?v=5">
 </head>
 
-<body>
+<body class="mo mo-umumi">
 <div class="container">
 
 <div class="topbar" id="topbar">
@@ -3415,7 +3416,7 @@ document.addEventListener('keydown', function(e){
   </form>
 
   <a href="index.php" class="btn primary">⬅ Admin panel</a>
-  <a href="xercler.php?il=<?= h($il) ?>&ay=<?= h($ay) ?>" class="btn success">➕ Günlük xərc</a>
+  <a href="xercler.php?ay=<?= (int)$il ?>-<?= sprintf('%02d', (int)$ay) ?>" class="btn success">➕ Günlük xərc</a>
   <button type="button" id="btnCache" class="btn dark">🔄 Cache doldur (plan maaş)</button>
   <div id="cacheStatus" class="small-note"></div>
 
