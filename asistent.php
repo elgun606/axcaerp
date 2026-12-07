@@ -98,7 +98,13 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,l
 if(!SR){micBtn.style.display='none';auto.parentElement.style.display='none'}
 else{rec=new SR();rec.lang='az-AZ';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
   rec.onresult=e=>{let f='',i='';for(const r of e.results){(r.isFinal?f+=r[0].transcript:i+=r[0].transcript)}finalTxt=f;inp.value=(f+i).trim();fit()};
-  rec.onerror=e=>{listening=false;micBtn.classList.remove('on');if(e.error==='not-allowed'||e.error==='service-not-allowed')alert('Mikrofon icazəsi verilməyib. Brauzer ayarlarından icazə verin.');else if(e.error==='language-not-supported')alert('Bu cihazda Azərbaycan dili səs tanıma dəstəklənmir.')};
+  let triedTr=false;
+  const note=t=>{const d=document.createElement('div');d.className='b a err';d.textContent=t;box.appendChild(d);scroll()};
+  rec.onerror=e=>{listening=false;micBtn.classList.remove('on');
+    if(e.error==='no-speech'||e.error==='aborted')return;
+    if((e.error==='language-not-supported'||e.error==='service-not-allowed')&&!triedTr&&rec.lang!=='tr-TR'){triedTr=true;rec.lang='tr-TR';note('Telefon Azərbaycan dilində səs tanımağı dəstəkləmir, türk dilinə keçdim. Yenidən 🎤 basın (ad və rəqəmləri yoxlayın).');return}
+    if(e.error==='not-allowed'||e.error==='service-not-allowed')note('Mikrofon və ya səs tanıma bağlıdır. iPhone: Ayarlar → Gizlilik → Mikrofon və Səs Tanıma (Speech Recognition) icazələrini, həmçinin Ayarlar → Siri və Diktə (Dictation) açın; Safari-də saytın ayarından Mikrofonu «İcazə ver» edin. Ana ekrana quraşdırılmış tətbiqdə iPhone səs tanımanı dayandırır, brauzerdən açın.');
+    else note('Səs tanıma xətası: '+e.error+'. Klaviaturadakı 🎤 ilə diktə edin və ya yazın.')};
   rec.onend=()=>{const was=listening;listening=false;micBtn.classList.remove('on');if(was&&auto.checked&&inp.value.trim())send(inp.value)};
   micBtn.onclick=()=>{if(listening){rec.stop();return}if(busy)return;inp.value='';finalTxt='';try{rec.start();listening=true;micBtn.classList.add('on')}catch(e){}}}
 /* quraşdırma */
