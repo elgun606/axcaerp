@@ -353,3 +353,55 @@ function as_load(mysqli $c, int $uid, int $n = 40): array {
     }
     unset($r); return $rows;
 }
+
+/* ---------- Qısayol axtarış (AI-sız, ani): səhifə, sifariş kodu, müştəri, işçi ---------- */
+function as_pages(): array {
+    // [başlıq, fayl, açar sözlər (normallaşmış)]
+    return [
+        ['Sifarişlər', 'sifarisler.php', 'sifaris sifarisler order'], ['Yeni sifariş', 'sifaris_yeni.php', 'yeni sifaris'],
+        ['Satışlar və ödənişlər', 'satislar.php', 'satis satislar odenis borc qaliq'], ['Xərclər', 'xercler.php', 'xerc xercler nisye'],
+        ['İşçi maaşları', 'maas.php', 'maas maaslar avans'], ['Giriş-Çıxış', 'davamiyyet.php', 'giris cixis davamiyyet'],
+        ['Tapşırıqlarım', 'tapshiriqlar.php', 'tapshiriq tapshiriqlar tapsiriq usta'], ['İş masaları', 'stansiyalar.php', 'stansiya masa masalar'],
+        ['Çatdırılma masası', 'catdirilma.php', 'catdirilma catdir catdirilmalar'], ['Sürücülər', 'surucular.php', 'surucu surucular'],
+        ['Anbar', 'anbar.php', 'anbar material stok'], ['Alınmalılar', 'alinmalilar.php', 'alinmali alinmalilar almaq'],
+        ['Hazır məhsullar', 'hazir_mehsullar.php', 'hazir mehsul mehsullar'], ['Kənar sifarişlər', 'kenar_isler.php', 'kenar kenarisler cnc'],
+        ['Kəsim', 'kesim.php', 'kesim kesimler'], ['Müştərilər', 'musteriler.php', 'musteri musteriler'],
+        ['Müştəri mesajları', 'mesajlar.php', 'mesaj mesajlar'], ['Müştəri problemləri', 'sikayetler.php', 'sikayet sikayetler problem'],
+        ['Sifariş statusları', 'statuslar.php', 'status statuslar'], ['İş əmri paneli', 'is_emri_panel.php', 'isemri emri panel'],
+        ['Maya dəyəri', 'maya.php', 'maya'], ['Hesabat', 'hesabat.php', 'hesabat'], ['İstifadəçilər', 'istifadeciler.php', 'istifadeci istifadeciler isci'],
+        ['Dashboard', 'admin.php', 'dashboard panel esas'], ['WhatsApp', 'wa_ayar.php', 'whatsapp wa'], ['Asistent', 'asistent.php', 'asistent'],
+    ];
+}
+
+/** Qısayol sorğusu -> ['items'=>[[title,sub,url,kind]], 'direct'=>url|null]. Direct: Enter dərhal bu səhifəni açsın. */
+function as_find(mysqli $c, string $q): array {
+    $q = trim(mb_substr($q, 0, 80)); $items = []; $direct = null; if ($q === '') return ['items' => [], 'direct' => null];
+    $raw = preg_split('/[\s,;]+/u', mb_strtolower($q, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY); $noise = ['kod', 'nomre', 'nomresi', 'no', '№', '#', 'sifaris', 'sifariş', 'sifarişi', 'sifarisi', 'sifarisler', 'sifarişlər', 'sifarisin', 'sifarişin', 'ac', 'aç', 'goster', 'göstər'];
+    $words = []; $hasKeyword = false;
+    foreach ($raw as $w) { $n = as_norm($w); if ($n === '') continue; if (in_array($w, $noise, true) || in_array($n, array_map('as_norm', $noise), true)) { if (in_array($n, ['sifaris', 'sifarisi', 'sifarisler', 'sifarisin'], true)) $hasKeyword = true; if (in_array($n, ['kod', 'nomre', 'nomresi', 'no'], true)) $hasKeyword = true; continue; } $words[] = $w; }
+    $nw = array_map('as_norm', $words);
+    // səhifələr
+    $pageHits = [];
+    foreach (as_pages() as [$title, $file, $keys]) {
+        if (!file_exists(dirname(__DIR__) . '/' . $file)) continue; $ks = explode(' ', $keys); $hit = false;
+        foreach ($raw as $r) { $rn = as_norm($r); if (strlen($rn) < 3) continue; foreach ($ks as $k) if (strpos($k, $rn) === 0 || (strlen($k) >= 4 && strpos($rn, $k) === 0)) { $hit = true; break 2; } }
+        if ($hit) $pageHits[] = [$title, 'Səhifəni aç', $file, 'page'];
+    }
+    // sifarişlər: rəqəm/kod, müştəri, telefon, məhsul
+    $orderQ = $words || $hasKeyword;
+    if ($orderQ) {
+        $conds = []; $pr = [];
+        foreach ($words as $w) { $e = $c->real_escape_string($w); $conds[] = "(s.sifaris_id LIKE '%$e%' OR s.musteri_adi LIKE '%$e%' OR s.telefon LIKE '%$e%' OR s.custom_product_name LIKE '%$e%' OR s.unvan LIKE '%$e%')"; }
+        $where = $conds ? implode(' AND ', $conds) : '1=1'; $ord = 's.id DESC';
+        if ($words && ctype_digit($words[0])) { $e = $c->real_escape_string($words[0]); $ord = "(s.sifaris_id='$e') DESC, (s.sifaris_id LIKE '$e-%') DESC, (s.sifaris_id LIKE '$e%') DESC, s.id DESC"; }
+        $rows = d_rows($c, "SELECT s.id, s.sifaris_id, s.musteri_adi, s.custom_product_name, s.status_slug, s.tarix, s.telefon FROM sifarisler s WHERE s.deleted_at IS NULL AND $where ORDER BY $ord LIMIT " . ($conds ? 12 : 20));
+        foreach ($rows as $r) $items[] = [($r['sifaris_id'] ?: ('#' . $r['id'])) . ' · ' . trim((string)$r['musteri_adi']), trim(implode(' · ', array_filter([(string)$r['custom_product_name'], (string)$r['status_slug'], substr((string)$r['tarix'], 0, 10)]))), 'sifaris_bax.php?id=' . (int)$r['id'], 'order'];
+        if ($rows && count($words) >= 1 && ctype_digit($words[0])) { $f = $rows[0]; if ((string)$f['sifaris_id'] === $words[0] || strpos((string)$f['sifaris_id'], $words[0] . '-') === 0) { $one = count(array_filter($rows, fn($r) => (string)$r['sifaris_id'] === $words[0] || strpos((string)$r['sifaris_id'], $words[0] . '-') === 0)); if ($one === 1) $direct = 'sifaris_bax.php?id=' . (int)$f['id']; } }
+    }
+    // işçi adı -> maaş/tapşırıq səhifəsi
+    if ($words && !$items) { [$uid, $login] = as_find_user($c, $words[0]); if ($uid > 0 && count($words) === 1) { $pageHits[] = ["İşçi: $login — maaş", 'Maaş səhifəsi', 'maas.php', 'user']; } }
+    $out = array_merge($pageHits, $items);
+    if (!$direct && count($pageHits) >= 1 && !$items && count($raw) <= 2) $direct = $pageHits[0][2];
+    if (!$direct && $hasKeyword && !$words) $direct = null;
+    return ['items' => array_slice($out, 0, 14), 'direct' => $direct];
+}

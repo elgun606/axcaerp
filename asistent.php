@@ -46,6 +46,10 @@ textarea:focus{border-color:#2563eb;background:#fff}
 #mic{background:#475569}#mic.on{background:#dc2626;animation:p 1.1s infinite}#send{background:#2563eb}#send:disabled{opacity:.45}
 @keyframes p{0%{box-shadow:0 0 0 0 rgba(220,38,38,.5)}100%{box-shadow:0 0 0 16px rgba(220,38,38,0)}}
 .opt{display:flex;align-items:center;gap:6px;font-size:12px;color:#64748b;padding:0 14px 6px;flex:none}
+.sug{flex:none;max-height:42vh;overflow-y:auto;background:#fff;border-top:1px solid #e2e8f0;display:none}
+.sug a,.sug button.ai{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:10px 14px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;color:#0f172a;text-decoration:none;font:inherit;cursor:pointer}
+.sug a:active,.sug a:hover,.sug button.ai:hover{background:#eff6ff}.sug .ic{flex:none;font-size:18px}.sug .tt{flex:1;min-width:0}.sug b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sug small{display:block;color:#64748b;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sug .go{color:#94a3b8}
 .warn{background:#fffbeb;color:#92400e;padding:8px 14px;font-size:13px;flex:none}
 </style></head><body>
 <header>
@@ -58,6 +62,7 @@ textarea:focus{border-color:#2563eb;background:#fff}
 </header>
 <?php if (!$ready): ?><div class="warn">AI açarı qurulmayıb. Serverdə <b>config.local.php</b> faylına <b>AI_API_KEY</b> əlavə edin.</div><?php endif; ?>
 <div id="msgs"></div>
+<div class="sug" id="sug"></div>
 <div id="chips">
   <button>Bugün çatdırılmalı sifarişlər hansılardır?</button>
   <button>Kənardan nə almaq lazımdır?</button>
@@ -65,7 +70,7 @@ textarea:focus{border-color:#2563eb;background:#fff}
 </div>
 <label class="opt"><input type="checkbox" id="auto" checked> Danışıb bitirəndə avtomatik göndər</label>
 <form id="f" autocomplete="off">
-  <textarea id="t" rows="1" placeholder="Yazın və ya 🎤 basıb danışın…" enterkeyhint="send"></textarea>
+  <textarea id="t" rows="1" placeholder="Sifariş, 3333, maaş… və ya sual yazın / 🎤" enterkeyhint="send"></textarea>
   <button type="button" class="rb" id="mic" aria-label="Səslə yaz">🎤</button>
   <button type="submit" class="rb" id="send" aria-label="Göndər">➤</button>
 </form>
@@ -84,11 +89,25 @@ async function api(p){try{const r=await fetch('asistent_api.php',{method:'POST',
 function hello(){if(box.children.length)return;const d=document.createElement('div');d.className='hello';d.id='hello';d.innerHTML='<b>Nə lazımdır?</b>Məsələn:<br>«İbrahim 3311 kodlu sifarişə yönəlt»<br>«Ismixana 30 AZN maaşdan verdim»<br>«Ismixanın maaşı nə qədər qalır?»';box.appendChild(d)}
 HIST.forEach(m=>{bubble(m.role==='user'?'user':'a',m.metn);(m.actions||[]).forEach(actCard)});hello();scroll();
 let busy=false;
-async function send(text){text=(text||'').trim();if(!text||busy)return;busy=true;sendBtn.disabled=true;$('#hello')?.remove();inp.value='';fit();$('#chips').style.display='none';
+async function send(text){text=(text||'').trim();if(!text||busy)return;hideSug();busy=true;sendBtn.disabled=true;$('#hello')?.remove();inp.value='';fit();$('#chips').style.display='none';
   bubble('user',text);const dots=document.createElement('div');dots.className='dots';dots.innerHTML='<i></i><i></i><i></i>';box.appendChild(dots);scroll();
   const r=await api({act:'send',text});dots.remove();bubble('a',r.reply||'Cavab yoxdur',!r.ok);(r.actions||[]).forEach(actCard);busy=false;sendBtn.disabled=false;if(!matchMedia('(pointer:coarse)').matches)inp.focus()}
-$('#f').onsubmit=e=>{e.preventDefault();send(inp.value)};
-inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send(inp.value)}});
+/* qısayol axtarış: səhifə / sifariş kodu / müştəri (AI-sız, ani) */
+const sug=$('#sug');let stm=null,sq=0;const IC={order:'📦',page:'📄',user:'👤'};
+async function findQ(t){return await api({act:'find',q:t})}
+function renderSug(items,t){const h=items.map(i=>'<a href="'+esc(i.url)+'"><span class="ic">'+(IC[i.kind]||'📄')+'</span><span class="tt"><b>'+esc(i.title)+'</b>'+(i.sub?'<small>'+esc(i.sub)+'</small>':'')+'</span><span class="go">›</span></a>').join('')
+  +(t.trim().length>=3?'<button type="button" class="ai" data-q="1"><span class="ic">🤖</span><span class="tt"><b>AI-dən soruş</b><small>'+esc(t)+'</small></span><span class="go">›</span></button>':'');
+  sug.innerHTML=h;sug.style.display=h?'block':'none';const b=sug.querySelector('.ai');if(b)b.onclick=()=>{hideSug();send(t)}}
+function hideSug(){sug.style.display='none';sug.innerHTML=''}
+function norm(r){return (r.items||[]).map(i=>({title:i[0],sub:i[1],url:i[2],kind:i[3]}))}
+inp.addEventListener('input',()=>{clearTimeout(stm);const t=inp.value;if(t.trim().length<1){hideSug();return}const my=++sq;stm=setTimeout(async()=>{const r=await findQ(t);if(my!==sq)return;const it=norm(r);if(it.length)renderSug(it,t);else hideSug()},170)});
+async function smart(text){text=(text||'').trim();if(!text||busy)return;const r=await findQ(text);
+  if(r.direct){location.href=r.direct;return}
+  const it=norm(r),words=text.split(/\s+/).length;
+  if(it.length&&words<=2&&!/\?/.test(text)){renderSug(it,text);return}
+  hideSug();send(text)}
+$('#f').onsubmit=e=>{e.preventDefault();smart(inp.value)};
+inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();smart(inp.value)}});
 function fit(){inp.style.height='auto';inp.style.height=Math.min(120,inp.scrollHeight)+'px'}inp.addEventListener('input',fit);
 document.querySelectorAll('#chips button').forEach(b=>b.onclick=()=>send(b.textContent));
 $('#clr').onclick=async()=>{if(!confirm('Söhbət təmizlənsin? (Əməliyyatların geri al qeydləri qalır)'))return;await api({act:'clear'});box.innerHTML='';$('#chips').style.display='';hello()};
@@ -105,7 +124,7 @@ else{rec=new SR();rec.lang='az-AZ';rec.interimResults=true;rec.continuous=false;
     if((e.error==='language-not-supported'||e.error==='service-not-allowed')&&!triedTr&&rec.lang!=='tr-TR'){triedTr=true;rec.lang='tr-TR';note('Telefon Azərbaycan dilində səs tanımağı dəstəkləmir, türk dilinə keçdim. Yenidən 🎤 basın (ad və rəqəmləri yoxlayın).');return}
     if(e.error==='not-allowed'||e.error==='service-not-allowed')note('Mikrofon və ya səs tanıma bağlıdır. iPhone: Ayarlar → Gizlilik → Mikrofon və Səs Tanıma (Speech Recognition) icazələrini, həmçinin Ayarlar → Siri və Diktə (Dictation) açın; Safari-də saytın ayarından Mikrofonu «İcazə ver» edin. Ana ekrana quraşdırılmış tətbiqdə iPhone səs tanımanı dayandırır, brauzerdən açın.');
     else note('Səs tanıma xətası: '+e.error+'. Klaviaturadakı 🎤 ilə diktə edin və ya yazın.')};
-  rec.onend=()=>{const was=listening;listening=false;micBtn.classList.remove('on');if(was&&auto.checked&&inp.value.trim())send(inp.value)};
+  rec.onend=()=>{const was=listening;listening=false;micBtn.classList.remove('on');if(was&&auto.checked&&inp.value.trim())smart(inp.value)};
   micBtn.onclick=()=>{if(listening){rec.stop();return}if(busy)return;inp.value='';finalTxt='';try{rec.start();listening=true;micBtn.classList.add('on')}catch(e){}}}
 /* quraşdırma */
 let dp=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('#inst').hidden=false});
