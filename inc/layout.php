@@ -44,7 +44,8 @@ function axca_menu(): array {
         ],
         'Maliyyə & HR' => [
             ['surucu',     'surucular.php', 'Sürücülər və hesab', 'bi-truck'],
-            ['maas',       'maas.php', 'İşçi Hesabatı / Maaş', 'bi-cash-coin'],
+            ['isci_hes',   'isci_maas_admin.php', 'İşçi Hesabatı',     'bi-clipboard-data'],
+            ['maas',       'maas.php', 'İşçi Maaşları (yeni)', 'bi-cash-coin'],
             ['giris',      'davamiyyet.php', 'Giriş-Çıxış',       'bi-clock-history'],
             ['is_saat',    'is_saatlari.php', 'İş saatları', 'bi-stopwatch'],
             ['umumi',      'umumi_hesabat.php', 'Ümumi Hesabat',     'bi-graph-up-arrow'],
