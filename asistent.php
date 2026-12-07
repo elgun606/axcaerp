@@ -73,7 +73,7 @@ textarea:focus{border-color:#2563eb;background:#fff}
 const CSRF=<?= json_encode($csrf) ?>, HIST=<?= json_encode($hist, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
 const $=s=>document.querySelector(s), box=$('#msgs'), inp=$('#t'), sendBtn=$('#send'), micBtn=$('#mic');
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\[([^\]]{1,80})\]\(([a-z_]+\.php(?:\?[A-Za-z0-9=&_%.-]*)?)\)/g,'<a href="$2" style="color:#2563eb;font-weight:600">$1 ↗</a>');
 function scroll(){box.scrollTop=box.scrollHeight}
 function bubble(role,text,err){const d=document.createElement('div');d.className='b '+(role==='user'?'u':'a')+(err?' err':'');d.innerHTML=fmt(text);box.appendChild(d);scroll();return d}
 function actCard(a){const d=document.createElement('div');d.className='act'+(a.undone?' off':'');d.innerHTML='<span>✅</span><span class="t">'+esc(a.summary)+(a.undone?' — geri alındı':'')+'</span><button type="button">↩ Geri al</button>';
