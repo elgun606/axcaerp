@@ -20,6 +20,7 @@ function axca_menu(): array {
             ['sales',      'satislar.php', 'Satışlar',          'bi-bag'],
             ['xerc',       'xercler.php', 'Xərclər',          'bi-wallet2'],
             ['statuslar',  'statuslar.php', 'Sifariş statusları', 'bi-diagram-3'],
+            ['temizle',    'sistem_temizle.php', 'Başlanğıc təmizliyi', 'bi-eraser'],
             ['iepanel',    'is_emri_panel.php', 'İş əmri paneli', 'bi-speedometer2'],
             ['maya',       'maya.php', 'Maya dəyəri', 'bi-calculator'],
             ['musteriler', 'musteriler.php', 'Müştərilər', 'bi-people'],
