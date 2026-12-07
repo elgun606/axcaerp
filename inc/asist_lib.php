@@ -283,6 +283,8 @@ function as_chat(mysqli $c, int $uid, string $text): array {
         $blocks = (array)($j['content'] ?? []); $uses = []; $txt = '';
         foreach ($blocks as $b) { if (($b['type'] ?? '') === 'text') $txt .= (string)$b['text']; if (($b['type'] ?? '') === 'tool_use') $uses[] = $b; }
         if (($j['stop_reason'] ?? '') !== 'tool_use' || !$uses) { $final = trim($txt); break; }
+        foreach ($blocks as &$bk) if (($bk['type'] ?? '') === 'tool_use' && empty($bk['input'])) $bk['input'] = new stdClass(); // boş {} massiv kimi [] getməsin
+        unset($bk);
         $msgs[] = ['role' => 'assistant', 'content' => $blocks]; $res = [];
         foreach ($uses as $u) {
             [$out, $act] = as_exec($c, (string)$u['name'], (array)($u['input'] ?? []), $uid);
