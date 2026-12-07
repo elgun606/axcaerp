@@ -143,6 +143,7 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'surucu_haqq': return [as_t_drv_haqq($c, $a), null];
             case 'merhale_basla': return as_t_stage($c, $a, $uid, 'start');
             case 'merhale_bitir': return as_t_stage($c, $a, $uid, 'finish');
+            case 'teslim_tesdiq': return as_t_deliver($c, $a, $uid);
         }
     } catch (Throwable $e) { error_log('asist ' . $tool . ': ' . $e->getMessage()); return ['Xəta baş verdi: əməliyyat icra olunmadı.', null]; }
     return ['Naməlum alət.', null];
@@ -417,6 +418,7 @@ function as_undo(mysqli $c, int $logId, int $uid): array {
         case 'del_xerc': [$ok, $m] = xr_delete($c, $id, $uid); if (!$ok) return [false, $m]; break;
         case 'del_pay_sat': [$ok, $m] = st_pay_del($c, $id); if (!$ok) return [false, $m]; break;
         case 'ack_call': sx_ack($c, $id); break;
+        case 'sc_undo_t': [$ok, $m] = sc_undo($c, $id); if (!$ok) return [false, $m]; break;
         case 'task_revert': $pv = (string)($u['status'] ?? 'aktiv'); $c->query("UPDATE sifaris_tapshiriq SET status='" . $c->real_escape_string($pv) . "', baslama=NULL, icraci=NULL WHERE id=$id AND status='icrada'"); break;
         case 'del_drv': [$ok, $m] = sc_ledger_delete($c, $id); if (!$ok) return [false, $m]; break;
         case 'mat_back': [$ok, $m] = an_adjust($c, $id, 'cixis', (int)($u['q'] ?? 0), 'Geri alındı (asistent)', $uid); if (!$ok) return [false, $m]; break;
@@ -589,6 +591,7 @@ function as_tools_x(): array {
         ['name' => 'surucu_haqq', 'description' => 'Sürücü haqq hesabatı (ay üzrə): hər sürücünün çatdırılma sayı, hesablanan haqq, ödənilən, avans və ay sonu qalığı. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
         ['name' => 'merhale_basla', 'description' => 'YAZMA: sifarişin açıq mərhələsini (tapşırığını) başladır. sifaris_kodu: sifariş kodu; merhale: mərhələnin adının bir hissəsi (boş = cari aktiv mərhələ). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
         ['name' => 'merhale_bitir', 'description' => 'YAZMA: sifarişin mərhələsini bitirir və növbəti mərhələ açılır. sifaris_kodu: sifariş kodu; merhale: adın bir hissəsi (boş = icra olunan mərhələ). Geri alınmır, ehtiyatla istifadə edin.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
+        ['name' => 'teslim_tesdiq', 'description' => 'YAZMA: sürücünün çatdırdığı sifarişi təsdiqləyir. sifaris_kodu: sifariş kodu; yigilan: sürücünün müştəridən aldığı pul (AZN, 0 ola bilər); haqq: sürücü haqqı (boşdursa sürücünün tarifinə görə). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'yigilan' => $n('Müştəridən yığılan pul, AZN'), 'haqq' => $n('Sürücü haqqı, AZN (istəyə görə)')], ['sifaris_kodu'])],
         ['name' => 'maya_ozet', 'description' => 'Maya dəyəri xərc hovuzları: bu ayın maaşları, sabit xərclər, faktiki xərclər və cəmi. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
     ];
 }
@@ -686,4 +689,20 @@ function as_t_stage(mysqli $c, array $a, int $uid, string $act): array {
     $kod = (string)$o['sifaris_id'];
     if ($act === 'start') return ["Başladı: $kod — {$t['ad']}.", ['summary' => "Mərhələ başladı: $kod — {$t['ad']}", 'undo' => ['t' => 'task_revert', 'id' => (int)$t['id'], 'status' => (string)($before['status'] ?? 'aktiv')]]];
     return ["Bitdi: $kod — {$t['ad']}." . ' ' . $msg, null];
+}
+
+/* Çatdırılmanı təsdiqləmək: sürücünün yolda olan sətri (sc_deliver - sayt ilə eyni) */
+function as_t_deliver(mysqli $c, array $a, int $uid): array {
+    sc_ensure($c);
+    [$o, $err] = as_find_order($c, (string)($a['sifaris_kodu'] ?? ''), true); if (!$o) return [$err, null];
+    $oid = (int)$o['id'];
+    $l = d_one($c, "SELECT id, surucu_id FROM catdirilma_setir WHERE sifaris_id=$oid AND status='yolda' ORDER BY id DESC LIMIT 1");
+    if (!$l) return ['Bu sifariş heç bir sürücüdə yolda deyil.', null];
+    $drv = d_one($c, 'SELECT * FROM surucular WHERE id=' . (int)$l['surucu_id']) ?: [];
+    $got = round(max(0, (float)str_replace(',', '.', (string)($a['yigilan'] ?? 0))), 2);
+    $fee = isset($a['haqq']) && $a['haqq'] !== '' ? round(max(0, (float)str_replace(',', '.', (string)$a['haqq'])), 2) : sc_fee($drv, $got);
+    $by = (string)(d_one($c, "SELECT login FROM users WHERE id=$uid")['login'] ?? '');
+    [$ok, $msg] = sc_deliver($c, (int)$l['id'], $got, $fee, $uid, $by);
+    if (!$ok) return [$msg, null];
+    return [$msg, ['summary' => 'Çatdırıldı: ' . $o['sifaris_id'] . ' (' . ($drv['ad'] ?? '') . ')', 'undo' => ['t' => 'sc_undo_t', 'id' => (int)$l['id']]]];
 }
