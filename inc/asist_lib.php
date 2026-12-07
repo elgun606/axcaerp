@@ -17,6 +17,8 @@ require_once __DIR__ . '/musteri_lib.php';
 require_once __DIR__ . '/sikayet_lib.php';
 require_once __DIR__ . '/sex_lib.php';
 require_once __DIR__ . '/reytinq_lib.php';
+require_once __DIR__ . '/surucu_lib.php';
+require_once __DIR__ . '/maya_lib.php';
 
 function as_ensure(mysqli $c): void {
     static $d = false; if ($d) return; $d = true;
@@ -68,7 +70,7 @@ function as_money($v): string { return number_format((float)$v, 2, '.', ' '); }
 function as_tools(): array {
     $s = fn(string $d) => ['type' => 'string', 'description' => $d];
     $obj = fn(array $p, array $req = []) => ['type' => 'object', 'properties' => $p ?: new stdClass(), 'required' => $req];
-    return [
+    return array_merge([
         ['name' => 'isci_maas_qaliq', 'description' => 'İşçinin cari ay üzrə maaş qalığını verir (açılış qalığı + qazanılan - ödənilən). Bu günün vəziyyətini də qaytarır.', 'input_schema' => $obj(['isci' => $s('İşçinin adı (login)')], ['isci'])],
         ['name' => 'bugun_catdirilmalilar', 'description' => 'Verilən gün (standart bu gün) çatdırılmalı olan sifarişlər: hazır olma tarixi həmin gün olanlar, gecikmişlər və həmin günün sürücü reysləri.', 'input_schema' => $obj(['tarix' => $s('YYYY-MM-DD, boşdursa bu gün')])],
         ['name' => 'kenardan_almali', 'description' => 'Anbarda çatışmayan və limit altına düşən materiallar: kənardan nə almaq lazımdır (yolda olanlar çıxılır).', 'input_schema' => $obj([])],
@@ -88,7 +90,7 @@ function as_tools(): array {
         ['name' => 'avans_yaz', 'description' => 'YAZMA: işçiyə maaşdan pul verildiyini (avans/ödəniş) yazır. Qalıqdan çıxılır. Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'mebleg' => ['type' => 'number', 'description' => 'AZN, müsbət'], 'qeyd' => $s('İstəyə bağlı qeyd')], ['isci', 'mebleg'])],
         ['name' => 'isci_teyin', 'description' => 'YAZMA: sifarişin cari tapşırığına işçi təyin edir. rol=esas əsas icraçını/alıcını dəyişir; rol=komekci əlavə işçi kimi artırır. Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'sifaris_kodu' => $s('Sifariş kodu'), 'tapshiriq' => $s('İstəyə bağlı: tapşırıq adından parça (bir neçə aktiv tapşırıq varsa)'), 'rol' => ['type' => 'string', 'enum' => ['esas', 'komekci']]], ['isci', 'sifaris_kodu'])],
         ['name' => 'tapshiriq_yaz', 'description' => 'YAZMA: sərbəst mətnli tapşırıq/qeyd yaradır (məs. "CNC üçün 90 sm diametrində detal kəs"). kime: işçi adı, stansiya (məs. CNC) və ya rol. Alıcıya bildiriş gedir. Geri alına bilər.', 'input_schema' => $obj(['metn' => $s('Tapşırığın tam mətni, ölçülər daxil'), 'kime' => $s('İşçi adı, stansiya və ya rol; bilinmirsə boş'), 'sifaris_kodu' => $s('İstəyə bağlı sifariş kodu')], ['metn'])],
-    ];
+    ], as_tools_x());
 }
 
 function as_system(mysqli $c): string {
@@ -133,6 +135,11 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'avans_yaz': return as_t_avans($c, $a, $uid);
             case 'isci_teyin': return as_t_assign($c, $a, $uid);
             case 'tapshiriq_yaz': return as_t_note($c, $a, $uid);
+            case 'surucu_balans': return [as_t_drv_bal($c, $a), null];
+            case 'surucu_odenis_yaz': return as_t_drv_pay($c, $a, $uid);
+            case 'material_qaliq': return [as_t_mat_q($c, $a), null];
+            case 'material_giris': return as_t_mat_in($c, $a, $uid);
+            case 'maya_ozet': return [as_t_maya($c, $a), null];
         }
     } catch (Throwable $e) { error_log('asist ' . $tool . ': ' . $e->getMessage()); return ['Xəta baş verdi: əməliyyat icra olunmadı.', null]; }
     return ['Naməlum alət.', null];
@@ -407,6 +414,8 @@ function as_undo(mysqli $c, int $logId, int $uid): array {
         case 'del_xerc': [$ok, $m] = xr_delete($c, $id, $uid); if (!$ok) return [false, $m]; break;
         case 'del_pay_sat': [$ok, $m] = st_pay_del($c, $id); if (!$ok) return [false, $m]; break;
         case 'ack_call': sx_ack($c, $id); break;
+        case 'del_drv': [$ok, $m] = sc_ledger_delete($c, $id); if (!$ok) return [false, $m]; break;
+        case 'mat_back': [$ok, $m] = an_adjust($c, $id, 'cixis', (int)($u['q'] ?? 0), 'Geri alındı (asistent)', $uid); if (!$ok) return [false, $m]; break;
         case 'del_note': $c->query("UPDATE asist_tapshiriq SET status='legv' WHERE id=$id"); break;
         case 'task_restore':
             $s = (array)($u['snap'] ?? []); $st = $c->prepare('UPDATE sifaris_tapshiriq SET usta_ids=?, rollar=?, komek_ids=? WHERE id=?');
@@ -561,4 +570,81 @@ function as_find(mysqli $c, string $q): array {
     if (!$direct && count($pageHits) >= 1 && !$items && !$custHits && count($raw) <= 2) $direct = $pageHits[0][2];
     if (!$direct && $hasKeyword && !$words) $direct = null;
     return ['items' => array_slice($out, 0, 14), 'direct' => $direct];
+}
+
+/* ---------- Əlavə alətlər: sürücü, anbar, maya ---------- */
+function as_tools_x(): array {
+    $s = fn(string $d) => ['type' => 'string', 'description' => $d];
+    $n = fn(string $d) => ['type' => 'number', 'description' => $d];
+    $obj = fn(array $p, array $req = []) => ['type' => 'object', 'properties' => $p ?: new stdClass(), 'required' => $req];
+    return [
+        ['name' => 'surucu_balans', 'description' => 'Sürücülərin hesab qalığı: kim bizə borcludur, kimə biz borcluyuq. surucu verilsə yalnız o sürücü.', 'input_schema' => $obj(['surucu' => $s('Sürücünün adı (boş = hamısı)')])],
+        ['name' => 'surucu_odenis_yaz', 'description' => 'YAZMA: sürücüyə verilən pulu (ödənişi) hesaba yazır. Qalıqdan çıxılır. Geri alına bilər.', 'input_schema' => $obj(['surucu' => $s('Sürücünün adı'), 'mebleg' => $n('Məbləğ AZN, müsbət'), 'tip' => $s('odenis = borcumuz olan haqqı ödədim (standart); avans = borcumuz yoxdur, pul verdim'), 'qeyd' => $s('Qeyd (istəyə görə)')], ['surucu', 'mebleg'])],
+        ['name' => 'material_qaliq', 'description' => 'Materialın anbar qalığı və limiti. ad: materialın adının bir hissəsi.', 'input_schema' => $obj(['ad' => $s('Materialın adı və ya onun bir hissəsi')], ['ad'])],
+        ['name' => 'material_giris', 'description' => 'YAZMA: anbara material girişi (alınıb gəldi). Qalıq artır. Geri alına bilər.', 'input_schema' => $obj(['ad' => $s('Materialın adı'), 'miqdar' => $n('Miqdar, tam ədəd, müsbət'), 'qeyd' => $s('Qeyd (istəyə görə)')], ['ad', 'miqdar'])],
+        ['name' => 'maya_ozet', 'description' => 'Maya dəyəri xərc hovuzları: bu ayın maaşları, sabit xərclər, faktiki xərclər və cəmi. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
+    ];
+}
+
+function as_find_driver(mysqli $c, string $name): ?array {
+    $want = as_norm(trim($name)); if ($want === '') return null; $hit = [];
+    foreach (sc_drivers($c) as $id => $d) { $n = as_norm((string)$d['ad']); if ($n === $want) return ['id' => (int)$id, 'ad' => (string)$d['ad']]; if (strpos($n, $want) !== false) $hit[] = ['id' => (int)$id, 'ad' => (string)$d['ad']]; }
+    return count($hit) === 1 ? $hit[0] : null;
+}
+
+function as_t_drv_bal(mysqli $c, array $a): string {
+    $bal = sc_balances($c); $only = trim((string)($a['surucu'] ?? '')); $lines = [];
+    foreach (sc_drivers($c) as $id => $d) {
+        if ($only !== '' && strpos(as_norm((string)$d['ad']), as_norm($only)) === false) continue;
+        [$tx] = sc_bal_text((float)($bal[(int)$id]['bal'] ?? 0));
+        $lines[] = (string)$d['ad'] . ': ' . $tx;
+    }
+    if (!$lines) return $only !== '' ? '«' . $only . '» adlı sürücü tapılmadı.' : 'Sürücü yoxdur.';
+    return implode("\n", $lines);
+}
+
+function as_t_drv_pay(mysqli $c, array $a, int $uid): array {
+    $m = round((float)str_replace(',', '.', (string)($a['mebleg'] ?? 0)), 2);
+    if ($m <= 0) return ['Məbləğ müsbət olmalıdır.', null];
+    if ($m > 100000) return ['Məbləğ çox böyükdür, səhv ola bilər. Dəqiqləşdirin.', null];
+    $d = as_find_driver($c, (string)($a['surucu'] ?? ''));
+    if (!$d) return ['Sürücü tapılmadı və ya bir neçə nəfər uyğundur. Tam adı yazın.', null];
+    $login = (string)(d_one($c, "SELECT login FROM users WHERE id=$uid")['login'] ?? '');
+    $nov = (string)($a['tip'] ?? '') === 'avans' ? 'avans' : 'odenis';
+    $id = sc_ledger($c, $d['id'], $nov, $m, ['qeyd' => '(asistent) ' . (string)($a['qeyd'] ?? ''), 'by' => $login]);
+    if ($id <= 0) return ['Yazıla bilmədi.', null];
+    return ["Yazıldı: {$d['ad']}-ə " . as_money($m) . ' AZN ödəniş.', ['summary' => "Sürücü ödənişi: {$d['ad']} " . as_money($m) . ' AZN', 'undo' => ['t' => 'del_drv', 'id' => $id]]];
+}
+
+function as_find_material(mysqli $c, string $q): array {
+    an_ensure($c); $q = trim(mb_substr($q, 0, 80)); if ($q === '') return [];
+    $e = $c->real_escape_string($q);
+    return d_rows($c, "SELECT id, ad, stok_say, limit_say, vahid FROM materiallar WHERE ad LIKE '%$e%' ORDER BY ad LIMIT 10");
+}
+
+function as_t_mat_q(mysqli $c, array $a): string {
+    $rows = as_find_material($c, (string)($a['ad'] ?? ''));
+    if (!$rows) return 'Bu adda material tapılmadı.';
+    $out = [];
+    foreach ($rows as $r) $out[] = $r['ad'] . ': qalıq ' . (int)$r['stok_say'] . ' ' . ($r['vahid'] ?? '') . ' (limit ' . (int)($r['limit_say'] ?? 0) . ')';
+    return implode("\n", $out);
+}
+
+function as_t_mat_in(mysqli $c, array $a, int $uid): array {
+    $q = (int)round((float)($a['miqdar'] ?? 0)); if ($q <= 0) return ['Miqdar müsbət tam ədəd olmalıdır.', null];
+    $rows = as_find_material($c, (string)($a['ad'] ?? ''));
+    if (count($rows) !== 1) return [$rows ? 'Bir neçə material uyğundur, tam adı yazın: ' . implode(', ', array_column($rows, 'ad')) : 'Material tapılmadı.', null];
+    $mid = (int)$rows[0]['id'];
+    [$ok, $msg] = an_adjust($c, $mid, 'giris', $q, (string)($a['qeyd'] ?? ''), $uid);
+    if (!$ok) return [$msg, null];
+    return [$msg, ['summary' => "Anbar girişi: {$rows[0]['ad']} +$q", 'undo' => ['t' => 'mat_back', 'id' => $mid, 'q' => $q]]];
+}
+
+function as_t_maya(mysqli $c, array $a): string {
+    $ym = preg_match('/^\d{4}-\d{2}$/', (string)($a['ay'] ?? '')) ? (string)$a['ay'] : date('Y-m');
+    $asof = $ym === date('Y-m') ? date('Y-m-d') : date('Y-m-t', strtotime($ym . '-01'));
+    $pools = ma_pools($c, $ym, $asof); $tot = 0.0; $out = [];
+    foreach ($pools as $p) { if (!empty($p['xaric'])) continue; $tot += (float)$p['mebleg']; $out[] = $p['ad'] . ': ' . as_money((float)$p['mebleg']) . ' AZN'; }
+    if (!$out) return 'Bu ay üçün xərc hovuzu yoxdur.';
+    return implode("\n", $out) . "\nCəmi: " . as_money($tot) . ' AZN (' . $ym . ', ' . $asof . ' tarixinə qədər)';
 }
