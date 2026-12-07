@@ -141,6 +141,8 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'material_giris': return as_t_mat_in($c, $a, $uid);
             case 'maya_ozet': return [as_t_maya($c, $a), null];
             case 'surucu_haqq': return [as_t_drv_haqq($c, $a), null];
+            case 'merhale_basla': return as_t_stage($c, $a, $uid, 'start');
+            case 'merhale_bitir': return as_t_stage($c, $a, $uid, 'finish');
         }
     } catch (Throwable $e) { error_log('asist ' . $tool . ': ' . $e->getMessage()); return ['Xəta baş verdi: əməliyyat icra olunmadı.', null]; }
     return ['Naməlum alət.', null];
@@ -415,6 +417,7 @@ function as_undo(mysqli $c, int $logId, int $uid): array {
         case 'del_xerc': [$ok, $m] = xr_delete($c, $id, $uid); if (!$ok) return [false, $m]; break;
         case 'del_pay_sat': [$ok, $m] = st_pay_del($c, $id); if (!$ok) return [false, $m]; break;
         case 'ack_call': sx_ack($c, $id); break;
+        case 'task_revert': $pv = (string)($u['status'] ?? 'aktiv'); $c->query("UPDATE sifaris_tapshiriq SET status='" . $c->real_escape_string($pv) . "', baslama=NULL, icraci=NULL WHERE id=$id AND status='icrada'"); break;
         case 'del_drv': [$ok, $m] = sc_ledger_delete($c, $id); if (!$ok) return [false, $m]; break;
         case 'mat_back': [$ok, $m] = an_adjust($c, $id, 'cixis', (int)($u['q'] ?? 0), 'Geri alındı (asistent)', $uid); if (!$ok) return [false, $m]; break;
         case 'del_note': $c->query("UPDATE asist_tapshiriq SET status='legv' WHERE id=$id"); break;
@@ -584,6 +587,8 @@ function as_tools_x(): array {
         ['name' => 'material_qaliq', 'description' => 'Materialın anbar qalığı və limiti. ad: materialın adının bir hissəsi.', 'input_schema' => $obj(['ad' => $s('Materialın adı və ya onun bir hissəsi')], ['ad'])],
         ['name' => 'material_giris', 'description' => 'YAZMA: anbara material girişi (alınıb gəldi). Qalıq artır. Geri alına bilər.', 'input_schema' => $obj(['ad' => $s('Materialın adı'), 'miqdar' => $n('Miqdar, tam ədəd, müsbət'), 'qeyd' => $s('Qeyd (istəyə görə)')], ['ad', 'miqdar'])],
         ['name' => 'surucu_haqq', 'description' => 'Sürücü haqq hesabatı (ay üzrə): hər sürücünün çatdırılma sayı, hesablanan haqq, ödənilən, avans və ay sonu qalığı. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
+        ['name' => 'merhale_basla', 'description' => 'YAZMA: sifarişin açıq mərhələsini (tapşırığını) başladır. sifaris_kodu: sifariş kodu; merhale: mərhələnin adının bir hissəsi (boş = cari aktiv mərhələ). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
+        ['name' => 'merhale_bitir', 'description' => 'YAZMA: sifarişin mərhələsini bitirir və növbəti mərhələ açılır. sifaris_kodu: sifariş kodu; merhale: adın bir hissəsi (boş = icra olunan mərhələ). Geri alınmır, ehtiyatla istifadə edin.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
         ['name' => 'maya_ozet', 'description' => 'Maya dəyəri xərc hovuzları: bu ayın maaşları, sabit xərclər, faktiki xərclər və cəmi. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
     ];
 }
@@ -668,4 +673,17 @@ function as_t_drv_haqq(mysqli $c, array $a): string {
     }
     if (!$lines) return "$ym ayında sürücü hərəkəti yoxdur.";
     return "$ym sürücü haqqı:\n" . implode("\n", $lines);
+}
+
+/* Mərhələ başlat/bitir: tk_action (sayt ilə eyni məntiq) */
+function as_t_stage(mysqli $c, array $a, int $uid, string $act): array {
+    [$o, $err] = as_find_order($c, (string)($a['sifaris_kodu'] ?? ''), true); if (!$o) return [$err, null];
+    [$t, $terr] = as_task_pick($c, (int)$o['id'], trim((string)($a['merhale'] ?? '')));
+    if (!$t) return [$terr, null];
+    $before = d_one($c, 'SELECT status FROM sifaris_tapshiriq WHERE id=' . (int)$t['id']);
+    [$ok, $msg] = tk_action($c, (int)$t['id'], $act, $uid, true);
+    if (!$ok) return [$msg, null];
+    $kod = (string)$o['sifaris_id'];
+    if ($act === 'start') return ["Başladı: $kod — {$t['ad']}.", ['summary' => "Mərhələ başladı: $kod — {$t['ad']}", 'undo' => ['t' => 'task_revert', 'id' => (int)$t['id'], 'status' => (string)($before['status'] ?? 'aktiv')]]];
+    return ["Bitdi: $kod — {$t['ad']}." . ' ' . $msg, null];
 }
