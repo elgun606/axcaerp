@@ -16,6 +16,7 @@ require_once __DIR__ . '/satis_lib.php';
 require_once __DIR__ . '/musteri_lib.php';
 require_once __DIR__ . '/sikayet_lib.php';
 require_once __DIR__ . '/sex_lib.php';
+require_once __DIR__ . '/reytinq_lib.php';
 
 function as_ensure(mysqli $c): void {
     static $d = false; if ($d) return; $d = true;
@@ -82,6 +83,7 @@ function as_tools(): array {
         ['name' => 'satis_odenisi_yaz', 'description' => 'YAZMA: sifarişə müştəridən gələn ödənişi yazır (qalıq borcdan çıxılır). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'mebleg' => ['type' => 'number', 'description' => 'AZN, müsbət'], 'usul' => ['type' => 'string', 'enum' => ['Nağd', 'Kart', 'Köçürmə']], 'qeyd' => $s('İstəyə bağlı')], ['sifaris_kodu', 'mebleg'])],
         ['name' => 'musteri_melumat', 'description' => 'Müştərini ad və ya telefonla tapır: sifariş sayı, ümumi məbləğ, ödənilən, qalıq borc, səviyyə, ballar, son sifarişlər, açıq problemlər və oxunmamış mesajlar.', 'input_schema' => $obj(['ad_ve_ya_telefon' => $s('Müştərinin adı və ya telefonun bir hissəsi')], ['ad_ve_ya_telefon'])],
         ['name' => 'musteri_gozleyenler', 'description' => 'Cavab gözləyən müştəri işləri: oxunmamış mesajlar (kimdən, mətn) və açıq problemlər/şikayətlər.', 'input_schema' => $obj([])],
+        ['name' => 'usta_reytinq', 'description' => 'Ustaların aylıq reytinqi: ayın ustası, ən çox işləyən, ən məsuliyyətli, ən səhvsiz və hər ustanın balı. ay: YYYY-MM (standart cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa bu ay')], [])],
         ['name' => 'isci_cagir', 'description' => 'YAZMA: sexdəki ümumi monitorda işçini masaya çağırır (yazı + səslə elan: «Ismixan, Yığım masasına yaxınlaş»). masa: stansiya adı (məs. Yığım, Kəsim, CNC). Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'masa' => $s('Masa/stansiya adı, bilinmirsə boş')], ['isci'])],
         ['name' => 'avans_yaz', 'description' => 'YAZMA: işçiyə maaşdan pul verildiyini (avans/ödəniş) yazır. Qalıqdan çıxılır. Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'mebleg' => ['type' => 'number', 'description' => 'AZN, müsbət'], 'qeyd' => $s('İstəyə bağlı qeyd')], ['isci', 'mebleg'])],
         ['name' => 'isci_teyin', 'description' => 'YAZMA: sifarişin cari tapşırığına işçi təyin edir. rol=esas əsas icraçını/alıcını dəyişir; rol=komekci əlavə işçi kimi artırır. Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'sifaris_kodu' => $s('Sifariş kodu'), 'tapshiriq' => $s('İstəyə bağlı: tapşırıq adından parça (bir neçə aktiv tapşırıq varsa)'), 'rol' => ['type' => 'string', 'enum' => ['esas', 'komekci']]], ['isci', 'sifaris_kodu'])],
@@ -124,6 +126,7 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'satis_odenisi_yaz': return as_t_pay($c, $a, $uid);
             case 'musteri_melumat': return [as_t_cust($c, $a), null];
             case 'musteri_gozleyenler': return [as_t_cust_wait($c), null];
+            case 'usta_reytinq': return as_t_reytinq($c, $a);
             case 'isci_cagir': return as_t_call($c, $a, $uid);
             case 'kim_isdedir': return [as_t_present($c), null];
             case 'sifaris_melumat': return [as_t_order($c, $a), null];
@@ -287,6 +290,13 @@ function as_t_cust_wait(mysqli $c): string {
     $sk = array_map(fn($m) => ['musteri' => $names[$m['tel9']] ?? $m['tel9'], 'sifaris_id' => $m['sifaris_id'], 'novu' => $m['novu'] ?? '', 'status' => $m['status'], 'sehife' => 'sikayetler.php?id=' . $m['id']], d_rows($c, "SELECT id, tel9, sifaris_id, novu, status FROM sifaris_sikayet WHERE status IN ('yeni','baxilir') ORDER BY id DESC LIMIT 10"));
     if (!$msgs && !$sk) return 'Cavab gözləyən müştəri mesajı və ya açıq problem yoxdur.';
     return json_encode(['oxunmamis_mesajlar' => $msgs, 'aciq_problemler' => $sk], JSON_UNESCAPED_UNICODE);
+}
+
+function as_t_reytinq(mysqli $c, array $a): array {
+    $ym = preg_match('/^\d{4}-\d{2}$/', (string)($a['ay'] ?? '')) ? (string)$a['ay'] : date('Y-m'); $R = rt_calc($c, $ym); $o = ['ay' => $ym, 'qaliblar' => [], 'ustalar' => []];
+    foreach ($R['win'] as $k => $u) $o['qaliblar'][RT_NOV[$k]] = $R['rows'][$u]['ad'];
+    foreach ($R['rows'] as $r) $o['ustalar'][] = ['ad' => $r['ad'], 'bitən_iş' => $r['done'], 'köməkçi' => $r['help'], 'səhv' => $r['err'], 'iş_bal' => $r['s_is'], 'məsuliyyət_bal' => $r['s_mes'], 'səhvsizlik_bal' => $r['s_seh'], 'əlavə' => $r['man'], 'cəmi' => $r['total']];
+    return [json_encode($o, JSON_UNESCAPED_UNICODE), null];
 }
 
 function as_t_call(mysqli $c, array $a, int $uid): array {

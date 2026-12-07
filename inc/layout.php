@@ -31,6 +31,7 @@ function axca_menu(): array {
         'İstehsalat (Sex)' => [
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
             ['stansiya',   'stansiyalar.php', 'İş masaları', 'bi-display'],
+            ['reytinq',    'reytinq.php', 'Usta reytinqi', 'bi-trophy'],
             ['catdirilma', 'catdirilma.php', 'Çatdırılma masası', 'bi-box-seam'],
             ['kenar', 'kenar_isler.php', 'Kənar sifarişlər', 'bi-send'],
         ],
