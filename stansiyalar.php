@@ -4,6 +4,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
+require_once __DIR__ . '/inc/sex_lib.php';
 
 $ready = tk_ensure($conn); if ($ready) tk_backfill_kenar($conn);
 $uid = (int)($_SESSION['user_id'] ?? 0);
@@ -15,6 +16,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) stn_back(false, 'Sessiya xətası, səhifəni yeniləyin.');
     $do = (string)($_POST['do'] ?? ''); $sid = (int)($_POST['sid'] ?? 0);
     if ($do === 'test') { $on = !empty($_POST['on']); st_set_test($conn, $on); stn_back(true, $on ? 'TEST rejimi açıldı: hər masada siyahıdakı ilk işçi işdə sayılır.' : 'TEST rejimi söndürüldü: yenə davamiyyətə görə.'); }
+    if ($do === 'sex_token') { sx_token($conn, true); stn_back(true, 'Sex ekranının yeni linki yaradıldı. Köhnə link işləməyəcək.'); }
     $all = st_all($conn);
     if ($do === 'add') {
         $ad = trim(preg_replace('/\s+/u', ' ', (string)($_POST['ad'] ?? '')));
@@ -82,7 +84,19 @@ axca_layout_start('İş masaları', 'stansiya');
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0">İş masaları</h1><a class="btn ghost" href="is_saatlari.php"><i class="bi bi-clock-history"></i> İş saatları</a></div>
 <div class="muted" style="margin:6px 0 12px;font-size:14px">Hər iş masasının (kəsim mişarı, hesabat masası...) üstündə monitor qoyulur. Masaya <b>bu gün işə gəlmiş</b> siyahıdakı ilk işçi avtomatik təyin olunur. Gəlməyibsə növbəti işçiyə keçir. İstəsəniz "İndi təyin et" ilə dərhal özünüz seçə bilərsiniz.</div>
 <?php if ($flash): ?><div class="warn" style="background:<?= $flash[0] ? '#e8f7ee;color:#116b35;border-color:#9ad3b0' : '#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($flash[1]) ?></div><?php endif; ?>
-<?php $tm = st_test_mode($conn); ?>
+<?php $tm = st_test_mode($conn);
+$sxUrl = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? ''), '/\\') . '/sex_ekran.php?k=' . urlencode(sx_token($conn)); ?>
+<div class="card" style="margin-bottom:12px">
+  <b><i class="bi bi-megaphone"></i> Sex ekranı (ümumi çağırış monitoru)</b>
+  <div class="muted" style="font-size:13px;margin:4px 0 8px">Sexdəki bir monitorda açıq qalır. Köməkçi təyin olunanda «<b>İşçi → masa</b>» yazılır və səslə elan olunur: «Ismixan, Yığım masasına yaxınlaş». Asistentə «Ismixanı kəsim masasına çağır» da deyə bilərsiniz.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <input class="inp" readonly value="<?= axca_h($sxUrl) ?>" style="flex:1;min-width:260px" onclick="this.select()">
+    <a class="btn" href="<?= axca_h($sxUrl) ?>" target="_blank"><i class="bi bi-box-arrow-up-right"></i> Aç</a>
+    <button class="btn ghost" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.dataset.u);this.textContent='Köçürüldü'" data-u="<?= axca_h($sxUrl) ?>"><i class="bi bi-clipboard"></i> Köçür</button>
+    <form method="post" onsubmit="return confirm('Yeni link yaransın? Monitordakı köhnə link işləməyəcək.')" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="sex_token"><button class="btn ghost" type="submit">Yenilə</button></form>
+  </div>
+  <div class="muted" style="font-size:12px;margin-top:6px">Monitorda ekranı bir dəfə toxunub «Səsi aktiv et» basın (brauzer başqa cür səsə icazə vermir). Chrome-u <code>--autoplay-policy=no-user-gesture-required</code> ilə açsanız toxunuş da lazım olmur.</div>
+</div>
 <div class="card" style="margin-bottom:12px;<?= $tm ? 'border-color:#f2a600;background:#fff8e6;color:#5c4400' : '' ?>">
   <form method="post" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="test"><input type="hidden" name="on" value="<?= $tm ? '' : '1' ?>">

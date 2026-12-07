@@ -11,6 +11,7 @@
  */
 require_once __DIR__ . '/cat_lib.php';
 require_once __DIR__ . '/station_lib.php';
+require_once __DIR__ . '/sex_lib.php';
 
 function tk_ensure(mysqli $c): bool {
     static $ok = null;
@@ -484,6 +485,7 @@ function tk_action(mysqli $c, int $taskId, string $act, int $userId, bool $isSta
         if (!$add) return [false, 'İşçi seçin (artıq əlavə olunmuşlar təkrar əlavə edilmir).'];
         $cur = array_slice(array_merge($cur, $add), 0, 20);
         $c->query("UPDATE sifaris_tapshiriq SET komek_ids='" . implode(',', $cur) . "' WHERE id=$taskId");
+        foreach ($add as $u) sx_call($c, $u, (int)($t['stansiya_id'] ?? 0), $taskId, 'komek', 'Köməkçi: ' . $t['ad'] . ' (sifariş ' . $code . ')', $userId); // sex ekranında çağırış
         tk_notify_ids($c, $add, 'Köməkçi kimi təyin olundunuz: ' . $t['ad'], "Sifariş $code üçün «" . $t['ad'] . "» işində iştirak edəcəksiniz.");
         return [true, implode(', ', array_map(fn($u) => $all[$u]['login'], $add)) . ' köməkçi kimi əlavə olundu: ' . $t['ad']];
     }
