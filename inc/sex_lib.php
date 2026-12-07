@@ -53,6 +53,15 @@ function usr_names(mysqli $c): array {
     static $m = null; if ($m !== null) return $m;
     if (!d_col($c, 'users', 'gorunen_ad')) @$c->query("ALTER TABLE users ADD COLUMN gorunen_ad VARCHAR(60) NULL");
     $m = []; $has = d_col($c, 'users', 'gorunen_ad');
-    foreach (d_rows($c, 'SELECT id, login' . ($has ? ', gorunen_ad' : '') . ' FROM users') as $r) { $g = $has ? trim((string)($r['gorunen_ad'] ?? '')) : ''; $m[(int)$r['id']] = $g !== '' ? $g : (string)$r['login']; }
+    foreach (d_rows($c, 'SELECT id, login' . ($has ? ', gorunen_ad' : '') . ' FROM users') as $r) { $g = $has ? trim((string)($r['gorunen_ad'] ?? '')) : ''; $m[(int)$r['id']] = $g !== '' ? $g : usr_pretty((string)$r['login']); }
     return $m;
+}
+
+/** Login-dən Azərbaycan yazılışı təxmini: «ferid» -> «Fərid». Tanınmayan ad yalnız böyük hərflə başlayır. Dəqiq ad üçün users.gorunen_ad yazılır. */
+function usr_pretty(string $login): string {
+    static $dict = ['ferid' => 'Fərid', 'ismixan' => 'İsmixan', 'ibrahim' => 'İbrahim', 'elnur' => 'Elnur', 'resad' => 'Rəşad', 'rashad' => 'Rəşad', 'ulvi' => 'Ülvi', 'eli' => 'Əli', 'sahin' => 'Şahin', 'cingiz' => 'Çingiz', 'vuqar' => 'Vüqar', 'vugar' => 'Vüqar', 'mehemmed' => 'Məhəmməd', 'qerib' => 'Qərib', 'nicat' => 'Nicat', 'orxan' => 'Orxan', 'tural' => 'Tural', 'zaur' => 'Zaur', 'elchin' => 'Elçin', 'elcin' => 'Elçin', 'ilqar' => 'İlqar', 'ilgar' => 'İlqar', 'ilkin' => 'İlkin', 'ismayil' => 'İsmayıl', 'ismayl' => 'İsmayıl', 'ramil' => 'Ramil', 'rufet' => 'Rüfət', 'rafet' => 'Rəfət', 'rovsen' => 'Rövşən', 'revan' => 'Rəvan', 'kenan' => 'Kənan', 'fexri' => 'Fəxri', 'fuad' => 'Fuad', 'emin' => 'Emin', 'eldar' => 'Eldar', 'elman' => 'Elman', 'elshen' => 'Elşən', 'elsen' => 'Elşən', 'elxan' => 'Elxan', 'elvin' => 'Elvin', 'etibar' => 'Etibar', 'huseyn' => 'Hüseyn', 'hesen' => 'Həsən', 'hasan' => 'Həsən', 'mehdi' => 'Mehdi', 'memmed' => 'Məmməd', 'mubariz' => 'Mübariz', 'murad' => 'Murad', 'mushfiq' => 'Müşfiq', 'natiq' => 'Natiq', 'nurlan' => 'Nurlan', 'omer' => 'Ömər', 'polad' => 'Polad', 'qasim' => 'Qasım', 'qurban' => 'Qurban', 'sabir' => 'Sabir', 'samir' => 'Samir', 'seymur' => 'Seymur', 'sevinc' => 'Sevinc', 'tofiq' => 'Tofiq', 'turqut' => 'Turqut', 'ulfet' => 'Ülfət', 'vusal' => 'Vüsal', 'vuqar' => 'Vüqar', 'yusif' => 'Yusif', 'yashar' => 'Yaşar', 'yasar' => 'Yaşar', 'zaman' => 'Zaman', 'zeka' => 'Zəka', 'zahid' => 'Zahid', 'ziya' => 'Ziya', 'agil' => 'Aqil', 'aqil' => 'Aqil', 'anar' => 'Anar', 'araz' => 'Araz', 'asif' => 'Asif', 'ayaz' => 'Ayaz', 'azer' => 'Azər', 'bakhtiyar' => 'Bəxtiyar', 'bextiyar' => 'Bəxtiyar', 'cavid' => 'Cavid', 'cemil' => 'Cəmil', 'cavanshir' => 'Cavanşir', 'davud' => 'Davud', 'eyvaz' => 'Eyvaz', 'faiq' => 'Faiq', 'ferhad' => 'Fərhad', 'ferman' => 'Fərman', 'ilham' => 'İlham', 'ilyas' => 'İlyas', 'isa' => 'İsa', 'kamran' => 'Kamran', 'kamil' => 'Kamil', 'mirze' => 'Mirzə', 'musa' => 'Musa', 'mustafa' => 'Mustafa', 'rasim' => 'Rasim', 'rauf' => 'Rauf', 'ruslan' => 'Ruslan', 'rustem' => 'Rüstəm', 'sadiq' => 'Sadiq', 'shahin' => 'Şahin', 'telman' => 'Təlman', 'teymur' => 'Teymur', 'ulvi' => 'Ülvi'];
+    $l = trim($login); $k = strtolower(preg_replace('/[^a-z]/i', '', $l) ?? '');
+    if ($k !== '' && isset($dict[$k])) return $dict[$k];
+    if ($l === '' || preg_match('/\d|[\s._@-]/', $l)) return $l;
+    return mb_strtoupper(mb_substr($l, 0, 1), 'UTF-8') . mb_substr($l, 1);
 }

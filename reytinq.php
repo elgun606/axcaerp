@@ -75,20 +75,17 @@ axca_layout_start('Usta reytinqi', 'reytinq');
 <?php endforeach; ?>
 </div>
 
-<div class="card" style="padding:0;margin-bottom:14px"><table class="rt"><thead><tr><th>#</th><th>İşçi</th><th class="n">Bitən iş</th><th class="n">Köməkçi</th><th class="n">Saat</th><th class="n">Gəlmə / gec / gəlməyib</th><th class="n">Səhv</th><th class="n">İş</th><th class="n">Davam.</th><th class="n">Səhvsiz.</th><th class="n">Quraş.</th><th class="n">Cəmi</th><th>Quraşdırma: həftə <?= axca_h(date("d.m", strtotime($hf))) ?></th></tr></thead><tbody>
+<div class="card" style="padding:0;margin-bottom:14px"><table class="rt"><thead><tr><th>#</th><th>İşçi (monitorda görünən ad)</th><th class="n">İş</th><th class="n">Davam.</th><th class="n">Səhvsiz.</th><th class="n">Quraş.</th><th class="n">Cəmi</th><th>Quraşdırma: həftə <?= axca_h(date("d.m", strtotime($hf))) ?></th></tr></thead><tbody>
 <?php $i = 0; foreach ($rows as $id => $r): $i++; ?>
 <tr>
   <td data-l="#"><?= $i ?></td>
   <td data-l="İşçi"><form method="post" style="display:flex;gap:4px;margin:0;align-items:center"><input type="hidden" name="csrf" value="<?= axca_h($tok) ?>"><input type="hidden" name="do" value="ad"><input type="hidden" name="uid" value="<?= (int)$id ?>"><input type="hidden" name="hefte" value="<?= axca_h($hf) ?>"><input class="inp" name="ad" value="<?= axca_h($r['ad']) ?>" title="Monitorda görünən ad (məs. Fərid)" style="width:130px;font-weight:700" onchange="this.form.submit()"></form><?php foreach ($win as $k => $wu) if ($wu === $id) echo ' <span title="' . axca_h(RT_NOV[$k]) . '">' . $icon[$k] . '</span>'; ?></td>
-  <td class="n" data-l="Bitən iş"><?= $r['done'] ?></td><td class="n" data-l="Köməkçi"><?= $r['help'] ?></td><td class="n" data-l="Saat"><?= number_format($r['hours'], 1) ?></td>
-  <td class="n" data-l="Davamiyyət"><?= $r['hasAtt'] ? $r['gelen'] . ' / ' . $r['gec'] . ' / ' . $r['gelmeyen'] : '<span class="muted">məlumat yox</span>' ?></td>
-  <td class="n" data-l="Səhv"><?= $r['err'] ?></td>
-  <td class="n" data-l="İş"><?= $r['s_is'] ?></td><td class="n" data-l="Məsuliyyət"><?= $r['s_mes'] ?></td><td class="n" data-l="Səhvsizlik"><?= $r['s_seh'] ?></td>
+  <td class="n" data-l="İş" title="<?= $r['done'] ?> bitən iş, <?= $r['help'] ?> köməkçi"><?= $r['s_is'] ?></td><td class="n" data-l="Davamiyyət" title="<?= $r['hasAtt'] ? $r['gelen'] . ' gün gəlib, ' . $r['gec'] . ' gecikmə, ' . $r['gelmeyen'] . ' gəlməyib' : 'giriş-çıxış məlumatı yoxdur (neytral)' ?>"><?= $r['s_mes'] ?></td><td class="n" data-l="Səhvsizlik" title="<?= $r['err'] ?> təsdiqlənmiş səhv"><?= $r['s_seh'] ?></td>
   <td class="n" data-l="Quraşdırma"><?= $r['s_qur'] ?><?= $r['qur'] === null ? '<span class="muted" title="qiymət verilməyib, neytral 70">*</span>' : '' ?></td><td class="n" data-l="Cəmi"><b><?= $r['total'] ?></b></td>
   <td data-l="Quraşdırma qiyməti"><form method="post" style="display:flex;gap:4px;margin:0"><input type="hidden" name="csrf" value="<?= axca_h($tok) ?>"><input type="hidden" name="do" value="qur"><input type="hidden" name="uid" value="<?= (int)$id ?>"><input type="hidden" name="hefte" value="<?= axca_h($hf) ?>">
     <input class="inp" name="bal" type="number" min="0" max="100" placeholder="0-100" value="<?= isset($qw[$id]) ? (int)$qw[$id]['bal'] : '' ?>" style="width:74px"><input class="inp" name="qeyd" placeholder="qeyd" value="<?= axca_h($qw[$id]['qeyd'] ?? '') ?>" style="width:120px"><button class="btn ghost" type="submit">✔</button></form></td>
 </tr>
-<?php endforeach; if (!$rows): ?><tr><td colspan="13" class="muted" style="padding:16px">Bu ay üçün işçi məlumatı yoxdur.</td></tr><?php endif; ?>
+<?php endforeach; if (!$rows): ?><tr><td colspan="8" class="muted" style="padding:16px">Bu ay üçün işçi məlumatı yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div>
 <div class="muted" style="font-size:12px;margin-bottom:14px">* Qiymət verilməyib: neytral 70 sayılır. Davamiyyət məlumatı olmayan işçiyə də 70 verilir. Həftə seçmək üçün tarixi dəyişin (həftənin bazar ertəsi götürülür). Quraşdırma qiymətini boş buraxıb ✔ basmaq həmin həftənin qiymətini silir. Mükafat məbləği maaşa avtomatik əlavə olunmur, yalnız qeyd olunur və işçiyə bildiriş göndərilir.</div>
 
