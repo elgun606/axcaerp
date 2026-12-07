@@ -28,7 +28,7 @@ if ($key !== '') {
     if (!$st || !(int)$st['aktiv'] || !hash_equals((string)$st['token'], $key) || (int)$task['stansiya_id'] !== $sid) mh_die('Bu link etibarsızdır.');
     $kiosk = true; $back = 'stansiya.php?s=' . $sid . '&k=' . urlencode($key);
     $pin = !empty($_SESSION['st_pin'][$sid]) && time() - (int)$_SESSION['st_pin'][$sid]['t'] < 36000 ? (int)$_SESSION['st_pin'][$sid]['u'] : 0;
-    $actor = $pin > 0 ? $pin : (int)st_current($conn, $sid)['uid'];
+    $actor = st_task_actor($conn, $task, $sid, $pin);
     if ($actor <= 0) mh_die('Masada usta yoxdur. Monitorda PIN ilə daxil olun.');
 } else {
     axca_require_login();

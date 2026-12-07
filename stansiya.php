@@ -49,8 +49,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     elseif ($do === 'problem') {
         $tid = (int)($_POST['id'] ?? 0); $t = d_one($conn, "SELECT stansiya_id FROM sifaris_tapshiriq WHERE id=$tid");
         if (!$t || (int)$t['stansiya_id'] !== $sid) $flash = [false, 'Bu tapşırıq bu masaya aid deyil.'];
-        elseif ($workerId <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun.'];
-        else $flash = ie_problem_add($conn, $tid, $workerId, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0), (int)($_POST['cidd'] ?? 2));
+        elseif (($actor = st_task_actor($conn, (array)d_one($conn, "SELECT usta_ids, komek_ids, icraci FROM sifaris_tapshiriq WHERE id=$tid"), $sid, $pinUid)) <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun.'];
+        else $flash = ie_problem_add($conn, $tid, $actor, (string)($_POST['novu'] ?? 'diger'), (string)($_POST['qeyd'] ?? ''), ie_save_images('sekil'), (int)($_POST['geri_id'] ?? 0), (int)($_POST['cidd'] ?? 2));
     }
     elseif ($do === 'review') {
         $pr = d_one($conn, "SELECT p.id, p.hedef_id, h.stansiya_id AS hs FROM is_emri_problem p JOIN sifaris_tapshiriq h ON h.id=p.hedef_id WHERE p.id=" . (int)($_POST['pid'] ?? 0));
@@ -62,9 +62,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $tid = (int)($_POST['id'] ?? 0);
         $t = d_one($conn, "SELECT stansiya_id FROM sifaris_tapshiriq WHERE id=$tid");
         if (!$t || ((int)$t['stansiya_id'] !== $sid && !in_array($tid, $revAllowed, true))) $flash = [false, 'Bu tapşırıq bu masaya aid deyil.'];
-        elseif ($workerId <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun (bu gün təyin olunan usta yoxdur).'];
+        elseif (($actor = st_task_actor($conn, (array)d_one($conn, "SELECT usta_ids, komek_ids, icraci FROM sifaris_tapshiriq WHERE id=$tid"), $sid, $pinUid)) <= 0) $flash = [false, 'Əvvəlcə PIN ilə daxil olun (bu tapşırığa işçi təyin olunmayıb, masada da usta yoxdur).'];
         else {
-            $flash = tk_action($conn, $tid, $do, $workerId, true);
+            $flash = tk_action($conn, $tid, $do, $actor, true);
             // hesabat tapşırığı başlayan kimi birbaşa hesabat formuna keç
             if ($do === 'start' && $flash[0] && ($scr = st_task_screen((string)($conn->query("SELECT nov FROM sifaris_tapshiriq WHERE id=$tid")->fetch_assoc()['nov'] ?? ''))) !== null) {
                 header('Location: ' . $scr[0] . '?t=' . $tid . '&s=' . $sid . '&k=' . urlencode($key)); exit;
@@ -172,7 +172,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
 </div>
 <div class="main">
   <?php if ($flash): ?><div class="flash <?= $flash[0] ? 'ok' : 'err' ?>"><?= axca_h($flash[1]) ?></div><?php endif; ?>
-  <?php if (!$workerId && $work): ?><div class="warn">Tapşırıq var, amma masada usta yoxdur. Usta PIN ilə daxil olub başlaya bilər və ya admin masaya adam təyin edə bilər.</div><?php endif; ?>
+  <?php $noOne = array_filter($work, fn($r) => trim((string)$r['usta_ids']) === '' && trim((string)($r['komek_ids'] ?? '')) === ''); if (!$workerId && $noOne): ?><div class="warn">İşçi təyin olunmayan tapşırıq var, amma masada usta yoxdur. Usta PIN ilə daxil olub başlaya bilər və ya admin masaya adam təyin edə bilər. Admin işçi təyin etdiyi tapşırıqlar PIN tələb etmir.</div><?php endif; ?>
   <?php if ($deskRevs): ?>
   <div class="rvbox"><div class="rvh">⛔ DİQQƏT: geri qaytarılan səhv (<?= count($deskRevs) ?>)</div>
   <?php foreach ($deskRevs as $rv): $rim = json_decode((string)$rv['sekiller'], true) ?: []; $chk = $rv['status'] === 'yoxlama'; $here = (int)$rv['hedef_stn'] === $sid; $hscr = st_task_screen((string)$rv['hedef_nov']); $cd = (int)$rv['ciddilik']; ?>

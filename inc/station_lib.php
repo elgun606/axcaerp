@@ -87,6 +87,26 @@ function st_present_today(mysqli $c): array {
     return $cache;
 }
 
+
+/**
+ * Masada tapşırığı kim icra edir (PIN-siz).
+ * 1) PIN ilə daxil olan varsa o. 2) Admin/sex rəisi tapşırığa işçi təyin edibsə (əsas və ya köməkçi), masadakı usta təyin olunanlardan biri deyilsə,
+ * təyin olunan işçi adından icra olunur: PIN lazım deyil. 3) Əks halda masanın cari ustası (manual, daimi, avtomatik).
+ */
+function st_task_actor(mysqli $c, array $task, int $sid, int $pin = 0): int {
+    if ($pin > 0) return $pin;
+    $cur = (int)st_current($c, $sid)['uid'];
+    $ids = [];
+    foreach (explode(',', str_replace(' ', '', (string)($task['usta_ids'] ?? ''))) as $x) if ((int)$x > 0) $ids[] = (int)$x;
+    $kom = [];
+    foreach (explode(',', str_replace(' ', '', (string)($task['komek_ids'] ?? ''))) as $x) if ((int)$x > 0) $kom[] = (int)$x;
+    $icraci = (int)($task['icraci'] ?? 0);
+    $all = array_values(array_unique(array_merge($ids, $kom, $icraci > 0 ? [$icraci] : [])));
+    if (!$all || ($cur > 0 && in_array($cur, $all, true))) return $cur;
+    if ($icraci > 0) return $icraci;
+    return $ids[0] ?? $kom[0];
+}
+
 /** @return array{uid:int,src:string} src: manual | daimi | auto | test | none */
 function st_current(mysqli $c, int $sid): array {
     if (!st_ensure($c) || $sid <= 0) return ['uid' => 0, 'src' => 'none'];
