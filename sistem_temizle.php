@@ -19,9 +19,11 @@ $PLAN = [
         'surucu_mal' => 'del', 'sex_cagiris' => 'del', 'musteri_ball' => 'del', 'admin_notifications' => 'del'],
     'Xərclər və nisyələr' => ['gunluk_xercler' => 'del'],
     'Hazır məhsullar (siyahı, qalıq, tarixçə)' => ['product_stock' => 'del', 'product_history' => 'del', 'products' => 'del'],
+    'Maya dəyəri: sabit aylıq xərclər (icarə, kommunal...) — yalnız qutunu işarələsəniz' => ['maya_sabit' => 'del'],
     'Anbar materialları: qalıq 0 və tarixçə' => ['materiallar' => 'zero:stok_say', 'material_history' => 'del', 'anbar_alis' => 'del'],
 ];
 $exists = fn(string $t): bool => d_table($conn, $t);
+$OPT = 'Maya dəyəri: sabit aylıq xərclər (icarə, kommunal...) — yalnız qutunu işarələsəniz'; $mayaOn = !empty($_POST['maya']);
 $cnt = function (string $t, string $mode) use ($conn): int { if (str_starts_with($mode, 'zero:')) { $col = substr($mode, 5); return (int)(d_one($conn, "SELECT COUNT(*) n FROM `$t` WHERE `$col` <> 0")['n'] ?? 0); } return (int)(d_one($conn, "SELECT COUNT(*) n FROM `$t`")['n'] ?? 0); };
 $me = (int)($_SESSION['user_id'] ?? 0);
 
@@ -53,7 +55,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'r
     elseif (!$okB) $result = [false, 'Əvvəlcə ehtiyat nüsxəni yükləyin (60 dəqiqə ərzində).', []];
     else {
         $log = []; $conn->query('SET FOREIGN_KEY_CHECKS=0');
-        foreach ($PLAN as $tables) foreach ($tables as $t => $mode) {
+        foreach ($PLAN as $g => $tables) foreach ($tables as $t => $mode) {
+            if ($g === $OPT && !$mayaOn) continue;
             if (!$exists($t)) continue; $n = $cnt($t, $mode);
             if (str_starts_with($mode, 'zero:')) { $col = substr($mode, 5); $ok = $conn->query("UPDATE `$t` SET `$col`=0"); }
             else { $ok = $conn->query("DELETE FROM `$t`"); if ($ok) @$conn->query("ALTER TABLE `$t` AUTO_INCREMENT=1"); }
@@ -89,6 +92,7 @@ axca_layout_start('Başlanğıc təmizliyi', 'temizle');
   <b>2) Təmizlik</b>
   <form method="post" onsubmit="return confirm('Bütün test sifarişləri, satışlar, ödənişlər silinəcək və anbar qalıqları 0 olacaq. Davam edilsin?')" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
     <input type="hidden" name="csrf" value="<?= axca_h($tok) ?>"><input type="hidden" name="do" value="reset">
+    <label style="flex-basis:100%;font-size:13px"><input type="checkbox" name="maya" value="1"> Maya dəyərindəki <b>sabit aylıq xərclər</b> də silinsin (icarə, kommunal və s.; ayrı-ayrı da silmək olar)</label>
     <input class="inp" name="phrase" placeholder="SIFIRLA yazın" autocomplete="off" style="width:180px" <?= $bk ? '' : 'disabled' ?>>
     <button class="btn danger" type="submit" <?= $bk ? '' : 'disabled' ?>>Hər şeyi sıfırla</button>
     <?php if (!$bk): ?><span class="muted" style="font-size:13px">Əvvəlcə 1-ci addımı edin.</span><?php endif; ?>
