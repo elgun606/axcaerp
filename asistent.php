@@ -67,6 +67,7 @@ textarea:focus{border-color:#2563eb;background:#fff}
   <button>Gündəlik xülasə ver</button>
   <button>Bugün çatdırılmalı sifarişlər hansılardır?</button>
   <button>Borclu müştərilər kimlərdir?</button>
+  <button>Cavab gözləyən müştərilər kimlərdir?</button>
   <button>Kənardan nə almaq lazımdır?</button>
   <button>Bu gün kim işdədir?</button>
 </div>
@@ -95,7 +96,7 @@ async function send(text){text=(text||'').trim();if(!text||busy)return;hideSug()
   bubble('user',text);const dots=document.createElement('div');dots.className='dots';dots.innerHTML='<i></i><i></i><i></i>';box.appendChild(dots);scroll();
   const r=await api({act:'send',text});dots.remove();bubble('a',r.reply||'Cavab yoxdur',!r.ok);(r.actions||[]).forEach(actCard);busy=false;sendBtn.disabled=false;if(!matchMedia('(pointer:coarse)').matches)inp.focus()}
 /* qısayol axtarış: səhifə / sifariş kodu / müştəri (AI-sız, ani) */
-const sug=$('#sug');let stm=null,sq=0;const IC={order:'📦',page:'📄',user:'👤'};
+const sug=$('#sug');let stm=null,sq=0;const IC={order:'📦',page:'📄',user:'👤',cust:'👥'};
 async function findQ(t){return await api({act:'find',q:t})}
 function renderSug(items,t){const h=items.map(i=>'<a href="'+esc(i.url)+'"><span class="ic">'+(IC[i.kind]||'📄')+'</span><span class="tt"><b>'+esc(i.title)+'</b>'+(i.sub?'<small>'+esc(i.sub)+'</small>':'')+'</span><span class="go">›</span></a>').join('')
   +(t.trim().length>=3?'<button type="button" class="ai" data-q="1"><span class="ic">🤖</span><span class="tt"><b>AI-dən soruş</b><small>'+esc(t)+'</small></span><span class="go">›</span></button>':'');
