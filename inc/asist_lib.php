@@ -86,7 +86,7 @@ function as_tools(): array {
         ['name' => 'musteri_melumat', 'description' => 'Müştərini ad və ya telefonla tapır: sifariş sayı, ümumi məbləğ, ödənilən, qalıq borc, səviyyə, ballar, son sifarişlər, açıq problemlər və oxunmamış mesajlar.', 'input_schema' => $obj(['ad_ve_ya_telefon' => $s('Müştərinin adı və ya telefonun bir hissəsi')], ['ad_ve_ya_telefon'])],
         ['name' => 'musteri_gozleyenler', 'description' => 'Cavab gözləyən müştəri işləri: oxunmamış mesajlar (kimdən, mətn) və açıq problemlər/şikayətlər.', 'input_schema' => $obj([])],
         ['name' => 'usta_reytinq', 'description' => 'Ustaların aylıq reytinqi: ayın ustası, ən çox işləyən, ən məsuliyyətli, ən səhvsiz və hər ustanın balı. ay: YYYY-MM (standart cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa bu ay')], [])],
-        ['name' => 'isci_cagir', 'description' => 'YAZMA: sexdəki ümumi monitorda işçini masaya çağırır (yazı + səslə elan: «Ismixan, Yığım masasına yaxınlaş»). masa: stansiya adı (məs. Yığım, Kəsim, CNC). Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'masa' => $s('Masa/stansiya adı, bilinmirsə boş')], ['isci'])],
+        ['name' => 'isci_cagir', 'description' => 'YAZMA: sexdəki ümumi monitorda işçini masaya çağırır (yazı + səslə elan: «Ismixan, Yığım masasına yaxınlaş»). masa: stansiya adı (məs. Yığım, Kəsim, CNC). sifaris_kodu verilsə, həmin sifarişin mərhələsi ekranda və səslə elan olunur. Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'masa' => $s('Masa/stansiya adı, bilinmirsə boş'), 'sifaris_kodu' => $s('Tapşırıq üçün sifariş kodu (istəyə görə)'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['isci'])],
         ['name' => 'avans_yaz', 'description' => 'YAZMA: işçiyə maaşdan pul verildiyini (avans/ödəniş) yazır. Qalıqdan çıxılır. Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'mebleg' => ['type' => 'number', 'description' => 'AZN, müsbət'], 'qeyd' => $s('İstəyə bağlı qeyd')], ['isci', 'mebleg'])],
         ['name' => 'isci_teyin', 'description' => 'YAZMA: sifarişin cari tapşırığına işçi təyin edir. rol=esas əsas icraçını/alıcını dəyişir; rol=komekci əlavə işçi kimi artırır. Geri alına bilər.', 'input_schema' => $obj(['isci' => $s('İşçinin adı'), 'sifaris_kodu' => $s('Sifariş kodu'), 'tapshiriq' => $s('İstəyə bağlı: tapşırıq adından parça (bir neçə aktiv tapşırıq varsa)'), 'rol' => ['type' => 'string', 'enum' => ['esas', 'komekci']]], ['isci', 'sifaris_kodu'])],
         ['name' => 'tapshiriq_yaz', 'description' => 'YAZMA: sərbəst mətnli tapşırıq/qeyd yaradır (məs. "CNC üçün 90 sm diametrində detal kəs"). kime: işçi adı, stansiya (məs. CNC) və ya rol. Alıcıya bildiriş gedir. Geri alına bilər.', 'input_schema' => $obj(['metn' => $s('Tapşırığın tam mətni, ölçülər daxil'), 'kime' => $s('İşçi adı, stansiya və ya rol; bilinmirsə boş'), 'sifaris_kodu' => $s('İstəyə bağlı sifariş kodu')], ['metn'])],
@@ -320,7 +320,13 @@ function as_t_call(mysqli $c, array $a, int $uid): array {
         if (count($hits) !== 1) return ['«' . $mn . '» masası ' . ($hits ? 'bir neçə masaya uyğundur: ' . implode(', ', $hits) : 'tapılmadı. Masalar: ' . implode(', ', array_map(fn($x) => (string)$x['ad'], st_all($c, true)))) . '. Hansı masa?', null];
         $sid = (int)array_key_first($hits); $mAd = reset($hits);
     }
-    $cid = sx_call($c, $id, $sid, 0, 'manual', $mAd !== '' ? "$login → $mAd" : "$login çağırılır", $uid);
+    $tid = 0; $tAd = '';
+    if (trim((string)($a['sifaris_kodu'] ?? '')) !== '') {
+        [$o, $oe] = as_find_order($c, (string)$a['sifaris_kodu'], true); if (!$o) return [$oe, null];
+        [$t, $te] = as_task_pick($c, (int)$o['id'], trim((string)($a['merhale'] ?? ''))); if (!$t) return [$te, null];
+        $tid = (int)$t['id']; $tAd = (string)$t['ad'];
+    }
+    $cid = sx_call($c, $id, $sid, $tid, 'manual', ($mAd !== '' ? "$login → $mAd" : "$login çağırılır") . ($tAd !== '' ? " · $tAd" : ''), $uid);
     if ($cid === 0) return ["$login üçün bu masaya çağırış artıq yaxınlarda göndərilib.", null];
     return ["Sex ekranında çağırış göndərildi: " . sx_say($login, $mAd) . '.', ['summary' => 'Çağırış: ' . sx_say($login, $mAd), 'undo' => ['t' => 'ack_call', 'id' => $cid]]];
 }
