@@ -17,6 +17,26 @@ function qm_ensure(mysqli $c): void {
     $c->query("CREATE TABLE IF NOT EXISTS qaime_odenis (id INT AUTO_INCREMENT PRIMARY KEY, tedarikci VARCHAR(160) NOT NULL, tarix DATETIME NOT NULL, mebleg DECIMAL(12,2) NOT NULL, qeyd VARCHAR(255) NULL, created_by VARCHAR(80) NULL, KEY (tedarikci)) DEFAULT CHARSET=utf8mb4");
 }
 
+/** Qaimə sətirlərini Telegram-dakı formada siyahı kimi qaytarır (sistem və bot eyni görünüşdə). */
+function qm_sat_lines(array $sat): array {
+    $out = [];
+    foreach ($sat as $s) {
+        $mq = rtrim(rtrim(number_format((float)($s['miqdar'] ?? 0), 3, '.', ''), '0'), '.');
+        $vq = $s['vahid_qiymet'] ?? ($s['qiymet'] ?? null);
+        $cem = $s['cem'] ?? null;
+        $out[] = '• ' . ($s['ad'] ?? '') . (trim((string)($s['olcu'] ?? '')) !== '' ? ' (' . $s['olcu'] . ')' : '') . ' — ' . $mq . ' ' . (($s['vahid'] ?? '') ?: 'ədəd')
+            . ' · 1 ədəd: ' . (is_numeric($vq) ? number_format((float)$vq, 2, '.', ' ') . ' AZN' : '—')
+            . ' · cəmi: ' . (is_numeric($cem) ? number_format((float)$cem, 2, '.', ' ') . ' AZN' : '—');
+    }
+    return $out;
+}
+
+/** Ödəniş statusunun mətni. */
+function qm_odenis_text(?string $st, $mebleg): string {
+    if ($st === 'odenildi') return 'ÖDƏNİLİB (' . number_format((float)$mebleg, 2, '.', ' ') . ' AZN)';
+    return $st === 'odenilmedi' ? 'ÖDƏNİLMƏYİB' : '—';
+}
+
 /** WhatsApp şablonları (Meta-da təsdiqlənməlidir). */
 const QM_TPL_QEBUL = 'qaime_qebul';   // {{1}} təchizatçı, {{2}} tarix, {{3}} qaimə cəmi, {{4}} cari borc
 const QM_TPL_ODENIS = 'tedaris_odenis'; // {{1}} təchizatçı, {{2}} tarix, {{3}} ödənilən məbləğ, {{4}} qalıq borc

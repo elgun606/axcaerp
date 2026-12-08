@@ -24,7 +24,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 }
 
-$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, created_at FROM qaime WHERE imza_at IS NULL AND redd_at IS NULL ORDER BY COALESCE(qaime_tarix, DATE(created_at)) ASC, id ASC LIMIT 200");
+$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, created_at, satirlar, odenis_status, odenis_mebleg FROM qaime WHERE imza_at IS NULL AND redd_at IS NULL ORDER BY COALESCE(qaime_tarix, DATE(created_at)) ASC, id ASC LIMIT 200");
 $sum = 0.0; foreach ($pending as $p) $sum += (float)$p['cem'];
 
 axca_layout_start('İmzalanmalı işlər', 'imzalar');
@@ -52,6 +52,7 @@ axca_layout_start('İmzalanmalı işlər', 'imzalar');
         <td><?= trim((string)$p['tedarikci']) !== '' ? axca_h((string)$p['tedarikci']) : '<span class="muted">—</span>' ?></td>
         <td class="n"><?= $p['cem'] !== null ? number_format((float)$p['cem'], 2, '.', ' ') : '—' ?></td>
       </tr>
+      <tr><td colspan="5" style="padding:0 12px 10px;font-size:13px;line-height:1.7"><?php foreach (qm_sat_lines((array)json_decode((string)($p['satirlar'] ?? ''), true)) as $ln): ?><div><?= axca_h($ln) ?></div><?php endforeach; ?><div><b>Ödəniş:</b> <?= axca_h(qm_odenis_text($p['odenis_status'] ?? null, $p['odenis_mebleg'] ?? 0)) ?></div></td></tr>
     <?php endforeach; ?>
     </tbody></table></div>
     <?php if ($isAdm): ?>

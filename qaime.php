@@ -51,8 +51,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, qeyd, created_at FROM qaime WHERE imza_at IS NULL AND redd_at IS NULL ORDER BY id DESC LIMIT 50");
-$son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, q.satirlar, q.wa_status, q.imza_at, q.imzalayan, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY COALESCE(q.qaime_tarix, DATE(q.created_at)) DESC, q.id DESC LIMIT 25');
+$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, qeyd, created_at, satirlar, odenis_status, odenis_mebleg FROM qaime WHERE imza_at IS NULL AND redd_at IS NULL ORDER BY id DESC LIMIT 50");
+$son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, q.satirlar, q.wa_status, q.imza_at, q.imzalayan, q.odenis_status, q.odenis_mebleg, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY COALESCE(q.qaime_tarix, DATE(q.created_at)) DESC, q.id DESC LIMIT 25');
 $sups = d_rows($conn, "SELECT DISTINCT tedarikci FROM qaime WHERE COALESCE(tedarikci,'') <> '' ORDER BY tedarikci");
 $f = fn($v) => number_format((float)$v, 2, '.', ' ');
 axca_layout_start('Şəkilli qaimə', 'qaime');
@@ -77,6 +77,7 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
   <td style="font-size:13px"><?= axca_h((string)($p['qeyd'] ?? '')) ?></td>
   <td><?php if ($isAdm): ?><form method="post" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="imza"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn">✍ İmzala</button></form><form method="post" style="margin:0" onsubmit="return confirm('Bu qaimə rədd edilsin? Anbar miqdarları avtomatik geri alınmır.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="redd"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn danger">❌ Rədd et</button></form><?php else: ?><span class="muted">Admin imzalayır</span><?php endif; ?></td>
 </tr>
+<tr><td colspan="5" style="padding:0 12px 10px;font-size:13px;line-height:1.7"><?php foreach (qm_sat_lines((array)json_decode((string)($p['satirlar'] ?? ''), true)) as $ln): ?><div><?= axca_h($ln) ?></div><?php endforeach; ?><div><b>Ödəniş:</b> <?= axca_h(qm_odenis_text($p['odenis_status'] ?? null, $p['odenis_mebleg'] ?? 0)) ?></div></td></tr>
 <?php endforeach; if (!$pending): ?><tr><td colspan="5" class="muted" style="padding:12px">İmzalanmalı qaimə yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div></div>
 
@@ -109,8 +110,8 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
   <td><?= $r['imza_at'] ? '✍ ' . axca_h((string)$r['imzalayan']) : '<span class="muted">gözləyir</span>' ?></td>
   <td><?= axca_h((string)($r['login'] ?? '')) ?></td>
 </tr>
-<?php if ($lines): ?><tr><td colspan="7" style="padding:0 12px 8px"><details><summary class="muted">Sətirləri göstər</summary>
-  <ul style="margin:6px 0 0;padding-left:18px;font-size:13px"><?php foreach ($lines as $ln): ?><li><?= axca_h((string)($ln['ad'] ?? '')) ?><?= trim((string)($ln['olcu'] ?? '')) !== '' ? ' · ' . axca_h((string)$ln['olcu']) : '' ?> — <?= axca_h((string)($ln['miqdar'] ?? '')) ?> <?= axca_h((string)($ln['vahid'] ?? '')) ?></li><?php endforeach; ?></ul>
+<?php if ($lines): ?><tr><td colspan="7" style="padding:0 12px 8px"><details open><summary class="muted">Sətirləri göstər</summary>
+  <div style="margin:6px 0 0;font-size:13px;line-height:1.7"><?php foreach (qm_sat_lines($lines) as $ln): ?><div><?= axca_h($ln) ?></div><?php endforeach; ?><div><b>Ödəniş:</b> <?= axca_h(qm_odenis_text($r['odenis_status'] ?? null, $r['odenis_mebleg'] ?? 0)) ?></div></div>
 </details></td></tr><?php endif; ?>
 <?php endforeach; if (!$son): ?><tr><td colspan="7" class="muted" style="padding:12px">Hələ qaimə yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div></div>
