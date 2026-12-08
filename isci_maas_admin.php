@@ -1418,7 +1418,6 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     <script>
     function toggleEd(id){var r=document.getElementById('ed_'+id);if(!r)return;r.style.display=(r.style.display==='table-row')?'none':'table-row';}
     </script>
-    </div>
 
   </div>
 </div>
