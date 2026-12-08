@@ -1282,141 +1282,131 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
 
     <!-- ✅ Users table -->
     <style>
-      .ed-row td{background:#f8fafc;padding:12px 14px;text-align:left}
+      .wrows{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;margin-top:8px}
+      .wrow{display:grid;grid-template-columns:60px minmax(140px,1.4fr) minmax(100px,.9fr) minmax(120px,1fr) 110px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
+      .wrow.wh{height:40px;background:#f8fafc;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#64748b}
+      .wrow.wb{min-height:52px;font-size:14px;color:#0f172a;background:#fff}
+      .wrow.wb:hover{background:#fbfdff}
+      .wrow.wb.tr-exited{background:#fee2e2}
+      .wrow .c{text-align:center}
+      .wrow .n{text-align:right;padding-right:18px}
+      .wedit{display:none;background:#f8fafc;padding:12px 14px;border-bottom:1px solid var(--border)}
+      .wedit.open{display:block}
       .ed-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
       .ed-box{border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;background:#fff}
       .ed-box h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#64748b}
       .ed-lbl{display:block;font-size:12px;color:#475569;margin:6px 0 2px}
+      .ed-box .inp{padding:7px 10px;font-size:13px;border-radius:8px;font-weight:600}
       .ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
     </style>
-    <style>
-      .wk{overflow:visible !important}
-      table.wk{table-layout:fixed;width:100%;min-width:0}
-      table.wk th,table.wk td{padding:8px 12px;vertical-align:middle;white-space:nowrap}
-      table.wk .c-id{text-align:center}
-      table.wk th{font-size:11px;letter-spacing:.4px}
-      table.wk .c-id{width:7%}
-      table.wk .c-aylq{width:20%}
-      table.wk .c-tarix{width:26%}
-      table.wk .c-act{width:16%}
-      table.wk .w-login{width:31%}
-      table.wk .inp{padding:7px 10px;font-size:13px;border-radius:8px;font-weight:600;background:#fff}
-      table.wk td:first-child{font-weight:700;color:#334155}
-      table.wk tbody tr:not(.ed-row):hover{background:#f8fafc}
-      table.wk tr.ed-row td{white-space:normal}
-    </style>
-    <div class="tablewrap wk">
-      <table class="wk">
-        <thead>
-          <tr>
-            <th class="w-id c-id">ID</th>
-            <th class="w-login">Login</th>
-            <th class="w-mini c-aylq">Aylıq</th>
-            <th class="w-date c-tarix">İşə qəbul</th>
-            <th class="w-act c-act">Redaktə</th>
-          </tr>
-        </thead>
-        <tbody>
-        <?php $fmtN = fn($v) => rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'); ?>
-        <?php while($row = $isciler->fetch_assoc()): ?>
-          <?php
-            $uid = (int)$row['id'];
-            $fid = "f_save_$uid";
-            $fdl = "f_del_$uid";
-            $zktReq = (int)($row['zkteco_required'] ?? 1);
-            $gecAp  = (int)($row['gecikme_apply'] ?? 1);
-            $maasAp = (int)($row['maas_cerime_apply'] ?? 1);
-            $exitYmd = trim((string)($row['isden_cixis_tarixi'] ?? ''));
-            $isExited = ($exitYmd !== '' && $exitYmd <= date('Y-m-d'));
-            $isExitPlanned = ($exitYmd !== '' && $exitYmd > date('Y-m-d'));
-            $rowClass = $isExited ? 'tr-exited' : ($isExitPlanned ? 'tr-exit-soon' : '');
-          ?>
-<tr class="<?= h($rowClass) ?>">
-  <td class="w-id c-id"><?= $uid ?></td>
-  <td class="w-login">
-    <form id="<?= h($fid) ?>" method="post"></form>
-    <form id="<?= h($fdl) ?>" method="post" onsubmit="return confirm('İşçini tam silmək istəyirsən?');"></form>
-    <input type="hidden" form="<?= h($fid) ?>" name="rol" value="<?= h($row['rol']) ?>">
-    <input type="hidden" form="<?= h($fid) ?>" name="vezife" value="<?= h($row['vezife']) ?>">
-    <strong><?= h($row['login']) ?></strong>
-  </td>
-  <td class="w-mini c-aylq" style="text-align:right"><?= h($fmtN($row['ayliq_maas'])) ?></td>
-  <td class="w-date c-tarix"><?php $iseQ = (string)($row['ise_qebul_tarixi'] ?? ''); echo ($iseQ !== '' && $iseQ !== '0000-00-00') ? h(date('d.m.Y', strtotime($iseQ))) : '—'; ?></td>
-  <td class="w-act c-act"><button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button></td>
-</tr>
-<tr class="ed-row" id="ed_<?= $uid ?>" style="display:none">
-  <td colspan="5">
-    <div class="ed-grid">
-      <div class="ed-box">
-        <h4>Əsas</h4>
-        <label class="ed-lbl">Login</label>
-        <input class="inp" form="<?= h($fid) ?>" name="login" value="<?= h($row['login']) ?>">
-        <label class="ed-lbl">Aylıq maaş</label>
-        <input class="inp num" type="number" step="0.01" form="<?= h($fid) ?>" name="ayliq_maas" value="<?= h($fmtN($row['ayliq_maas'])) ?>">
-        <label class="ed-lbl">İşə qəbul</label>
-        <input class="inp" type="date" form="<?= h($fid) ?>" name="ise_qebul_tarixi" value="<?= h((string)($row['ise_qebul_tarixi'] ?? '')) ?>">
+    <div class="wrows">
+      <div class="wrow wh">
+        <div class="c">ID</div>
+        <div>Login</div>
+        <div class="n">Aylıq</div>
+        <div>İşə qəbul</div>
+        <div class="c"></div>
       </div>
-      <div class="ed-box">
-        <h4>İş vaxtı</h4>
-        <label class="ed-lbl">Günlük saat</label>
-        <input class="inp num" type="number" step="0.25" form="<?= h($fid) ?>" name="gunluk_saat" value="<?= h($fmtN($row['gunluk_saat'])) ?>">
-        <label class="ed-lbl">Başlama</label>
-        <input class="inp" type="time" form="<?= h($fid) ?>" name="is_baslama" value="<?= h(substr((string)$row['is_baslama'],0,5)) ?>">
-        <label class="ed-lbl">Bitmə</label>
-        <input class="inp" type="time" form="<?= h($fid) ?>" name="is_bitme" value="<?= h(substr((string)$row['is_bitme'],0,5)) ?>">
+    <?php $fmtN = fn($v) => rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'); ?>
+    <?php while($row = $isciler->fetch_assoc()): ?>
+      <?php
+        $uid = (int)$row['id'];
+        $fid = "f_save_$uid";
+        $fdl = "f_del_$uid";
+        $zktReq = (int)($row['zkteco_required'] ?? 1);
+        $gecAp  = (int)($row['gecikme_apply'] ?? 1);
+        $maasAp = (int)($row['maas_cerime_apply'] ?? 1);
+        $exitYmd = trim((string)($row['isden_cixis_tarixi'] ?? ''));
+        $isExited = ($exitYmd !== '' && $exitYmd <= date('Y-m-d'));
+        $isExitPlanned = ($exitYmd !== '' && $exitYmd > date('Y-m-d'));
+        $rowClass = $isExited ? 'tr-exited' : ($isExitPlanned ? 'tr-exit-soon' : '');
+        $iseQ = (string)($row['ise_qebul_tarixi'] ?? '');
+        $iseTxt = ($iseQ !== '' && $iseQ !== '0000-00-00') ? date('d.m.Y', strtotime($iseQ)) : '—';
+      ?>
+      <div class="wk-item">
+        <form id="<?= h($fid) ?>" method="post"></form>
+        <form id="<?= h($fdl) ?>" method="post" onsubmit="return confirm('İşçini tam silmək istəyirsən?');"></form>
+        <div class="wrow wb <?= h($rowClass) ?>">
+          <div class="c"><?= $uid ?></div>
+          <div>
+            <input type="hidden" form="<?= h($fid) ?>" name="rol" value="<?= h($row['rol']) ?>">
+            <input type="hidden" form="<?= h($fid) ?>" name="vezife" value="<?= h($row['vezife']) ?>">
+            <strong><?= h($row['login']) ?></strong>
+          </div>
+          <div class="n"><?= h($fmtN($row['ayliq_maas'])) ?></div>
+          <div><?= h($iseTxt) ?></div>
+          <div class="c"><button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button></div>
+        </div>
+        <div class="wedit" id="ed_<?= $uid ?>">
+          <div class="ed-grid">
+            <div class="ed-box">
+              <h4>Əsas</h4>
+              <label class="ed-lbl">Login</label>
+              <input class="inp" form="<?= h($fid) ?>" name="login" value="<?= h($row['login']) ?>">
+              <label class="ed-lbl">Aylıq maaş</label>
+              <input class="inp num" type="number" step="0.01" form="<?= h($fid) ?>" name="ayliq_maas" value="<?= h($fmtN($row['ayliq_maas'])) ?>">
+              <label class="ed-lbl">İşə qəbul</label>
+              <input class="inp" type="date" form="<?= h($fid) ?>" name="ise_qebul_tarixi" value="<?= h($iseQ) ?>">
+            </div>
+            <div class="ed-box">
+              <h4>İş vaxtı</h4>
+              <label class="ed-lbl">Günlük saat</label>
+              <input class="inp num" type="number" step="0.25" form="<?= h($fid) ?>" name="gunluk_saat" value="<?= h($fmtN($row['gunluk_saat'])) ?>">
+              <label class="ed-lbl">Başlama</label>
+              <input class="inp" type="time" form="<?= h($fid) ?>" name="is_baslama" value="<?= h(substr((string)$row['is_baslama'],0,5)) ?>">
+              <label class="ed-lbl">Bitmə</label>
+              <input class="inp" type="time" form="<?= h($fid) ?>" name="is_bitme" value="<?= h(substr((string)$row['is_bitme'],0,5)) ?>">
+            </div>
+            <div class="ed-box">
+              <h4>Gecikmə</h4>
+              <label class="ed-lbl">Gec lim (saat)</label>
+              <input class="inp num" type="number" step="0.25" form="<?= h($fid) ?>" name="gecikme_limit_saat" value="<?= h($fmtN($row['gecikme_limit_saat'])) ?>">
+              <label class="ed-lbl">Gec əmsal</label>
+              <input class="inp num" type="number" step="0.1" form="<?= h($fid) ?>" name="gecikme_emsal" value="<?= h($fmtN($row['gecikme_emsal'])) ?>">
+              <label class="ed-lbl">Gec cərimə</label>
+              <select class="inp" form="<?= h($fid) ?>" name="gecikme_apply">
+                <option value="1" <?= $gecAp===1?'selected':'' ?>>Bəli</option>
+                <option value="0" <?= $gecAp===0?'selected':'' ?>>Xeyr</option>
+              </select>
+            </div>
+            <div class="ed-box">
+              <h4>Əlavə iş</h4>
+              <label class="ed-lbl">Əlav lim (saat)</label>
+              <input class="inp num" type="number" step="0.25" form="<?= h($fid) ?>" name="elave_limit_saat" value="<?= h($fmtN($row['elave_limit_saat'])) ?>">
+              <label class="ed-lbl">Əlav əmsal</label>
+              <input class="inp num" type="number" step="0.1" form="<?= h($fid) ?>" name="elave_emsal" value="<?= h($fmtN($row['elave_emsal'])) ?>">
+            </div>
+            <div class="ed-box">
+              <h4>Sistem</h4>
+              <label class="ed-lbl">ZKTeco tələb olunur</label>
+              <select class="inp" form="<?= h($fid) ?>" name="zkteco_required">
+                <option value="1" <?= $zktReq===1?'selected':'' ?>>Bəli</option>
+                <option value="0" <?= $zktReq===0?'selected':'' ?>>Xeyr</option>
+              </select>
+              <label class="ed-lbl">Maaş cərimə</label>
+              <select class="inp" form="<?= h($fid) ?>" name="maas_cerime_apply">
+                <option value="1" <?= $maasAp===1?'selected':'' ?>>Aktiv</option>
+                <option value="0" <?= $maasAp===0?'selected':'' ?>>Passiv</option>
+              </select>
+            </div>
+          </div>
+          <div class="ed-actions">
+            <input type="hidden" form="<?= h($fid) ?>" name="action" value="save_user">
+            <input type="hidden" form="<?= h($fid) ?>" name="user_id" value="<?= $uid ?>">
+            <button class="btn primary mini" form="<?= h($fid) ?>" type="submit">Yadda</button>
+            <input type="hidden" form="<?= h($fdl) ?>" name="action" value="delete_user">
+            <input type="hidden" form="<?= h($fdl) ?>" name="user_id" value="<?= $uid ?>">
+            <button class="btn danger mini" form="<?= h($fdl) ?>" type="submit" <?= (($row['rol'] ?? '')==='admin')?'disabled':''; ?>>Sil</button>
+            <a class="btn mini" href="isci_hesabim.php?user_id=<?= $uid ?>&il=<?= (int)$il ?>&ay=<?= (int)$ay ?>" target="_blank">Admin</a>
+            <a class="btn mini" href="isci_public.php?user_id=<?= $uid ?>&il=<?= (int)$il ?>&ay=<?= (int)$ay ?>" target="_blank">Public</a>
+            <button type="button" class="btn mini" style="margin-left:auto" onclick="toggleEd(<?= $uid ?>)">Bağla</button>
+          </div>
+        </div>
       </div>
-      <div class="ed-box">
-        <h4>Gecikmə</h4>
-        <label class="ed-lbl">Gec lim (saat)</label>
-        <input class="inp num" type="number" step="0.25" form="<?= h($fid) ?>" name="gecikme_limit_saat" value="<?= h($fmtN($row['gecikme_limit_saat'])) ?>">
-        <label class="ed-lbl">Gec əmsal</label>
-        <input class="inp num" type="number" step="0.1" form="<?= h($fid) ?>" name="gecikme_emsal" value="<?= h($fmtN($row['gecikme_emsal'])) ?>">
-        <label class="ed-lbl">Gec cərimə</label>
-        <select class="inp" form="<?= h($fid) ?>" name="gecikme_apply">
-          <option value="1" <?= $gecAp===1?'selected':'' ?>>Bəli</option>
-          <option value="0" <?= $gecAp===0?'selected':'' ?>>Xeyr</option>
-        </select>
-      </div>
-      <div class="ed-box">
-        <h4>Əlavə iş</h4>
-        <label class="ed-lbl">Əlav lim (saat)</label>
-        <input class="inp num" type="number" step="0.25" form="<?= h($fid) ?>" name="elave_limit_saat" value="<?= h($fmtN($row['elave_limit_saat'])) ?>">
-        <label class="ed-lbl">Əlav əmsal</label>
-        <input class="inp num" type="number" step="0.1" form="<?= h($fid) ?>" name="elave_emsal" value="<?= h($fmtN($row['elave_emsal'])) ?>">
-      </div>
-      <div class="ed-box">
-        <h4>Sistem</h4>
-        <label class="ed-lbl">ZKTeco tələb olunur</label>
-        <select class="inp" form="<?= h($fid) ?>" name="zkteco_required">
-          <option value="1" <?= $zktReq===1?'selected':'' ?>>Bəli</option>
-          <option value="0" <?= $zktReq===0?'selected':'' ?>>Xeyr</option>
-        </select>
-        <label class="ed-lbl">Maaş cərimə</label>
-        <select class="inp" form="<?= h($fid) ?>" name="maas_cerime_apply">
-          <option value="1" <?= $maasAp===1?'selected':'' ?>>Aktiv</option>
-          <option value="0" <?= $maasAp===0?'selected':'' ?>>Passiv</option>
-        </select>
-      </div>
-    </div>
-    <div class="ed-actions">
-      <input type="hidden" form="<?= h($fid) ?>" name="action" value="save_user">
-      <input type="hidden" form="<?= h($fid) ?>" name="user_id" value="<?= $uid ?>">
-      <button class="btn primary mini" form="<?= h($fid) ?>" type="submit">Yadda</button>
-      <input type="hidden" form="<?= h($fdl) ?>" name="action" value="delete_user">
-      <input type="hidden" form="<?= h($fdl) ?>" name="user_id" value="<?= $uid ?>">
-      <button class="btn danger mini" form="<?= h($fdl) ?>" type="submit" <?= (($row['rol'] ?? '')==='admin')?'disabled':''; ?>>Sil</button>
-      <a class="btn mini" href="isci_hesabim.php?user_id=<?= $uid ?>&il=<?= (int)$il ?>&ay=<?= (int)$ay ?>" target="_blank">Admin</a>
-      <a class="btn mini" href="isci_public.php?user_id=<?= $uid ?>&il=<?= (int)$il ?>&ay=<?= (int)$ay ?>" target="_blank">Public</a>
-      <button type="button" class="btn mini" style="margin-left:auto" onclick="toggleEd(<?= $uid ?>)">Bağla</button>
-    </div>
-  </td>
-</tr>
-        <?php endwhile; ?>
-        </tbody>
-      </table>
+    <?php endwhile; ?>
     </div>
     <script>
-    function toggleEd(id){var r=document.getElementById('ed_'+id);if(!r)return;r.style.display=(r.style.display==='table-row')?'none':'table-row';}
+    function toggleEd(id){var r=document.getElementById('ed_'+id);if(!r)return;r.classList.toggle('open');}
     </script>
 
   </div>
