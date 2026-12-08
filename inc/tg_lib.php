@@ -4,6 +4,51 @@
  * Qısayollar mətni AI üçün tam təlimata çevirir. Açarlar config.local.php-də: TG_BOT_TOKEN, TG_WEBHOOK_SECRET, TG_ADMIN_CHAT_ID, TG_USER_ID.
  */
 require_once __DIR__ . '/asist_lib.php';
+require_once __DIR__ . '/qaime_lib.php';
+
+/**
+ * Admin Telegram-dan qaimə şəkli göndərəndə: şəkli yükləyir, oxuyur və qaiməni qeyd edir.
+ * TG_QAIME_OCR=false olsa AI oxuma söndürülür (xərc yoxdur), admin qaiməni saytdan əl ilə yazır.
+ */
+function tg_qaime_foto(mysqli $c, string $by, array $photos): string {
+    $cfg = tg_cfg(); if ($cfg['token'] === '') return 'Bot qurulmayıb.';
+    if (!tg_qaime_ocr_on()) return 'Qaimə şəkli AI ilə oxunmur (TG_QAIME_OCR=false). Qaiməni saytdan əl ilə daxil edin.';
+    $fid = (string)(end($photos)['file_id'] ?? ''); if ($fid === '') return 'Şəkil tapılmadı.';
+
+    $ch = curl_init('https://api.telegram.org/bot' . $cfg['token'] . '/getFile?file_id=' . rawurlencode($fid));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8]);
+    $j = json_decode((string)curl_exec($ch), true); curl_close($ch);
+    $fp = (string)($j['result']['file_path'] ?? ''); if ($fp === '') return 'Şəkil Telegram-dan alınmadı.';
+
+    $ch = curl_init('https://api.telegram.org/file/bot' . $cfg['token'] . '/' . $fp);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_CONNECTTIMEOUT => 8]);
+    $raw = curl_exec($ch); curl_close($ch);
+    if (!is_string($raw) || $raw === '' || strlen($raw) > 8 * 1048576) return 'Şəkil yüklənmədi (8 MB-a qədər olmalıdır).';
+
+    $root = dirname(__DIR__) . '/uploads/qaime/'; if (!is_dir($root)) @mkdir($root, 0775, true);
+    if (!is_file($root . '.htaccess')) @file_put_contents($root . '.htaccess', "Require all denied\nDeny from all\n");
+    $name = date('Ymd_His') . '_' . bin2hex(random_bytes(6)) . '.jpg';
+    $im = @imagecreatefromstring($raw);
+    if (!$im || !imagejpeg($im, $root . $name, 90)) return 'Şəkil saxlanılmadı.';
+    imagedestroy($im);
+
+    $res = qm_extract($root . $name, 'image/jpeg');
+    if (!$res['ok']) return (string)$res['msg'];
+    $r = qm_process($c, $cfg['uid'], $res['data'], 'uploads/qaime/' . $name, $by);
+    if (empty($r['ok'])) return 'Qaimə qeyd olunmadı.';
+    $txt = 'Qaimə qeyd olundu: ' . (int)$r['n'] . ' sətir anbara yazıldı. ' . (string)($r['wa']['msg'] ?? '');
+    if (!empty($r['notes'])) $txt .= ' Diqqət: ' . implode('; ', $r['notes']);
+    return trim($txt) . ' Admin imzası gözləyir.';
+}
+
+/** AI ilə qaimə oxumaq açıqdır? Varsayılan: bəli. config.local.php-də TG_QAIME_OCR=false yazsanız söndürülür. */
+function tg_qaime_ocr_on(): bool {
+    $f = []; $p = dirname(__DIR__) . '/config.local.php';
+    if (is_file($p)) { $t = include $p; if (is_array($t)) $f = $t; }
+    $v = $f['TG_QAIME_OCR'] ?? getenv('AXCA_TG_QAIME_OCR');
+    if ($v === false || $v === null || $v === '') return true;
+    return !in_array(strtolower((string)$v), ['0', 'false', 'off', 'no'], true);
+}
 
 function tg_cfg(): array {
     static $c = null; if ($c !== null) return $c;

@@ -30,6 +30,7 @@ ignore_user_abort(true);
 echo 'ok';
 if (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); else { @ob_end_flush(); flush(); }
 $text = (string)($msg['text'] ?? '');
-if ($text === '') { tg_send($chatId, 'Hələlik yalnız mətn qəbul edirəm.'); exit; }
+if ($text === '' && !empty($msg['photo']) && is_array($msg['photo'])) { tg_send($chatId, tg_qaime_foto($conn, 'telegram-admin', $msg['photo'])); exit; }
+if ($text === '') { tg_send($chatId, 'Hələlik yalnız mətn və qaimə şəkli qəbul edirəm.'); exit; }
 $reply = tg_handle($conn, $cfg['uid'], $text);
 tg_send($chatId, $reply);
