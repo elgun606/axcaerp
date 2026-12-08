@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $r = qm_process($conn, $uid, $res['data'], 'uploads/qaime/' . $name, $login);
                     $txt = 'Qaimə avtomatik qeyd olundu: ' . (int)$r['n'] . ' sətir anbara yazıldı. ' . $r['wa']['msg'];
                     if ($r['notes']) $txt .= ' Diqqət: ' . implode('; ', $r['notes']);
-                    $flash = [$r['ok'], $txt . ' Admin imzası gözləyir.'];
+                    $flash = !empty($r['dup']) ? [false, 'Bu qaimə artıq yüklənib (#' . (int)$r['dup'] . '). Təkrar qeyd olunmadı.'] : [$r['ok'], $txt . ' Admin imzası gözləyir.'];
                 }
             }
         }

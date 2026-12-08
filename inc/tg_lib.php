@@ -36,6 +36,7 @@ function tg_qaime_foto(mysqli $c, string $by, array $photos, ?int &$qid = null):
     if (!$res['ok']) return (string)$res['msg'];
     $r = qm_process($c, $cfg['uid'], $res['data'], 'uploads/qaime/' . $name, $by);
     $qid = (int)($r['qid'] ?? 0);
+    if (!empty($r['dup'])) return 'Bu qaimə artıq yüklənib (#' . (int)$r['dup'] . '). Təkrar qeyd olunmadı.';
     if (empty($r['ok'])) return 'Qaimə qeyd olunmadı.';
     $m2 = fn($v) => number_format((float)$v, 2, '.', ' ');
     $tot = 0.0; $lines = [];

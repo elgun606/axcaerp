@@ -11,7 +11,7 @@ require_once __DIR__ . '/kenar_lib.php';
 function qm_ensure(mysqli $c): void {
     static $done = false; if ($done) return; $done = true;
     $c->query("CREATE TABLE IF NOT EXISTS qaime (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, tedarikci VARCHAR(160) NULL, qaime_tarix DATE NULL, cem DECIMAL(12,2) NULL, yol VARCHAR(255) NULL, status VARCHAR(20) NOT NULL DEFAULT 'tesdiq', satirlar LONGTEXT NULL, created_at DATETIME NOT NULL, KEY (user_id)) DEFAULT CHARSET=utf8mb4");
-    foreach (['imza_at' => 'DATETIME NULL', 'imzalayan' => 'VARCHAR(80) NULL', 'wa_status' => 'VARCHAR(20) NULL', 'wa_xeta' => 'VARCHAR(255) NULL', 'qeyd' => 'VARCHAR(255) NULL', 'redd_at' => 'DATETIME NULL', 'redd_eden' => 'VARCHAR(80) NULL', 'odenis_status' => 'VARCHAR(20) NULL', 'odenis_mebleg' => 'DECIMAL(12,2) NULL'] as $col => $def) {
+    foreach (['imza_at' => 'DATETIME NULL', 'imzalayan' => 'VARCHAR(80) NULL', 'wa_status' => 'VARCHAR(20) NULL', 'wa_xeta' => 'VARCHAR(255) NULL', 'qeyd' => 'VARCHAR(255) NULL', 'redd_at' => 'DATETIME NULL', 'redd_eden' => 'VARCHAR(80) NULL', 'odenis_status' => 'VARCHAR(20) NULL', 'odenis_mebleg' => 'DECIMAL(12,2) NULL', 'sekil_hash' => 'CHAR(40) NULL'] as $col => $def) {
         if (!d_col($c, 'qaime', $col)) $c->query("ALTER TABLE qaime ADD COLUMN $col $def");
     }
     $c->query("CREATE TABLE IF NOT EXISTS qaime_odenis (id INT AUTO_INCREMENT PRIMARY KEY, tedarikci VARCHAR(160) NOT NULL, tarix DATETIME NOT NULL, mebleg DECIMAL(12,2) NOT NULL, qeyd VARCHAR(255) NULL, created_by VARCHAR(80) NULL, KEY (tedarikci)) DEFAULT CHARSET=utf8mb4");
@@ -60,6 +60,14 @@ function qm_supplier_phone(mysqli $c, string $ted): string {
 /** Qaiməni avtomatik qeyd edir: anbara yazır, admin imzası üçün siyahıya düşür, təchizatçıya WhatsApp göndərir. */
 function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): array {
     qm_ensure($c); an_ensure($c);
+    // Eyni şəkil təkrar yüklənəndə anbar və ödəniş heç nə dəyişmədən dayandırılır
+    $abs = dirname(__DIR__) . '/' . $yol;
+    $hash = is_file($abs) ? (string)sha1_file($abs) : null;
+    if ($hash !== null) {
+        $dup = d_one($c, "SELECT id FROM qaime WHERE sekil_hash = '" . $c->real_escape_string($hash) . "' LIMIT 1");
+        if ($dup) return ['qid' => 0, 'ok' => false, 'n' => 0, 'notes' => ['Bu qaimə artıq yüklənib (#' . (int)$dup['id'] . ')'],
+            'wa' => ['ok' => false, 'msg' => ''], 'sat' => [], 'cem' => null, 'tedarikci' => '', 'odenis' => '', 'odenis_mebleg' => 0, 'odenis_msg' => '', 'dup' => (int)$dup['id']];
+    }
     $ted = trim((string)($d['tedarikci'] ?? ''));
     $tarix = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($d['tarix'] ?? '')) ? (string)$d['tarix'] : date('Y-m-d');
     $cem = isset($d['cem']) && is_numeric($d['cem']) ? round((float)$d['cem'], 2) : null;
@@ -90,6 +98,8 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): arr
     $st = $c->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, qeyd, created_at) VALUES (?,?,?,?,?,'tesdiq',?,?,NOW())");
     $json = json_encode($sat, JSON_UNESCAPED_UNICODE);
     $st->bind_param('issdsss', $uid, $ted, $tarix, $cem, $yol, $json, $qeyd); $st->execute(); $qid = (int)$st->insert_id; $st->close();
+
+    if ($hash !== null) { $st = $c->prepare('UPDATE qaime SET sekil_hash = ? WHERE id = ?'); $st->bind_param('si', $hash, $qid); $st->execute(); $st->close(); }
 
     // Ödəniş statusu: şəkildə «ödədi» və s. yazılıbsa ödənilib, məbləğ qaimə cəmi ya oxunan məbləğdir
     $paid = !empty($d['odenilib']);
