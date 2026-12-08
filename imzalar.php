@@ -1,0 +1,57 @@
+<?php
+/** imzalar.php - İmzalanmalı qaimələr. Qaimə anbara dərhal yazılır, admin burada (və ya Telegram-da /imza ID ilə) imzalayır. */
+require_once __DIR__ . '/inc/auth_guard.php';
+axca_require_staff();
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/inc/layout.php';
+require_once __DIR__ . '/inc/qaime_lib.php';
+qm_ensure($conn);
+$login = (string)($_SESSION['login'] ?? 'user');
+$isAdm = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
+$flash = null;
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) $flash = [false, 'Sessiya xətası, səhifəni yeniləyin.'];
+    elseif (!$isAdm) $flash = [false, 'Yalnız admin imzalaya bilər.'];
+    elseif (($_POST['action'] ?? '') === 'imza_hamisi') {
+        $n = 0;
+        foreach ((array)($_POST['ids'] ?? []) as $id) if (qm_sign($conn, (int)$id, $login)) $n++;
+        $flash = [$n > 0, $n > 0 ? $n . ' qaimə imzalandı.' : 'Seçilən qaimə tapılmadı və ya artıq imzalanıb.'];
+    }
+}
+
+$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, created_at FROM qaime WHERE imza_at IS NULL ORDER BY COALESCE(qaime_tarix, DATE(created_at)) ASC, id ASC LIMIT 200");
+$sum = 0.0; foreach ($pending as $p) $sum += (float)$p['cem'];
+
+axca_layout_start('İmzalanmalı işlər', 'imzalar');
+?>
+<h1 style="margin:0">İmzalanmalı işlər</h1>
+<p class="muted" style="font-size:13px;margin:6px 0 14px">Qaimələr anbara dərhal yazılıb. Aşağıdakılar admin imzasını gözləyir. Telegram-dan da imzalamaq olar: <code>/imza ID</code>.</p>
+<?php if ($flash): ?><div class="warn" style="margin-bottom:12px;<?= $flash[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h((string)$flash[1]) ?></div><?php endif; ?>
+
+<section class="card" style="margin-top:12px">
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <b>Gözləyən qaimələr: <?= count($pending) ?></b>
+    <span class="muted">Cəmi: <?= number_format($sum, 2, '.', ' ') ?> AZN</span>
+  </div>
+  <?php if (!$pending): ?>
+    <p class="muted" style="margin-top:10px">Bütün qaimələr imzalanıb.</p>
+  <?php else: ?>
+  <form method="post" id="imzaForm" style="margin-top:10px">
+    <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="imza_hamisi">
+    <div class="scroll"><table class="rt"><thead><tr><th><input type="checkbox" onclick="document.querySelectorAll('.imzaCb').forEach(c=>c.checked=this.checked)"></th><th>ID</th><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th></tr></thead><tbody>
+    <?php foreach ($pending as $p): ?>
+      <tr>
+        <td><input type="checkbox" class="imzaCb" name="ids[]" value="<?= (int)$p['id'] ?>"></td>
+        <td><?= (int)$p['id'] ?></td>
+        <td><?= axca_h((string)($p['qaime_tarix'] ?: substr((string)$p['created_at'], 0, 10))) ?></td>
+        <td><?= trim((string)$p['tedarikci']) !== '' ? axca_h((string)$p['tedarikci']) : '<span class="muted">—</span>' ?></td>
+        <td class="n"><?= $p['cem'] !== null ? number_format((float)$p['cem'], 2, '.', ' ') : '—' ?></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
+    <?php if ($isAdm): ?><button class="btn" type="submit" style="margin-top:10px">✍ Seçilənləri imzala</button><?php endif; ?>
+  </form>
+  <?php endif; ?>
+</section>
+<?php axca_layout_end(); ?>

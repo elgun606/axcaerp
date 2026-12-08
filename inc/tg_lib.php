@@ -38,7 +38,8 @@ function tg_qaime_foto(mysqli $c, string $by, array $photos): string {
     if (empty($r['ok'])) return 'Qaimə qeyd olunmadı.';
     $txt = 'Qaimə qeyd olundu: ' . (int)$r['n'] . ' sətir anbara yazıldı. ' . (string)($r['wa']['msg'] ?? '');
     if (!empty($r['notes'])) $txt .= ' Diqqət: ' . implode('; ', $r['notes']);
-    return trim($txt) . ' Admin imzası gözləyir.';
+    $qid = (int)($r['qid'] ?? 0);
+    return trim($txt) . ($qid > 0 ? " Admin imzası gözləyir. İmzalamaq üçün: /imza $qid" : ' Admin imzası gözləyir.');
 }
 
 /** AI ilə qaimə oxumaq açıqdır? Varsayılan: bəli. config.local.php-də TG_QAIME_OCR=false yazsanız söndürülür. */
@@ -83,6 +84,8 @@ function tg_shortcuts(): array {
         '/yardim'  => ['Bu siyahı', null],
         '/ekran'   => ['Sex ekranına elan: /ekran MƏTN', null],
         '/band'    => ['Kənar band: /band MƏTN (sex ekranında qalır, işçi gedəndə toxunub silinir)', null],
+        '/imza'    => ['Qaiməni imzala: /imza ID', null],
+        '/imzalar' => ['İmzalanmalı qaimələrin siyahısı', null],
         '/temiz'   => ['Söhbət tarixçəsini təmizlə', null],
     ];
 }
@@ -105,6 +108,18 @@ function tg_handle(mysqli $c, int $uid, string $text): string {
         if ($cmd === '/ekran') {
             if ($arg === '') return 'Format: /ekran MƏTN (sex ekranında kart və səslə elan olunacaq).';
             return sx_announce($c, $uid, $arg) > 0 ? 'Sex ekranına göndərildi: ' . mb_substr($arg, 0, 100) : 'Göndərilmədi.';
+        }
+        if ($cmd === '/imza') {
+            if ($arg === '' || !ctype_digit($arg)) return 'Format: /imza QAİMƏ_ID (siyahı üçün /imzalar).';
+            return qm_sign($c, (int)$arg, 'telegram-admin') ? "Qaimə #$arg imzalandı." : "Qaimə #$arg tapılmadı və ya artıq imzalanıb.";
+        }
+        if ($cmd === '/imzalar') {
+            qm_ensure($c);
+            $rows = d_rows($c, 'SELECT id, tedarikci, cem FROM qaime WHERE imza_at IS NULL ORDER BY id ASC LIMIT 30');
+            if (!$rows) return 'İmzalanmalı qaimə yoxdur.';
+            $out = "İmzalanmalı qaimələr (" . count($rows) . "):\n";
+            foreach ($rows as $r) $out .= '#' . $r['id'] . ' — ' . ((string)$r['tedarikci'] !== '' ? $r['tedarikci'] : '—') . ' — ' . number_format((float)$r['cem'], 2, '.', ' ') . " AZN\n";
+            return $out . "\nİmzalamaq üçün: /imza ID";
         }
         if ($cmd === '/temiz') { $c->query("DELETE FROM asist_msg WHERE user_id=$uid"); return 'Söhbət təmizləndi.'; }
         if (isset($sc[$cmd])) {
