@@ -48,7 +48,7 @@ function axca_menu(): array {
             ['surucu_haqq', 'surucu_haqq.php', 'Sürücü haqq hesabatı', 'bi-cash-stack'],
             ['xerite', 'xerite.php', 'Sifarişlər xəritədə', 'bi-geo-alt'],
             ['qaime', 'qaime.php', 'Şəkilli qaimə', 'bi-receipt'],
-            ['tedaruk', 'tedaruk_hesab.php', 'Tədarükçü haqq hesabı', 'bi-journal-check'],
+            ['kenar_musteri', 'kenar_musteri.php', 'Kənar iş hesabı (müştəri)', 'bi-journal-check'],
             ['isci_hes',   'isci_maas_admin.php', 'İşçi Hesabatı',     'bi-clipboard-data'],
             ['maas',       'maas.php', 'İşçi Maaşları (yeni)', 'bi-cash-coin'],
             ['giris',      'davamiyyet.php', 'Giriş-Çıxış',       'bi-clock-history'],
