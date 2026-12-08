@@ -94,6 +94,11 @@ function cu_all(mysqli $c, string $only = ''): array {
         if ((string)$o['tarix'] > $x['son']) $x['son'] = (string)$o['tarix'];
         $x['orders'][] = $o; unset($x);
     }
+    foreach (d_rows($c, 'SELECT tel9, ad FROM musteri_profil') as $p) {
+        $pk = (string)$p['tel9'];
+        if ($pk === '' || ($only !== '' && $pk !== $only) || isset($by[$pk])) continue;
+        $by[$pk] = ['tel9' => $pk, 'ad' => (string)($p['ad'] ?? ''), 'telefon' => '', 'say' => 0, 'tot' => 0.0, 'paid' => 0.0, 'ilk' => '', 'son' => '', 'orders' => []];
+    }
     $adj = d_map($c, 'SELECT tel9, SUM(say) AS s FROM musteri_ball GROUP BY tel9');
     $prof = []; foreach (d_rows($c, 'SELECT * FROM musteri_profil') as $p) $prof[$p['tel9']] = $p;
     foreach ($by as $k => &$x) {

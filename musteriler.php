@@ -5,6 +5,17 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'yeni') {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) { $_SESSION['mu_list_flash'] = [false, 'Sessiya yenilənib.']; header('Location: musteriler.php'); exit; }
+    $tel9 = cu_key((string)($_POST['telefon'] ?? ''));
+    $ad = mb_substr(trim((string)($_POST['ad'] ?? '')), 0, 160);
+    if (strlen($tel9) !== 9 || !ctype_digit($tel9)) { $_SESSION['mu_list_flash'] = [false, 'Telefonu düzgün yazın (ən azı 9 rəqəm).']; header('Location: musteriler.php'); exit; }
+    cu_ensure($conn);
+    $st = $conn->prepare('INSERT INTO musteri_profil (tel9, ad, created_at) VALUES (?,?,NOW()) ON DUPLICATE KEY UPDATE ad = IF(ad IS NULL OR ad = "", VALUES(ad), ad)');
+    $st->bind_param('ss', $tel9, $ad); $st->execute(); $st->close();
+    header('Location: musteri.php?k=' . $tel9); exit;
+}
+$listFlash = $_SESSION['mu_list_flash'] ?? null; unset($_SESSION['mu_list_flash']);
 $all = cu_all($conn); $tiers = cu_tiers($conn);
 $q = trim((string)($_GET['q'] ?? '')); $tf = (int)($_GET['s'] ?? 0); $sort = in_array(($_GET['o'] ?? ''), ['say', 'tot', 'son', 'borc', 'ball'], true) ? (string)$_GET['o'] : 'son';
 $cnt = []; foreach ($all as $x) $cnt[(int)$x['seviye']['id']] = ($cnt[(int)$x['seviye']['id']] ?? 0) + 1;
@@ -35,6 +46,14 @@ axca_layout_start('Müştərilər', 'musteriler');
 <form method="get" class="card filterbar"><input type="search" name="q" value="<?= axca_h($q) ?>" placeholder="Ad və ya telefon…" class="grow"><?php if ($tf): ?><input type="hidden" name="s" value="<?= $tf ?>"><?php endif; ?>
   <select name="o" onchange="this.form.submit()" aria-label="Sıralama"><?php foreach (['son' => 'Son sifarişə görə', 'say' => 'Sifariş sayına görə', 'tot' => 'Məbləğə görə', 'borc' => 'Borca görə', 'ball' => 'Ballara görə'] as $k => $l): ?><option value="<?= $k ?>" <?= $sort === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select>
   <button class="btn" type="submit">Axtar</button></form>
+<form method="post" class="card" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:10px">
+  <input type="hidden" name="do" value="yeni"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>">
+  <b style="width:100%">Yeni / köhnə müştəri əlavə et</b>
+  <label>Ad, soyad<input class="inp" name="ad" placeholder="Məs: Əli Məmmədov"></label>
+  <label>Telefon *<input class="inp" name="telefon" required inputmode="tel" placeholder="050 123 45 67"></label>
+  <button class="btn" type="submit">Əlavə et və aç</button>
+  <?php if ($listFlash): ?><span style="color:<?= $listFlash[0] ? '#16a34a' : '#dc2626' ?>"><?= axca_h($listFlash[1]) ?></span><?php endif; ?>
+</form>
 <div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Müştəri</th><th>Səviyyə</th><th class="n">Sifariş</th><th class="n">Cəmi məbləğ</th><th class="n">Ödənilən</th><th class="n">Qalıq</th><th class="n">Ballar</th><th>İlk / son sifariş</th></tr></thead><tbody>
 <?php foreach ($rows as $x): $t = $x['seviye']; ?>
 <tr class="clickable" onclick="location.href='musteri.php?k=<?= axca_h($x['tel9']) ?>'">

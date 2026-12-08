@@ -5,6 +5,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
+require_once __DIR__ . '/inc/kenar_musteri_ui.php';
 $k = preg_replace('/\D/', '', (string)($_GET['k'] ?? ($_POST['k'] ?? '')));
 $all = cu_all($conn, $k); $x = $all[$k] ?? null;
 if (!$x) { http_response_code(404); axca_layout_start('Müştəri tapılmadı', 'musteriler'); echo '<div class="card">Müştəri tapılmadı. <a href="musteriler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
@@ -26,6 +27,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $a = mb_substr(trim((string)($_POST['aciqlama'] ?? '')), 0, 255); $oid = (int)($_POST['sifaris_id'] ?? 0);
         if ($a === '') $res = [false, 'Hədiyyənin adını yazın.'];
         else { $st = $conn->prepare('INSERT INTO musteri_hediyye (tel9, aciqlama, sifaris_id, user_login, created_at) VALUES (?,?,?,?,NOW())'); $st->bind_param('ssis', $k, $a, $oid, $login); $st->execute(); $st->close(); $res = [true, 'Hədiyyə qeyd olundu.']; }
+    } elseif ($do === 'km') {
+        $res = km_act($conn, 'tel:' . $k, trim((string)($x['ad'] ?? '')), (string)($_POST['act'] ?? ''), $_POST, $login);
     } elseif ($do === 'mesaj') {
         $id = cu_msg_add($conn, $k, 'biz', (string)($_POST['metn'] ?? ''), (int)($_POST['sifaris_id'] ?? 0), $login); $res = $id ? [true, 'Mesaj göndərildi (müştəri öz hesabında görəcək).'] : [false, 'Mesaj boşdur.'];
     }
@@ -106,6 +109,7 @@ axca_layout_start('Müştəri: ' . ($x['ad'] ?: $x['telefon']), 'musteriler');
   <?php foreach (array_reverse($msgs) as $m): ?><div style="margin-top:8px;font-size:13px;padding:6px 10px;border-radius:10px;background:<?= $m['kim'] === 'biz' ? '#e0efff' : '#f1f5f9' ?>"><b><?= $m['kim'] === 'biz' ? 'Biz' : 'Müştəri' ?></b> <small class="muted"><?= axca_h(substr((string)$m['created_at'], 0, 16)) ?></small><br><?= nl2br(axca_h($m['metn'])) ?></div><?php endforeach; ?></form>
 </div>
 
+<?php km_block($conn, 'tel:' . $k, trim((string)($x['ad'] ?? '')), $k, 'musteri.php?k=' . $k . '#vasiteci', null); ?>
 <section class="card" style="margin-top:12px;padding:0"><h3 style="margin:14px">Bütün sifarişlər (<?= (int)$x['say'] ?>)</h3><div class="scroll"><table class="rt"><thead><tr><th>Kod</th><th>Tarix</th><th>Sifariş</th><th>Status</th><th class="n">Məbləğ</th><th class="n">Ödənilən</th><th class="n">Qalıq</th></tr></thead><tbody>
 <?php foreach ($x['orders'] as $o): $lf = max(0, (float)$o['tot'] - (float)$o['paid']); ?>
 <tr class="clickable" onclick="location.href='sifaris_bax.php?id=<?= (int)$o['id'] ?>'"><td data-l="Kod"><a href="sifaris_bax.php?id=<?= (int)$o['id'] ?>"><b><?= axca_h($o['kod']) ?></b></a></td><td data-l="Tarix"><?= axca_h(substr((string)$o['tarix'], 0, 10)) ?></td><td data-l="Sifariş"><?= axca_h($o['ad'] !== '' ? $o['ad'] : '—') ?></td><td data-l="Status"><?= o_pill($o['st'], $stMap) ?></td>
