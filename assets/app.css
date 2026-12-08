@@ -54,10 +54,10 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:8px}
 .sidebar{width:var(--sidebar-w);height:100vh;background:#1e293b;color:#cbd5e1;position:fixed;top:0;left:0;z-index:1000;transition:transform .3s ease;overflow-y:auto;padding-bottom:20px}
 .sidebar-header{height:var(--header-h);display:flex;align-items:center;padding:0 20px;background:#0f172a;font-size:18px;font-weight:700;color:#fff;border-bottom:1px solid #334155}
 .sidebar-header i{color:#3b82f6;margin-right:8px}
-.nav-category{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#64748b;padding:15px 20px 5px;font-weight:700}
-.sidebar a,.sidebar .soon{display:flex;align-items:center;gap:10px;padding:10px 20px;color:#cbd5e1;text-decoration:none;font-size:14px;transition:.2s;border-left:3px solid transparent}
+.nav-category{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#64748b;padding:15px 20px 5px;font-weight:700}
+.sidebar a,.sidebar .soon{display:flex;align-items:center;gap:10px;padding:10px 20px;color:#cbd5e1;text-decoration:none;font-size:11px;transition:.2s;border-left:3px solid transparent}
 .sidebar a:hover,.sidebar a.active{background:#334155;color:#fff;border-left-color:#3b82f6}
-.sidebar i{font-size:16px;width:20px;text-align:center}
+.sidebar i{font-size:12px;width:20px;text-align:center}
 .sidebar .soon{color:#64748b;cursor:default}
 .sidebar .soon em{margin-left:auto;font-style:normal;font-size:10px;background:#334155;color:#94a3b8;padding:2px 7px;border-radius:999px}
 .main{margin-left:var(--sidebar-w);padding:20px;min-height:100vh}
