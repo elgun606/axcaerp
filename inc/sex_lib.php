@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/dash_lib.php';
 /**
  * inc/sex_lib.php - Sex ekranı: sexdəki ümumi monitorda "İşçi X → Y masasına yaxınlaş" çağırışları (yazı + səslə elan).
  * Köməkçi təyin olunanda avtomatik yaranır; asistent ilə də əl ilə çağırmaq olar (isci_cagir).
@@ -36,11 +37,12 @@ function sx_call(mysqli $c, int $userId, int $stationId, int $taskId, string $ti
 }
 
 /** Admin elanı (Telegram /ekran): sex ekranında kart və səs kimi çıxır. */
-function sx_announce(mysqli $c, int $by, string $metn): int {
+function sx_announce(mysqli $c, int $by, string $metn, string $tip = 'mesaj'): int {
     if (!sx_ensure($c)) return 0;
     $metn = mb_substr(trim($metn), 0, 250); if ($metn === '') return 0;
-    $st = $c->prepare("INSERT INTO sex_cagiris (user_id, stansiya_id, tapshiriq_id, tip, metn, created_by, created_at) VALUES (?,0,0,'mesaj',?,?,NOW())");
-    $st->bind_param('isi', $by, $metn, $by); $st->execute(); $id = (int)$st->insert_id; $st->close(); return $id;
+    if (!in_array($tip, ['mesaj', 'band'], true)) $tip = 'mesaj';
+    $st = $c->prepare("INSERT INTO sex_cagiris (user_id, stansiya_id, tapshiriq_id, tip, metn, created_by, created_at) VALUES (?,0,0,?,?,?,NOW())");
+    $st->bind_param('issi', $by, $tip, $metn, $by); $st->execute(); $id = (int)$st->insert_id; $st->close(); return $id;
 }
 
 function sx_ack(mysqli $c, int $id): void { if (sx_ensure($c)) $c->query("UPDATE sex_cagiris SET ack_at=NOW() WHERE id=$id AND ack_at IS NULL"); }
@@ -50,10 +52,11 @@ function sx_active(mysqli $c): array {
     if (!sx_ensure($c)) return [];
     $rows = d_rows($c, "SELECT g.id, g.user_id, g.stansiya_id, g.tapshiriq_id, g.tip, g.metn, g.created_at, u.login AS ad0, s.ad AS masa, t.ad AS is_ad, o.sifaris_id AS kod
         FROM sex_cagiris g LEFT JOIN users u ON u.id=g.user_id LEFT JOIN stansiyalar s ON s.id=g.stansiya_id LEFT JOIN sifaris_tapshiriq t ON t.id=g.tapshiriq_id LEFT JOIN sifarisler o ON o.id=t.sifaris_id
-        WHERE g.ack_at IS NULL AND g.created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE) AND (g.tapshiriq_id=0 OR t.status IS NULL OR t.status<>'bitdi') ORDER BY g.id DESC LIMIT 12");
+        WHERE g.ack_at IS NULL AND (g.tip='band' OR g.created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)) AND (g.tapshiriq_id=0 OR t.status IS NULL OR t.status<>'bitdi') ORDER BY g.id DESC LIMIT 12");
     $nm = usr_names($c);
     foreach ($rows as &$r) { $r['ad'] = (string)($nm[(int)$r['user_id']] ?? $r['ad0'] ?? '?'); $r['masa'] = (string)($r['masa'] ?? ''); $r['say'] = sx_say($r['ad'], $r['masa']);
-        if ($r['tip'] === 'mesaj') { $r['ad'] = 'Elan'; $r['say'] = (string)$r['metn']; } }
+        if ($r['tip'] === 'mesaj') { $r['ad'] = 'Elan'; $r['say'] = (string)$r['metn']; }
+        if ($r['tip'] === 'band') { $r['ad'] = 'Kənar band'; $r['say'] = (string)$r['metn']; } }
     return $rows;
 }
 
@@ -73,4 +76,17 @@ function usr_pretty(string $login): string {
     if ($k !== '' && isset($dict[$k])) return $dict[$k];
     if ($l === '' || preg_match('/\d|[\s._@-]/', $l)) return $l;
     return mb_strtoupper(mb_substr($l, 0, 1), 'UTF-8') . mb_substr($l, 1);
+}
+
+/** Sex ekranı paneli: bu gün verilməli və gecikən sifarişlər (sifaris_eta üzrə, təhvil verilməmiş). */
+function sx_board(mysqli $c): array {
+    $out = ['today' => [], 'late' => []];
+    if (!d_table($c, 'sifaris_eta')) return $out;
+    $kod = d_col($c, 'sifarisler', 'sifaris_id') ? 's.sifaris_id' : 's.id';
+    $fin = d_col($c, 'sifarisler', 'status_slug') ? " AND COALESCE(s.status_slug,'') <> 'catdirildi'" : '';
+    foreach (d_rows($c, "SELECT s.musteri_adi, $kod AS kod, DATEDIFF(CURDATE(), e.hazir_tarix) AS gun FROM sifaris_eta e JOIN sifarisler s ON s.id = e.sifaris_id WHERE e.hazir_tarix <= CURDATE()$fin ORDER BY e.hazir_tarix ASC LIMIT 80") as $r) {
+        $it = ['ad' => (string)($r['musteri_adi'] ?: '—'), 'kod' => (string)$r['kod'], 'gun' => (int)$r['gun']];
+        if ((int)$r['gun'] === 0) $out['today'][] = $it; else $out['late'][] = $it;
+    }
+    return $out;
 }

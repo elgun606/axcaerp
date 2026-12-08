@@ -19,6 +19,7 @@ if (isset($_GET['poll'])) {
     echo json_encode(['calls' => array_map(fn($r) => ['id' => (int)$r['id'], 'ad' => $r['ad'], 'masa' => $r['masa'], 'say' => $r['say'], 'is' => (string)($r['is_ad'] ?? ''), 'kod' => (string)($r['kod'] ?? ''), 'tip' => $r['tip'], 'metn' => $r['metn'], 'vaxt' => substr((string)$r['created_at'], 11, 5)], sx_active($conn))], JSON_UNESCAPED_UNICODE);
     exit;
 }
+if (isset($_GET['board'])) { header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode(sx_board($conn), JSON_UNESCAPED_UNICODE); exit; }
 if (isset($_GET['rank'])) { header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode(rt_board($conn), JSON_UNESCAPED_UNICODE); exit; }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ack'])) { sx_ack($conn, (int)$_POST['ack']); header('Content-Type: application/json'); echo '{"ok":true}'; exit; }
 ?><!DOCTYPE html>
@@ -52,13 +53,13 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 function pick(){const v=speechSynthesis.getVoices();voice=v.find(x=>/^az/i.test(x.lang))||v.find(x=>/^tr/i.test(x.lang))||null;lang=voice?voice.lang:'az-AZ'}
 if('speechSynthesis' in window){pick();speechSynthesis.onvoiceschanged=pick}
 function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[880,1175,880].forEach((f,i)=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=f;o.type='sine';o.connect(g);g.connect(a.destination);const t=a.currentTime+i*.22;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.start(t);o.stop(t+.22)})}catch(e){}}
-function phrase(c){if(c.tip==='mesaj')return c.metn;const tr=/^tr/i.test(lang),m=(c.masa||'').replace(/\s*masas[ıi]\s*$/i,'').trim(),n=c.ad.charAt(0).toUpperCase()+c.ad.slice(1),t=(c.is||'').trim();let p;if(tr)p=m?n+', '+m+' masasına yaklaşın.':n+', lütfen yaklaşın.';else p=m?n+', '+m+' masasına yaxınlaş.':n+', yaxınlaşın.';if(t)p+=(tr?' Görev: ':' Tapşırıq: ')+t+'.';return p}
+function phrase(c){if(c.tip==='mesaj'||c.tip==='band')return c.metn;const tr=/^tr/i.test(lang),m=(c.masa||'').replace(/\s*masas[ıi]\s*$/i,'').trim(),n=c.ad.charAt(0).toUpperCase()+c.ad.slice(1),t=(c.is||'').trim();let p;if(tr)p=m?n+', '+m+' masasına yaklaşın.':n+', lütfen yaklaşın.';else p=m?n+', '+m+' masasına yaxınlaş.':n+', yaxınlaşın.';if(t)p+=(tr?' Görev: ':' Tapşırıq: ')+t+'.';return p}
 function speak(t,rep){if(!sound)return;beep();if(!('speechSynthesis' in window))return;setTimeout(()=>{for(let i=0;i<(rep||1);i++){const u=new SpeechSynthesisUtterance(t);u.lang=lang;if(voice)u.voice=voice;u.rate=.92;u.volume=1;speechSynthesis.speak(u)}},800)}
 function unlock(){sound=true;$('#veil').style.display='none';$('#snd').className='on';$('#snd').textContent='🔊';speak(/^tr/i.test(lang)?'Atölye ekranı hazır':'Sex ekranı hazırdır',1)}
 const $=s=>document.querySelector(s);$('#go').onclick=unlock;$('#snd').onclick=()=>{if(sound){sound=false;speechSynthesis.cancel();$('#snd').className='';$('#snd').textContent='🔇'}else unlock()};
 function clock(){const d=new Date();$('#clk').textContent=d.toLocaleTimeString('az',{hour:'2-digit',minute:'2-digit'})}clock();setInterval(clock,15000);
 function render(calls){const m=$('#m');if(!calls.length){m.innerHTML='';return}
- m.innerHTML=calls.map(c=>'<div class="call" data-id="'+c.id+'"><div><div class="nm">'+esc(c.ad)+'</div></div><div class="arr">→</div><div><div class="ms">'+esc(c.masa||'Sex')+'</div><div class="sub">'+esc(c.is?c.is+(c.kod?' · sifariş '+c.kod:''):c.metn)+'</div></div><div class="tm">'+esc(c.vaxt)+'<b>toxunun: gəldi</b></div></div>').join('');
+ m.innerHTML=calls.map(c=>'<div class="call" data-id="'+c.id+'"><div><div class="nm">'+esc(c.ad)+'</div></div><div class="arr">→</div><div><div class="ms">'+esc(c.masa||'Sex')+'</div><div class="sub">'+esc(c.is?c.is+(c.kod?' · sifariş '+c.kod:''):c.metn)+'</div></div><div class="tm">'+esc(c.vaxt)+'<b>toxunun: '+(c.tip==='band'?'getdi':'gəldi')+'</b></div></div>').join('');
  m.querySelectorAll('.call').forEach(e=>e.onclick=async()=>{const fd=new FormData();fd.append('k',KEY);fd.append('ack',e.dataset.id);await fetch('sex_ekran.php',{method:'POST',body:fd});poll()})}
 let Q=[],busy=false;
 /* Elanlar (tip mesaj) növbənin BAŞINA düşür və 3 dəfə oxunur; digər çağırışlar onlar bitənə qədər gözləyir. */
@@ -70,8 +71,20 @@ async function poll(){try{const r=await fetch('sex_ekran.php?poll=1&k='+encodeUR
   j.calls.forEach(c=>{const s=seen[c.id];if(!s){seen[c.id]={t:now,n:1};if(c.tip==='mesaj'){enqueue(phrase(c),3);setTimeout(()=>ackQuiet(c.id),45000)}else enqueue(phrase(c),1)}else if(sound&&!Q.length&&!busy&&c.tip!=='mesaj'&&now-s.t>(s.n===1?20000:60000)){s.t=now;s.n++;enqueue(phrase(c),1)}});
   Object.keys(seen).forEach(k=>{if(!j.calls.find(c=>String(c.id)===k))delete seen[k]});render(j.calls)}catch(e){}}
 const MON=['','Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
-function board(b){const e=$('#bd');if(!b.rows.length){e.style.display='none';return}e.style.display='flex';
- e.innerHTML='<h2>'+MON[+b.ym.slice(5)].toLocaleUpperCase('az-AZ')+' REYTİNQİ · 100 BAL</h2>'+b.rows.map((r,i)=>'<div class="rw'+(i===0?' top':'')+'"><span class="no">'+(i+1)+'</span><span class="nm3">'+esc(r.ad.toLocaleUpperCase('az-AZ'))+(i===0?' 🏆':'')+'</span><span class="tr"><i style="width:'+Math.max(2,Math.min(100,r.cem))+'%"></i></span><span class="sc">'+Math.round(r.cem)+'</span></div>').join('')}
-async function rank(){try{const r=await fetch('sex_ekran.php?rank=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(r.ok)board(await r.json())}catch(e){}}
-poll();setInterval(poll,3000);rank();setInterval(rank,300000);
+let RK=null,BD=null,panels=[],cur=-1;
+function rowsRank(){return RK.rows.map((r,i)=>'<div class="rw'+(i===0?' top':'')+'"><span class="no">'+(i+1)+'</span><span class="nm3">'+esc(r.ad.toLocaleUpperCase('az-AZ'))+(i===0?' 🏆':'')+'</span><span class="tr"><i style="width:'+Math.max(2,Math.min(100,r.cem))+'%"></i></span><span class="sc">'+Math.round(r.cem)+'</span></div>').join('')}
+function rowsDue(list,late){return list.map(o=>'<div class="rw"><span class="nm3">'+esc(o.ad)+'</span><span class="sc" style="width:auto;color:'+(late?'#fca5a5':'#7dd3fc')+'">'+esc(o.kod)+(late?' · '+o.gun+' gün gecikib':'')+'</span></div>').join('')}
+function buildPanels(){panels=[];
+ if(RK&&RK.rows.length)panels.push({t:MON[+RK.ym.slice(5)].toLocaleUpperCase('az-AZ')+' USTALAR REYTİNQİ · 100 BAL',h:rowsRank()});
+ if(BD){
+  panels.push({t:'BU GÜN VERİLMƏLİ SİFARİŞLƏR · '+BD.today.length,h:BD.today.length?rowsDue(BD.today,false):'<div class="rw"><span class="nm3" style="color:#64748b">Bu gün verilməli sifariş yoxdur</span></div>'});
+  panels.push({t:'GECİKƏN SİFARİŞLƏR · '+BD.late.length,h:BD.late.length?rowsDue(BD.late,true):'<div class="rw"><span class="nm3" style="color:#64748b">Gecikən sifariş yoxdur</span></div>'});
+ }}
+/* Panellər növbə ilə dəyişir (reklam kimi). adv=true növbəti panelə keçir, false yalnız məlumatı yeniləyir. */
+function showPanel(adv){buildPanels();const e=$('#bd');if(!panels.length){e.style.display='none';return}
+ if(adv||cur<0||cur>=panels.length)cur=(cur+1)%panels.length;
+ if(cur>=panels.length)cur=0;const p=panels[cur];e.style.display='flex';e.innerHTML='<h2>'+p.t+'</h2>'+p.h}
+async function rank(){try{const r=await fetch('sex_ekran.php?rank=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(r.ok){RK=await r.json();showPanel(false)}}catch(e){}}
+async function due(){try{const r=await fetch('sex_ekran.php?board=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(r.ok){BD=await r.json();showPanel(false)}}catch(e){}}
+poll();setInterval(poll,3000);rank();due();setInterval(rank,300000);setInterval(due,60000);setInterval(()=>showPanel(true),12000);
 </script></body></html>

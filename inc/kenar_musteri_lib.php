@@ -10,6 +10,7 @@
  * Müştəri açarı: telefonun son 9 rəqəmi, telefon yoxdursa ada görə.
  */
 require_once __DIR__ . '/kenar_lib.php';
+require_once __DIR__ . '/satis_lib.php';
 
 function km_ensure(mysqli $c): void {
     static $done = false; if ($done) return;
@@ -45,7 +46,7 @@ function km_set_order(mysqli $c, int $sid, bool $vasiteci, float $price): bool {
 function km_blank(string $key, string $ad, string $tel): array {
     return ['key' => $key, 'ad' => $ad, 'tel' => $tel, 'orders' => [],
         'is' => 0.0, 'vas' => 0.0, 'eksik' => 0, 'pend_is' => 0.0, 'pend_vas' => 0.0,
-        'odenen' => 0.0, 'vas_odenen' => 0.0, 'adj' => 0.0];
+        'odenen' => 0.0, 'odenen_auto' => 0.0, 'vas_odenen' => 0.0, 'adj' => 0.0];
 }
 
 /** Göstəricilərin hesablanması (qal, tahsil, ödənilə bilən, mənfəət). */
@@ -76,8 +77,17 @@ function km_customers(mysqli $c): array {
             'qiymet' => $r['qiymet'] !== null ? (float)$r['qiymet'] : null, 'acc' => $r['qebul_at'] !== null];
         if ($r['qebul_at'] !== null) $ords[$sid]['acc'] = true;
     }
+    /* Sifariş ödənişləri (satış ödənişləri) avtomatik müştərinin tahsilatına düşür. */
+    $autoBy = [];
+    $pc = st_pc($c);
+    if ($pc['ok'] && $ords) {
+        $in = implode(',', array_map('intval', array_keys($ords)));
+        foreach (d_rows($c, "SELECT satis_id, SUM(`{$pc['am']}`) m FROM satis_odenisleri WHERE satis_type='sifaris' AND satis_id IN ($in){$pc['del']} GROUP BY satis_id") as $r) $autoBy[(int)$r['satis_id']] = (float)$r['m'];
+    }
     foreach ($ords as $o) {
         $cu = $cus[$o['key']] ?? km_blank($o['key'], $o['ad'], $o['tel']);
+        $auto = (float)($autoBy[(int)$o['sid']] ?? 0);
+        $cu['odenen'] += $auto; $cu['odenen_auto'] += $auto;
         if ($cu['ad'] === '') $cu['ad'] = $o['ad'];
         if ($cu['tel'] === '') $cu['tel'] = $o['tel'];
         $vasAcc = 0.0; $vasPend = 0.0;

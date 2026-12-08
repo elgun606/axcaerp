@@ -37,6 +37,7 @@ function tg_shortcuts(): array {
         '/geri'    => ['Son əməliyyatı geri al', 'Son əməliyyatımı geri al (asist_log üzrə ən son geri alına bilən əməliyyat).'],
         '/yardim'  => ['Bu siyahı', null],
         '/ekran'   => ['Sex ekranına elan: /ekran MƏTN', null],
+        '/band'    => ['Kənar band: /band MƏTN (sex ekranında qalır, işçi gedəndə toxunub silinir)', null],
         '/temiz'   => ['Söhbət tarixçəsini təmizlə', null],
     ];
 }
@@ -51,6 +52,10 @@ function tg_handle(mysqli $c, int $uid, string $text): string {
         if ($cmd === '/yardim' || $cmd === '/start') {
             $out = "Qısayollar:\n"; foreach ($sc as $k => [$d]) $out .= "$k — $d\n";
             return $out . "\nQalan mesajları adi dildə yazın, məsələn: «Gülər 50 AZN verdi».";
+        }
+        if ($cmd === '/band') {
+            if ($arg === '') return 'Format: /band MƏTN (məs: /band İsmixan kənar band köməyə get).';
+            return sx_announce($c, $uid, $arg, 'band') > 0 ? 'Kənar band sex ekranına göndərildi: ' . mb_substr($arg, 0, 100) : 'Göndərilmədi.';
         }
         if ($cmd === '/ekran') {
             if ($arg === '') return 'Format: /ekran MƏTN (sex ekranında kart və səslə elan olunacaq).';

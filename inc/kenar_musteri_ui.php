@@ -22,7 +22,7 @@ function km_block(mysqli $c, string $key, string $ad, string $tel, string $postU
   <?php if ($flash): ?><div style="border-left:4px solid <?= $flash[0] ? '#16a34a' : '#dc2626' ?>;padding:6px 10px;margin-bottom:10px"><?= axca_h($flash[1]) ?></div><?php endif; ?>
   <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px">
     <div><div class="muted">Müştərinin borcu</div><b class="<?= $cu['qal'] > 0.005 ? 'msg-err' : '' ?>"><?= $f($cu['qal']) ?> AZN</b></div>
-    <div><div class="muted">Tahsil olunub</div><b><?= $f($cu['odenen']) ?> AZN</b></div>
+    <div><div class="muted">Tahsil olunub</div><b><?= $f($cu['odenen']) ?> AZN</b><div class="muted" style="font-size:12px">avtomatik <?= $f($cu['odenen_auto']) ?> · əl ilə <?= $f($cu['odenen'] - $cu['odenen_auto']) ?></div></div>
     <div><div class="muted">Vasitəçiyə ödənilə bilən</div><b><?= $f($cu['odenile_bilen']) ?> AZN</b></div>
     <div><div class="muted">Vasitəçiyə ödənilib</div><b><?= $f($cu['vas_odenen']) ?> AZN</b></div>
     <div><div class="muted">Gözlənilən mənfəət</div><b><?= $cu['eksik'] > 0 ? '—' : $f($cu['menf']) . ' AZN' ?></b></div>
