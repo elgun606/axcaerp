@@ -2,6 +2,7 @@
 /** telegram_webhook.php - Telegram bot webhook. Yalnız TG_ADMIN_CHAT_ID söhbəti cavab alır. Telegram çağırır (giriş tələb etmir, gizli başlıqla yoxlanır). */
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/tg_lib.php';
+require_once __DIR__ . '/inc/tg_baglanti_lib.php';
 @set_time_limit(120);
 $cfg = tg_cfg();
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { http_response_code(403); echo 'forbidden'; exit; }
@@ -11,7 +12,19 @@ $j = json_decode((string)file_get_contents('php://input'), true);
 $msg = $j['message'] ?? $j['edited_message'] ?? null;
 if (!is_array($msg)) { echo 'ok'; exit; }
 $chatId = (string)($msg['chat']['id'] ?? '');
-if ($cfg['chat'] === '' || $chatId !== $cfg['chat'] || $cfg['uid'] <= 0) { echo 'ok'; exit; } // başqasına cavab vermirik
+if ($cfg['chat'] === '' || $chatId !== $cfg['chat'] || $cfg['uid'] <= 0) {
+    // Admin olmayan söhbət: yalnız bağlama kodunu qəbul edirik, qalanına cavab vermirik
+    echo 'ok';
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    $text = trim((string)($msg['text'] ?? ''));
+    if ($chatId === '' || $text === '') exit;
+    $tgAd = trim((string)($msg['from']['first_name'] ?? '') . ' ' . (string)($msg['from']['last_name'] ?? ''));
+    $login = tgb_try_link($conn, $chatId, $text, $tgAd);
+    if ($login !== null) { tg_send($chatId, "Hesab bağlandı: $login. Bu söhbət artıq sizin hesabınıza aiddir."); exit; }
+    $u = tgb_user_by_chat($conn, $chatId);
+    if ($u !== null) tg_send($chatId, "Salam, {$u['login']}. Bu bot hələlik yalnız bildiriş üçündür.");
+    exit;
+}
 // Telegram cavabı gözləmir: 200-ü dərhal göndəririk, AI işi arxada gedir
 ignore_user_abort(true);
 echo 'ok';

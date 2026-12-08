@@ -62,6 +62,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             if (in_array($nn, ['admin', 'superadmin', 'usta'], true)) $err = 'Sistem rolunu silmək olmaz.';
             elseif ($held > 0) $err = 'Bu rolu hələ ' . $held . ' istifadəçi daşıyır. Əvvəl onları dəyişin.';
             else { us_role_delete($conn, $nn); us_back('Rol silindi: ' . $rn . ' (iş əmri şablonlarından da çıxarıldı).'); }
+        } elseif ($do === 'tg_kod') {
+            require_once __DIR__ . '/inc/tg_baglanti_lib.php';
+            $tid = (int)($_POST['id'] ?? 0);
+            if (!isset($users[$tid])) $err = 'İstifadəçi tapılmadı.';
+            else { $kod = tgb_kod_yarat($conn, $tid); us_back('Telegram kodu (' . $users[$tid]['login'] . '): ' . $kod . ' — işçi botla şəxsi söhbətində bu 6 rəqəmi 15 dəqiqə ərzində yazsın.'); }
+        } elseif ($do === 'tg_unlink') {
+            require_once __DIR__ . '/inc/tg_baglanti_lib.php';
+            $tid = (int)($_POST['id'] ?? 0);
+            if (!isset($users[$tid])) $err = 'İstifadəçi tapılmadı.';
+            else { tgb_unlink($conn, $tid); us_back('Telegram bağlantısı silindi: ' . $users[$tid]['login']); }
         } elseif ($do === 'save') {
             $id = (int)($_POST['id'] ?? 0);
             $login = trim((string)($_POST['login'] ?? ''));
@@ -143,6 +153,22 @@ axca_layout_start('İstifadəçilər', 'users');
 </div>
 <?php if ($ok): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($ok) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="warn" style="margin-top:12px;background:#fdecea;color:#7f1d1d;border-color:#f5b5b0"><?= axca_h($err) ?></div><?php endif; ?>
+
+<?php if ($editId > 0 && $f['login'] !== ''): require_once __DIR__ . '/inc/tg_baglanti_lib.php'; $tgAd = tgb_bagli_ad($conn, $editId); ?>
+<section class="card" style="margin-top:12px">
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><i class="bi bi-telegram"></i> <b>Telegram bağlantısı</b>
+    <span class="muted">— <?= $tgAd !== null ? 'bağlıdır (' . axca_h($tgAd) . ')' : 'bağlı deyil' ?></span></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="tg_kod"><input type="hidden" name="id" value="<?= (int)$editId ?>">
+      <button class="btn" type="submit"><i class="bi bi-key"></i> Kod yarat</button></form>
+    <?php if ($tgAd !== null): ?>
+    <form method="post" onsubmit="return confirm('Telegram bağlantısı silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="tg_unlink"><input type="hidden" name="id" value="<?= (int)$editId ?>">
+      <button class="btn danger" type="submit"><i class="bi bi-x-circle"></i> Bağlantını sil</button></form>
+    <?php endif; ?>
+  </div>
+  <div class="muted" style="font-size:13px;margin-top:8px">Kod yaradın, işçi botla şəxsi söhbətində həmin 6 rəqəmi yazsın. Kod 15 dəqiqə etibarlıdır.</div>
+</section>
+<?php endif; ?>
 
 <div class="grid" style="margin-top:12px">
   <div class="card kpi"><div class="l">Ümumi</div><div class="v"><?= count($list) ?></div></div>
