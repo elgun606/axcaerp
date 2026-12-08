@@ -41,13 +41,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$isAdm) $flash = [false, 'Yalnız admin imzalaya bilər.'];
         else $flash = qm_sign($conn, (int)($_POST['id'] ?? 0), $login) ? [true, 'İmzalandı, siyahıdan çıxarıldı.'] : [false, 'Artıq imzalanıb və ya tapılmadı.'];
     }
+    elseif (($_POST['action'] ?? '') === 'redd') {
+        if (!$isAdm) $flash = [false, 'Yalnız admin rədd edə bilər.'];
+        else $flash = qm_reject($conn, (int)($_POST['id'] ?? 0), $login) ? [true, 'Qaimə rədd edildi. Anbar miqdarlarını əl ilə düzəldin.'] : [false, 'Artıq işlənib və ya tapılmadı.'];
+    }
     elseif (($_POST['action'] ?? '') === 'odenis') {
         if (!$isAdm) $flash = [false, 'Yalnız admin ödəniş qeyd edə bilər.'];
         else $flash = qm_pay($conn, trim((string)($_POST['tedarikci'] ?? '')), round((float)str_replace(',', '.', (string)($_POST['mebleg'] ?? 0)), 2), mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 240), $login);
     }
 }
 
-$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, qeyd, created_at FROM qaime WHERE imza_at IS NULL ORDER BY id DESC LIMIT 50");
+$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, qeyd, created_at FROM qaime WHERE imza_at IS NULL AND redd_at IS NULL ORDER BY id DESC LIMIT 50");
 $son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, q.satirlar, q.wa_status, q.imza_at, q.imzalayan, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY COALESCE(q.qaime_tarix, DATE(q.created_at)) DESC, q.id DESC LIMIT 25');
 $sups = d_rows($conn, "SELECT DISTINCT tedarikci FROM qaime WHERE COALESCE(tedarikci,'') <> '' ORDER BY tedarikci");
 $f = fn($v) => number_format((float)$v, 2, '.', ' ');
@@ -71,7 +75,7 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
   <td><?= trim((string)$p['tedarikci']) !== '' ? axca_h((string)$p['tedarikci']) : '<span class="muted">—</span>' ?></td>
   <td class="n"><?= $p['cem'] !== null ? $f($p['cem']) : '—' ?></td>
   <td style="font-size:13px"><?= axca_h((string)($p['qeyd'] ?? '')) ?></td>
-  <td><?php if ($isAdm): ?><form method="post" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="imza"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn">✍ İmzala</button></form><?php else: ?><span class="muted">Admin imzalayır</span><?php endif; ?></td>
+  <td><?php if ($isAdm): ?><form method="post" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="imza"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn">✍ İmzala</button></form><form method="post" style="margin:0" onsubmit="return confirm('Bu qaimə rədd edilsin? Anbar miqdarları avtomatik geri alınmır.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="redd"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn danger">❌ Rədd et</button></form><?php else: ?><span class="muted">Admin imzalayır</span><?php endif; ?></td>
 </tr>
 <?php endforeach; if (!$pending): ?><tr><td colspan="5" class="muted" style="padding:12px">İmzalanmalı qaimə yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div></div>

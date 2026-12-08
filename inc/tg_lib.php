@@ -10,7 +10,7 @@ require_once __DIR__ . '/qaime_lib.php';
  * Admin Telegram-dan qaimə şəkli göndərəndə: şəkli yükləyir, oxuyur və qaiməni qeyd edir.
  * TG_QAIME_OCR=false olsa AI oxuma söndürülür (xərc yoxdur), admin qaiməni saytdan əl ilə yazır.
  */
-function tg_qaime_foto(mysqli $c, string $by, array $photos): string {
+function tg_qaime_foto(mysqli $c, string $by, array $photos, ?int &$qid = null): string {
     $cfg = tg_cfg(); if ($cfg['token'] === '') return 'Bot qurulmayıb.';
     if (!tg_qaime_ocr_on()) return 'Qaimə şəkli AI ilə oxunmur (TG_QAIME_OCR=false). Qaiməni saytdan əl ilə daxil edin.';
     $fid = (string)(end($photos)['file_id'] ?? ''); if ($fid === '') return 'Şəkil tapılmadı.';
@@ -35,11 +35,57 @@ function tg_qaime_foto(mysqli $c, string $by, array $photos): string {
     $res = qm_extract($root . $name, 'image/jpeg');
     if (!$res['ok']) return (string)$res['msg'];
     $r = qm_process($c, $cfg['uid'], $res['data'], 'uploads/qaime/' . $name, $by);
+    $qid = (int)($r['qid'] ?? 0);
     if (empty($r['ok'])) return 'Qaimə qeyd olunmadı.';
     $txt = 'Qaimə qeyd olundu: ' . (int)$r['n'] . ' sətir anbara yazıldı. ' . (string)($r['wa']['msg'] ?? '');
     if (!empty($r['notes'])) $txt .= ' Diqqət: ' . implode('; ', $r['notes']);
-    $qid = (int)($r['qid'] ?? 0);
-    return trim($txt) . ($qid > 0 ? " Admin imzası gözləyir. İmzalamaq üçün: /imza $qid" : ' Admin imzası gözləyir.');
+    return trim($txt) . ' Admin imzası gözləyir.';
+}
+
+/** Telegram API çağırışı (sendMessage, answerCallbackQuery və s.). Qaytarır: cavab massivi və ya null. */
+function tg_api(string $method, array $params): ?array {
+    $cfg = tg_cfg(); if ($cfg['token'] === '') return null;
+    $ch = curl_init('https://api.telegram.org/bot' . $cfg['token'] . '/' . $method);
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_POSTFIELDS => $params]);
+    $r = curl_exec($ch); curl_close($ch);
+    $j = is_string($r) ? json_decode($r, true) : null;
+    return is_array($j) ? $j : null;
+}
+
+/** Düymələri olan mesaj göndərir. $rows = [[['text'=>..,'callback_data'=>..], ...], ...] */
+function tg_send_kb(string $chatId, string $text, array $rows): void {
+    tg_api('sendMessage', ['chat_id' => $chatId, 'text' => mb_substr($text, 0, 4000), 'disable_web_page_preview' => 'true',
+        'reply_markup' => json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE)]);
+}
+
+/** Qaimə kartı: tez təsdiq və rədd düymələri ilə admin söhbətinə göndərilir. */
+function tg_qaime_karti(mysqli $c, string $chatId, int $qid): void {
+    qm_ensure($c);
+    $r = d_one($c, 'SELECT tedarikci, cem, qaime_tarix FROM qaime WHERE id = ' . (int)$qid);
+    if (!$r) return;
+    $txt = "🧾 Qaimə #$qid\n" . ((string)$r['tedarikci'] !== '' ? $r['tedarikci'] : 'Təchizatçı tapılmadı') . "\n"
+         . 'Cəmi: ' . number_format((float)$r['cem'], 2, '.', ' ') . ' AZN'
+         . "\nAnbara yazıldı. Təsdiq edin və ya rədd edin.";
+    tg_send_kb($chatId, $txt, [[
+        ['text' => '✅ Təsdiqlə', 'callback_data' => 'qt:' . $qid],
+        ['text' => '❌ Rədd et', 'callback_data' => 'qr:' . $qid],
+    ]]);
+}
+
+/** Düymə basılanda (callback_query). Yalnız admin söhbətindən qəbul olunur. */
+function tg_callback(mysqli $c, array $cq, string $adminChat): void {
+    $cbId = (string)($cq['id'] ?? '');
+    $chat = (string)($cq['message']['chat']['id'] ?? '');
+    $data = (string)($cq['data'] ?? '');
+    if ($chat !== $adminChat || !preg_match('/^(qt|qr):(\d+)$/', $data, $m)) { if ($cbId !== '') tg_api('answerCallbackQuery', ['callback_query_id' => $cbId]); return; }
+    $qid = (int)$m[2];
+    $msgId = (int)($cq['message']['message_id'] ?? 0);
+    if ($m[1] === 'qt') { $ok = qm_sign($c, $qid, 'telegram-admin'); $res = $ok ? "✅ Qaimə #$qid təsdiqləndi." : "Qaimə #$qid artıq işlənib və ya tapılmadı."; }
+    else { $ok = qm_reject($c, $qid, 'telegram-admin'); $res = $ok ? "❌ Qaimə #$qid rədd edildi. Anbar miqdarları əl ilə düzəldilməlidir." : "Qaimə #$qid artıq işlənib və ya tapılmadı."; }
+    if ($cbId !== '') tg_api('answerCallbackQuery', ['callback_query_id' => $cbId, 'text' => mb_substr($res, 0, 180)]);
+    if ($msgId > 0) tg_api('editMessageReplyMarkup', ['chat_id' => $chat, 'message_id' => $msgId, 'reply_markup' => json_encode(['inline_keyboard' => []])]);
+    tg_send($chat, $res);
 }
 
 /** AI ilə qaimə oxumaq açıqdır? Varsayılan: bəli. config.local.php-də TG_QAIME_OCR=false yazsanız söndürülür. */
@@ -115,11 +161,11 @@ function tg_handle(mysqli $c, int $uid, string $text): string {
         }
         if ($cmd === '/imzalar') {
             qm_ensure($c);
-            $rows = d_rows($c, 'SELECT id, tedarikci, cem FROM qaime WHERE imza_at IS NULL ORDER BY id ASC LIMIT 30');
+            $rows = d_rows($c, 'SELECT id, tedarikci, cem FROM qaime WHERE imza_at IS NULL AND redd_at IS NULL ORDER BY id ASC LIMIT 30');
             if (!$rows) return 'İmzalanmalı qaimə yoxdur.';
             $out = "İmzalanmalı qaimələr (" . count($rows) . "):\n";
             foreach ($rows as $r) $out .= '#' . $r['id'] . ' — ' . ((string)$r['tedarikci'] !== '' ? $r['tedarikci'] : '—') . ' — ' . number_format((float)$r['cem'], 2, '.', ' ') . " AZN\n";
-            return $out . "\nİmzalamaq üçün: /imza ID";
+            return $out . "\nTəsdiq üçün: /imza ID";
         }
         if ($cmd === '/temiz') { $c->query("DELETE FROM asist_msg WHERE user_id=$uid"); return 'Söhbət təmizləndi.'; }
         if (isset($sc[$cmd])) {

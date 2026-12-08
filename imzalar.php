@@ -17,10 +17,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $n = 0;
         foreach ((array)($_POST['ids'] ?? []) as $id) if (qm_sign($conn, (int)$id, $login)) $n++;
         $flash = [$n > 0, $n > 0 ? $n . ' qaimə imzalandı.' : 'Seçilən qaimə tapılmadı və ya artıq imzalanıb.'];
+    } elseif (($_POST['action'] ?? '') === 'redd_hamisi') {
+        $n = 0;
+        foreach ((array)($_POST['ids'] ?? []) as $id) if (qm_reject($conn, (int)$id, $login)) $n++;
+        $flash = [$n > 0, $n > 0 ? $n . ' qaimə rədd edildi. Anbar miqdarlarını əl ilə düzəldin.' : 'Seçilən qaimə tapılmadı və ya artıq işlənib.'];
     }
 }
 
-$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, created_at FROM qaime WHERE imza_at IS NULL ORDER BY COALESCE(qaime_tarix, DATE(created_at)) ASC, id ASC LIMIT 200");
+$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, created_at FROM qaime WHERE imza_at IS NULL AND redd_at IS NULL ORDER BY COALESCE(qaime_tarix, DATE(created_at)) ASC, id ASC LIMIT 200");
 $sum = 0.0; foreach ($pending as $p) $sum += (float)$p['cem'];
 
 axca_layout_start('İmzalanmalı işlər', 'imzalar');
@@ -50,7 +54,12 @@ axca_layout_start('İmzalanmalı işlər', 'imzalar');
       </tr>
     <?php endforeach; ?>
     </tbody></table></div>
-    <?php if ($isAdm): ?><button class="btn" type="submit" style="margin-top:10px">✍ Seçilənləri imzala</button><?php endif; ?>
+    <?php if ($isAdm): ?>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn" type="submit" name="action" value="imza_hamisi">✍ Seçilənləri imzala</button>
+      <button class="btn danger" type="submit" name="action" value="redd_hamisi" onclick="return confirm('Seçilən qaimələr rədd edilsin? Anbar miqdarları avtomatik geri alınmır.')">❌ Seçilənləri rədd et</button>
+    </div>
+    <?php endif; ?>
   </form>
   <?php endif; ?>
 </section>

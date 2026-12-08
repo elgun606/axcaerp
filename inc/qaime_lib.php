@@ -11,7 +11,7 @@ require_once __DIR__ . '/kenar_lib.php';
 function qm_ensure(mysqli $c): void {
     static $done = false; if ($done) return; $done = true;
     $c->query("CREATE TABLE IF NOT EXISTS qaime (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, tedarikci VARCHAR(160) NULL, qaime_tarix DATE NULL, cem DECIMAL(12,2) NULL, yol VARCHAR(255) NULL, status VARCHAR(20) NOT NULL DEFAULT 'tesdiq', satirlar LONGTEXT NULL, created_at DATETIME NOT NULL, KEY (user_id)) DEFAULT CHARSET=utf8mb4");
-    foreach (['imza_at' => 'DATETIME NULL', 'imzalayan' => 'VARCHAR(80) NULL', 'wa_status' => 'VARCHAR(20) NULL', 'wa_xeta' => 'VARCHAR(255) NULL', 'qeyd' => 'VARCHAR(255) NULL'] as $col => $def) {
+    foreach (['imza_at' => 'DATETIME NULL', 'imzalayan' => 'VARCHAR(80) NULL', 'wa_status' => 'VARCHAR(20) NULL', 'wa_xeta' => 'VARCHAR(255) NULL', 'qeyd' => 'VARCHAR(255) NULL', 'redd_at' => 'DATETIME NULL', 'redd_eden' => 'VARCHAR(80) NULL'] as $col => $def) {
         if (!d_col($c, 'qaime', $col)) $c->query("ALTER TABLE qaime ADD COLUMN $col $def");
     }
     $c->query("CREATE TABLE IF NOT EXISTS qaime_odenis (id INT AUTO_INCREMENT PRIMARY KEY, tedarikci VARCHAR(160) NOT NULL, tarix DATETIME NOT NULL, mebleg DECIMAL(12,2) NOT NULL, qeyd VARCHAR(255) NULL, created_by VARCHAR(80) NULL, KEY (tedarikci)) DEFAULT CHARSET=utf8mb4");
@@ -83,7 +83,18 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): arr
 /** Admin imzası: bir dəfəlik, siyahıdan çıxır. */
 function qm_sign(mysqli $c, int $id, string $by): bool {
     qm_ensure($c);
-    $st = $c->prepare("UPDATE qaime SET imza_at = NOW(), imzalayan = ? WHERE id = ? AND imza_at IS NULL");
+    $st = $c->prepare("UPDATE qaime SET imza_at = NOW(), imzalayan = ? WHERE id = ? AND imza_at IS NULL AND redd_at IS NULL");
+    $st->bind_param('si', $by, $id); $st->execute(); $n = $st->affected_rows; $st->close();
+    return $n > 0;
+}
+
+/**
+ * Qaiməni rədd edir (imzalanmamış olmalıdır). Anbar miqdarları avtomatik geri alınmır:
+ * səhv sətirləri anbar səhifəsindən əl ilə düzəltmək lazımdır.
+ */
+function qm_reject(mysqli $c, int $id, string $by): bool {
+    qm_ensure($c);
+    $st = $c->prepare("UPDATE qaime SET redd_at = NOW(), redd_eden = ? WHERE id = ? AND imza_at IS NULL AND redd_at IS NULL");
     $st->bind_param('si', $by, $id); $st->execute(); $n = $st->affected_rows; $st->close();
     return $n > 0;
 }

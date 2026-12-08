@@ -9,6 +9,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { http_response_code(403); ec
 $hdr = (string)($_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? '');
 if ($cfg['secret'] === '' || !hash_equals($cfg['secret'], $hdr)) { http_response_code(403); echo 'bad secret'; exit; }
 $j = json_decode((string)file_get_contents('php://input'), true);
+if (isset($j['callback_query']) && is_array($j['callback_query'])) {
+    // Təsdiq/Rədd düyməsi: yalnız admin söhbətindən (tg_callback özü yoxlayır)
+    echo 'ok';
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    tg_callback($conn, $j['callback_query'], $cfg['chat']);
+    exit;
+}
 $msg = $j['message'] ?? $j['edited_message'] ?? null;
 if (!is_array($msg)) { echo 'ok'; exit; }
 $chatId = (string)($msg['chat']['id'] ?? '');
@@ -30,7 +37,13 @@ ignore_user_abort(true);
 echo 'ok';
 if (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); else { @ob_end_flush(); flush(); }
 $text = (string)($msg['text'] ?? '');
-if ($text === '' && !empty($msg['photo']) && is_array($msg['photo'])) { tg_send($chatId, tg_qaime_foto($conn, 'telegram-admin', $msg['photo'])); exit; }
+if ($text === '' && !empty($msg['photo']) && is_array($msg['photo'])) {
+    $qid = null;
+    $res = tg_qaime_foto($conn, 'telegram-admin', $msg['photo'], $qid);
+    tg_send($chatId, $res);
+    if ($qid) tg_qaime_karti($conn, $chatId, $qid); // tez təsdiq/rədd kartı
+    exit;
+}
 if ($text === '') { tg_send($chatId, 'Hələlik yalnız mətn və qaimə şəkli qəbul edirəm.'); exit; }
 $reply = tg_handle($conn, $cfg['uid'], $text);
 tg_send($chatId, $reply);
