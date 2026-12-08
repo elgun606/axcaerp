@@ -325,7 +325,6 @@ $dkBal = sc_balances($conn); $dkOwe = 0; foreach ($dkBal as $b) if (($b['bal'] ?
 <?php
 $quick = [
   ['sifarisler.php', 'bg-blue-light',   'bi-cart',        'Sifarişlər',    'Bütün sifarişləri idarə et, yenilərini əlavə et.'],
-  [null, 'bg-green-light',  'bi-eye',         'Sifariş İzlə',  'Müştərilər üçün sifarişin hazırkı vəziyyəti.'],
   [null, 'bg-purple-light', 'bi-speedometer2','Baş Usta',      'İstehsalat prosesinə ümumi nəzarət.'],
   [null, 'bg-orange-light', 'bi-palette',     'Boya Paneli',   'Metal, MDF və Taxta boya işlərinin idarəsi.'],
   [null, 'bg-slate-light',  'bi-cash-stack',  'İşçi Maaş',     'Günlük və aylıq maaş hesablamaları.'],

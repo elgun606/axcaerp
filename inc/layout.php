@@ -11,8 +11,6 @@ function axca_menu(): array {
     $all = [
         'Əsas' => [
             ['dashboard',  'admin.php', 'Dashboard',        'bi-speedometer2'],
-            ['izle',       null,        'Sifariş İzlə',     'bi-eye'],
-            ['tg',         null,        'Telegram Bot',     'bi-telegram'],
         ],
         'İdarəetmə' => [
             ['asist',      'asistent.php', 'Asistent (səslə idarə)', 'bi-mic'],
