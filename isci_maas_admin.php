@@ -1291,14 +1291,14 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     </style>
     <style>
       .wk{overflow:visible !important}
-      table.wk{table-layout:fixed;width:100%;min-width:0}
+      table.wk{table-layout:auto;width:auto;max-width:100%}
       table.wk th,table.wk td{padding:9px 10px;vertical-align:middle;white-space:nowrap}
       table.wk th{font-size:11px;letter-spacing:.4px}
-      table.wk .c-id{width:60px}
-      table.wk .c-aylq{width:150px}
-      table.wk .c-tarix{width:170px}
-      table.wk .c-act{width:110px}
-      table.wk .w-login{width:auto}
+      table.wk .c-id{width:56px}
+      table.wk .c-aylq{width:130px}
+      table.wk .c-tarix{width:160px}
+      table.wk .c-act{width:100px}
+      table.wk .w-login{width:210px}
       table.wk .inp{padding:7px 10px;font-size:13px;border-radius:8px;font-weight:600;background:#fff}
       table.wk td:first-child{font-weight:700;color:#334155}
       table.wk tbody tr:not(.ed-row):hover{background:#f8fafc}
