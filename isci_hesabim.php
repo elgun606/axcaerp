@@ -2400,6 +2400,7 @@ button, .back-btn, input[type="submit"]{ touch-action:manipulation; }
 <link rel="stylesheet" href="assets/modern.css?v=5">
 </head>
 <body class="mo">
+<div style="max-width:900px;margin:10px auto 0;padding:0 12px"><a href="isci_giris_foto.php" style="display:inline-block;padding:10px 14px;border-radius:10px;background:#2563eb;color:#fff;font-weight:700;text-decoration:none">📸 İşə giriş (şəkil)</a></div>
 
 <div class="pagehead">
     <div class="pagehead-top">
