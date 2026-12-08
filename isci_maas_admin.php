@@ -1283,7 +1283,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     <!-- ✅ Users table -->
     <style>
       .wrows{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;margin-top:8px}
-      .wrow{display:grid;grid-template-columns:60px minmax(140px,1.4fr) minmax(100px,.9fr) minmax(120px,1fr) 110px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
+      .wrow{display:grid;grid-template-columns:56px minmax(120px,1.3fr) minmax(100px,1fr) minmax(120px,1fr) minmax(90px,.8fr) minmax(110px,1fr) 100px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
       .wrow.wh{height:40px;background:#f8fafc;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#64748b}
       .wrow.wb{min-height:52px;font-size:14px;color:#0f172a;background:#fff}
       .wrow.wb:hover{background:#fbfdff}
@@ -1303,11 +1303,20 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
       <div class="wrow wh">
         <div class="c">ID</div>
         <div>Login</div>
+        <div>Status</div>
+        <div>Son giriş</div>
         <div class="n">Aylıq</div>
         <div>İşə qəbul</div>
         <div class="c"></div>
       </div>
     <?php $fmtN = fn($v) => rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'); ?>
+    <?php
+      $giris = [];
+      if (table_exists($conn, 'isci_giris_cixis')) {
+        $gq = $conn->query("SELECT user_id, MAX(giris_vaxti) AS son, SUM(cixis_vaxti IS NULL) AS acik FROM isci_giris_cixis GROUP BY user_id");
+        if ($gq) while ($gr = $gq->fetch_assoc()) $giris[(int)$gr['user_id']] = $gr;
+      }
+    ?>
     <?php while($row = $isciler->fetch_assoc()): ?>
       <?php
         $uid = (int)$row['id'];
@@ -1333,6 +1342,17 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
             <input type="hidden" form="<?= h($fid) ?>" name="vezife" value="<?= h($row['vezife']) ?>">
             <strong><?= h($row['login']) ?></strong>
           </div>
+          <?php
+            $gk = $giris[$uid] ?? null;
+            $sonG = $gk['son'] ?? null;
+            $acik = (int)($gk['acik'] ?? 0);
+            if ($isExited) { $stTxt = 'İşdən çıxıb'; $stClr = '#b91c1c'; }
+            elseif ($isExitPlanned) { $stTxt = 'Çıxış: ' . date('d.m.Y', strtotime($exitYmd)); $stClr = '#b45309'; }
+            elseif ($acik > 0) { $stTxt = 'İçəridə'; $stClr = '#15803d'; }
+            else { $stTxt = 'Çıxıb'; $stClr = '#64748b'; }
+          ?>
+          <div style="color:<?= $stClr ?>;font-weight:700;font-size:13px"><?= h($stTxt) ?></div>
+          <div style="font-size:13px;color:#475569"><?= $sonG ? h(date('d.m H:i', strtotime((string)$sonG))) : '—' ?></div>
           <div class="n"><?= h($fmtN($row['ayliq_maas'])) ?></div>
           <div><?= h($iseTxt) ?></div>
           <div class="c"><button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button></div>
