@@ -21,14 +21,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             }
             $v = str_replace(',', '.', $v);
             if (!is_numeric($v) || (float)$v < 0 || $mid <= 0) { echo json_encode(['ok' => false, 'msg' => 'Düzgün rəqəm yazın.']); exit; }
-            if ($f === 'stok') $r = an_adjust($conn, $mid, 'sayim', (int)round((float)$v), 'Sürətli düzəliş (cədvəldən)', $uid);
+            if ($f === 'stok') $r = an_adjust($conn, $mid, 'sayim', an_q($v), 'Sürətli düzəliş (cədvəldən)', $uid);
             elseif ($f === 'limit') { $n = (int)round((float)$v); $st = $conn->prepare('UPDATE materiallar SET limit_say=? WHERE id=?'); $st->bind_param('ii', $n, $mid); $st->execute(); $st->close(); $r = [true, 'OK']; }
             elseif ($f === 'qiymet') { $n = (float)$v; $st = $conn->prepare('UPDATE materiallar SET vahid_qiymet=? WHERE id=?'); $st->bind_param('di', $n, $mid); $st->execute(); $st->close(); $r = [true, 'OK']; }
             else $r = [false, 'Tanınmadı.'];
             echo json_encode(['ok' => (bool)$r[0], 'msg' => (string)$r[1]]); exit;
         }
         if ($a === 'add') {
-            $r = an_add_material($conn, (string)($_POST['ad'] ?? ''), (int)($_POST['kat'] ?? 0), (string)($_POST['kat_new'] ?? ''), trim((string)($_POST['olcu'] ?? '')), (string)($_POST['vahid'] ?? 'eded'), (int)($_POST['stok'] ?? 0), (int)($_POST['limit'] ?? 0), (float)str_replace(',', '.', (string)($_POST['qiymet'] ?? '0')), $uid);
+            $r = an_add_material($conn, (string)($_POST['ad'] ?? ''), (int)($_POST['kat'] ?? 0), (string)($_POST['kat_new'] ?? ''), trim((string)($_POST['olcu'] ?? '')), (string)($_POST['vahid'] ?? 'eded'), an_q($_POST['stok'] ?? 0), an_q($_POST['limit'] ?? 0), (float)str_replace(',', '.', (string)($_POST['qiymet'] ?? '0')), $uid);
             $_SESSION['an_flash'] = [$r[0], $r[0] ? 'Material əlavə olundu.' : $r[1]];
         } elseif ($a === 'copy') {
             $r = an_copy_material($conn, $mid, (string)($_POST['olcu'] ?? ''));
@@ -43,7 +43,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $_SESSION['an_flash'] = [$ok > 0, $ok . ' yeni sətir yaradıldı.' . ($skip ? ' Keçildi: ' . implode('; ', array_slice($skip, 0, 5)) . (count($skip) > 5 ? '…' : '') : '')];
             }
         } elseif ($a === 'adjust') {
-            $_SESSION['an_flash'] = an_adjust($conn, $mid, (string)($_POST['tip'] ?? 'giris'), (int)($_POST['q'] ?? 0), trim((string)($_POST['qeyd'] ?? '')), $uid);
+            $_SESSION['an_flash'] = an_adjust($conn, $mid, (string)($_POST['tip'] ?? 'giris'), an_q($_POST['q'] ?? 0), trim((string)($_POST['qeyd'] ?? '')), $uid);
         } elseif ($a === 'meta') {
             $lim = max(0, (int)($_POST['limit'] ?? 0)); $qy = (float)str_replace(',', '.', (string)($_POST['qiymet'] ?? '0')); $ol = trim((string)($_POST['olcu'] ?? ''));
             $st = $conn->prepare('UPDATE materiallar SET limit_say=?, vahid_qiymet=?, olcu=? WHERE id=?'); $st->bind_param('idsi', $lim, $qy, $ol, $mid); $st->execute(); $st->close();
@@ -139,9 +139,9 @@ axca_layout_start('Anbar', 'anbar');
 <td><details><summary style="cursor:pointer;color:var(--accent,#257de0)">Əməliyyat</summary>
   <form method="post" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="adjust"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
     <select class="inp" name="tip" style="width:auto"><option value="giris">+ Giriş</option><option value="cixis">− Çıxış</option><option value="sayim">Sayım (qalığı təyin et)</option></select>
-    <input class="inp" type="number" name="q" min="0" style="width:84px" placeholder="Say" required><input class="inp" name="qeyd" placeholder="Qeyd" style="width:120px"><button class="btn" type="submit">OK</button></form>
+    <input class="inp" type="number" step="any" name="q" min="0" style="width:84px" placeholder="Say" required><input class="inp" name="qeyd" placeholder="Qeyd" style="width:120px"><button class="btn" type="submit">OK</button></form>
   <form method="post" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="meta"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
-    <input class="inp" type="number" name="limit" min="0" value="<?= (int)$m['limit_say'] ?>" style="width:84px" title="Limit"><input class="inp" name="qiymet" value="<?= axca_h((string)($m['vahid_qiymet'] ?? 0)) ?>" style="width:84px" title="Qiymət"><input class="inp" name="olcu" value="<?= axca_h((string)($m['olcu'] ?? '')) ?>" placeholder="Ölçü" style="width:100px"><button class="btn ghost" type="submit">Saxla</button></form>
+    <input class="inp" type="number" step="any" name="limit" min="0" value="<?= an_fmt((float)$m['limit_say']) ?>" style="width:84px" title="Limit"><input class="inp" name="qiymet" value="<?= axca_h((string)($m['vahid_qiymet'] ?? 0)) ?>" style="width:84px" title="Qiymət"><input class="inp" name="olcu" value="<?= axca_h((string)($m['olcu'] ?? '')) ?>" placeholder="Ölçü" style="width:100px"><button class="btn ghost" type="submit">Saxla</button></form>
   <form method="post" style="display:flex;gap:4px;margin-top:6px" title="Eyni materialın başqa ölçüsü"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="copy"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>"><input class="inp" name="olcu" placeholder="Yeni ölçü" required style="width:110px"><button class="btn ghost" type="submit">⎘ Kopyala</button></form>
   <form method="post" style="display:flex;gap:4px;margin-top:6px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="mat_cat"><input type="hidden" name="mid" value="<?= (int)$m['id'] ?>">
     <select class="inp" name="kid" style="width:auto"><option value="0">Kateqoriyasız</option><?php foreach ($cats as $cid => $cad): ?><option value="<?= $cid ?>" <?= $cid === $m['kat_id'] ? 'selected' : '' ?>><?= axca_h($cad) ?></option><?php endforeach; ?></select><button class="btn ghost" type="submit">Köçür</button></form>
@@ -175,8 +175,8 @@ axca_layout_start('Anbar', 'anbar');
     <label>və ya yeni kateqoriya<input class="inp" name="kat_new" placeholder="məs. Menteşələr"></label>
     <label>Ölçü / izah<input class="inp" name="olcu" placeholder="məs. 35 mm"></label>
     <label>Vahid<select class="inp" name="vahid"><option value="eded">ədəd</option><option value="metr">metr</option></select></label>
-    <label>Başlanğıc qalıq<input class="inp" type="number" name="stok" min="0" value="0"></label>
-    <label>Limit (az qalanda xəbərdar)<input class="inp" type="number" name="limit" min="0" value="0"></label>
+    <label>Başlanğıc qalıq<input class="inp" type="number" step="any" name="stok" min="0" value="0"></label>
+    <label>Limit (az qalanda xəbərdar)<input class="inp" type="number" step="any" name="limit" min="0" value="0"></label>
     <label>Qiymət ₼<input class="inp" name="qiymet" value="0"></label>
     <button class="btn" type="submit">Əlavə et</button></form></section>
 <style>td.ed,.ed-t{cursor:pointer}.ed-empty{color:#b6bcc6;font-size:12px}td.ed:hover,.ed-t:hover{background:#eef5ff;outline:1px dashed #93c5fd}td.ed input{width:84px;text-align:right}.ed-t input{min-width:200px}</style>

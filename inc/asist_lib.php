@@ -428,7 +428,7 @@ function as_undo(mysqli $c, int $logId, int $uid): array {
         case 'sc_undo_t': [$ok, $m] = sc_undo($c, $id); if (!$ok) return [false, $m]; break;
         case 'task_revert': $pv = (string)($u['status'] ?? 'aktiv'); $c->query("UPDATE sifaris_tapshiriq SET status='" . $c->real_escape_string($pv) . "', baslama=NULL, icraci=NULL WHERE id=$id AND status='icrada'"); break;
         case 'del_drv': [$ok, $m] = sc_ledger_delete($c, $id); if (!$ok) return [false, $m]; break;
-        case 'mat_back': [$ok, $m] = an_adjust($c, $id, 'cixis', (int)($u['q'] ?? 0), 'Geri alındı (asistent)', $uid); if (!$ok) return [false, $m]; break;
+        case 'mat_back': [$ok, $m] = an_adjust($c, $id, 'cixis', an_q($u['q'] ?? 0), 'Geri alındı (asistent)', $uid); if (!$ok) return [false, $m]; break;
         case 'del_note': $c->query("UPDATE asist_tapshiriq SET status='legv' WHERE id=$id"); break;
         case 'task_restore':
             $s = (array)($u['snap'] ?? []); $st = $c->prepare('UPDATE sifaris_tapshiriq SET usta_ids=?, rollar=?, komek_ids=? WHERE id=?');
@@ -649,7 +649,7 @@ function as_t_mat_q(mysqli $c, array $a): string {
 }
 
 function as_t_mat_in(mysqli $c, array $a, int $uid): array {
-    $q = (int)round((float)($a['miqdar'] ?? 0)); if ($q <= 0) return ['Miqdar müsbət tam ədəd olmalıdır.', null];
+    $q = an_q($a['miqdar'] ?? 0); if ($q <= 0) return ['Miqdar müsbət olmalıdır.', null];
     $rows = as_find_material($c, (string)($a['ad'] ?? ''));
     if (count($rows) !== 1) return [$rows ? 'Bir neçə material uyğundur, tam adı yazın: ' . implode(', ', array_column($rows, 'ad')) : 'Material tapılmadı.', null];
     $mid = (int)$rows[0]['id'];

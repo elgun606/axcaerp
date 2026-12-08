@@ -25,7 +25,17 @@ function an_ensure(mysqli $c): void {
         if (!d_col($c, 'materiallar', $col)) $c->query("ALTER TABLE materiallar ADD COLUMN $col $def");
     }
     if (!d_col($c, 'materiallar', 'kateqoriya_id') && !d_col($c, 'materiallar', 'material_kat_id')) $c->query("ALTER TABLE materiallar ADD COLUMN kateqoriya_id INT NULL");
+    /* Miqdarlar kəsr ola bilər (kq, metr): tam ədəddən DECIMAL(12,3)-ə keçid (bir dəfə). */
+    foreach ([['materiallar', 'stok_say'], ['materiallar', 'limit_say'], ['sifaris_aksesuar', 'miqdar'], ['sifaris_aksesuar', 'verilen'], ['anbar_alis', 'miqdar'], ['anbar_alis', 'geldi']] as [$t, $col]) {
+        $ty = d_one($c, "SHOW COLUMNS FROM `$t` LIKE '$col'");
+        if ($ty && stripos((string)$ty['Type'], 'int') !== false) $c->query("ALTER TABLE `$t` MODIFY `$col` DECIMAL(12,3) NOT NULL DEFAULT 0");
+    }
 }
+
+/** Miqdar girişi: vergül və nöqtə qəbul olunur, 3 onluq rəqəmə yuvarlanır. */
+function an_q($v): float { return round((float)str_replace(',', '.', trim((string)$v)), 3); }
+/** Miqdarı göstərmək üçün: 12.500 → 12.5, 3.000 → 3 */
+function an_fmt(float $v): string { return rtrim(rtrim(number_format($v, 3, '.', ''), '0'), '.') ?: '0'; }
 /** materiallar cədvəlində kateqoriya sütununun adı (köhnə bazalarda fərqli ola bilər). */
 function an_catcol(mysqli $c): string {
     if (d_col($c, 'materiallar', 'kateqoriya_id')) return 'kateqoriya_id';
@@ -40,7 +50,7 @@ function an_materials(mysqli $c): array {
     an_ensure($c); $cc = an_catcol($c); $cats = an_cats($c); $o = [];
     foreach (d_rows($c, 'SELECT * FROM materiallar ORDER BY ad') as $r) {
         $r['kat_id'] = $cc !== '' ? (int)($r[$cc] ?? 0) : 0; $r['kat_ad'] = $cats[$r['kat_id']] ?? 'Kateqoriyasız';
-        $r['stok_say'] = (int)($r['stok_say'] ?? 0); $r['limit_say'] = (int)($r['limit_say'] ?? 0); $o[(int)$r['id']] = $r;
+        $r['stok_say'] = round((float)($r['stok_say'] ?? 0), 3); $r['limit_say'] = round((float)($r['limit_say'] ?? 0), 3); $o[(int)$r['id']] = $r;
     }
     return $o;
 }
@@ -56,8 +66,8 @@ function an_demand(mysqli $c, array $mats = []): array {
     $out = []; $left = [];
     foreach ($rows as $r) {
         $m = (int)$r['material_id']; if (!isset($mats[$m])) continue;
-        if (!isset($left[$m])) { $left[$m] = max(0, (int)$mats[$m]['stok_say']); $out[$m] = ['need' => 0, 'res' => 0, 'short' => 0, 'lines' => []]; }
-        $need = (int)$r['need']; $res = min($need, $left[$m]); $left[$m] -= $res;
+        if (!isset($left[$m])) { $left[$m] = max(0, (float)$mats[$m]['stok_say']); $out[$m] = ['need' => 0, 'res' => 0, 'short' => 0, 'lines' => []]; }
+        $need = round((float)$r['need'], 3); $res = min($need, $left[$m]); $left[$m] -= $res;
         $out[$m]['need'] += $need; $out[$m]['res'] += $res; $out[$m]['short'] += $need - $res;
         $out[$m]['lines'][] = ['line' => (int)$r['id'], 'oid' => (int)$r['sifaris_id'], 'kod' => (string)$r['kod'], 'musteri' => (string)$r['musteri_adi'], 'need' => $need, 'res' => $res, 'short' => $need - $res];
     }
@@ -71,7 +81,7 @@ function an_onway(mysqli $c): array {
 }
 /** Yeni sifariş üçün: bu materialdan əlçatan qalıq (stok - mövcud rezervlər). */
 function an_free(array $mats, array $dem, int $mid): int {
-    if (!isset($mats[$mid])) return 0; return (int)$mats[$mid]['stok_say'] - (int)($dem[$mid]['res'] ?? 0);
+    if (!isset($mats[$mid])) return 0; return (float)$mats[$mid]['stok_say'] - (float)($dem[$mid]['res'] ?? 0);
 }
 
 /** Alınmalılar: kateqoriya üzrə qruplaşdırılmış. [kat_ad => [sətirlər]] (sətir: material, short, need, yolda, net, orders[]) */
@@ -104,7 +114,7 @@ function an_hist(mysqli $c, int $mid, string $tip, float $q, ?int $oid, int $uid
 }
 
 /** Material əlavə et. Qaytarır [ok, mesaj|id]. */
-function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string $olcu, string $vahid, int $stok, int $limit, float $qiymet, int $uid): array {
+function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string $olcu, string $vahid, float $stok, float $limit, float $qiymet, int $uid): array {
     an_ensure($c); $ad = trim($ad); if (mb_strlen($ad) < 2) return [false, 'Material adını yazın.'];
     if (d_one($c, "SELECT id FROM materiallar WHERE ad='" . $c->real_escape_string($ad) . "' AND COALESCE(olcu,'')='" . $c->real_escape_string($olcu) . "' LIMIT 1")) return [false, 'Bu ad və ölçüdə material artıq var.'];
     $katNew = trim($katNew);
@@ -112,8 +122,8 @@ function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string
         $ex = d_one($c, "SELECT id FROM material_kateqoriyalar WHERE ad='" . $c->real_escape_string($katNew) . "' LIMIT 1");
         if ($ex) $kat = (int)$ex['id']; else { $st = $c->prepare('INSERT INTO material_kateqoriyalar (ad) VALUES (?)'); $st->bind_param('s', $katNew); $st->execute(); $kat = (int)$st->insert_id; $st->close(); }
     }
-    $vahid = $vahid === 'metr' ? 'metr' : 'eded'; $stok = max(0, $stok); $limit = max(0, $limit); $cc = an_catcol($c);
-    $cols = 'ad, olcu, vahid, stok_say, limit_say, vahid_qiymet'; $ph = '?,?,?,?,?,?'; $types = 'sssiid'; $args = [$ad, $olcu, $vahid, $stok, $limit, $qiymet];
+    $vahid = $vahid === 'metr' ? 'metr' : 'eded'; $stok = round(max(0, $stok), 3); $limit = round(max(0, $limit), 3); $cc = an_catcol($c);
+    $cols = 'ad, olcu, vahid, stok_say, limit_say, vahid_qiymet'; $ph = '?,?,?,?,?,?'; $types = 'sssddd'; $args = [$ad, $olcu, $vahid, $stok, $limit, $qiymet];
     if ($cc !== '') { $cols .= ", $cc"; $ph .= ',?'; $types .= 'i'; $args[] = $kat > 0 ? $kat : null; }
     $st = $c->prepare("INSERT INTO materiallar ($cols) VALUES ($ph)"); if (!$st) return [false, 'Saxlanmadı: ' . $c->error];
     $st->bind_param($types, ...$args); $ok = $st->execute(); $id = (int)$st->insert_id; $st->close();
@@ -122,39 +132,39 @@ function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string
     return [true, $id];
 }
 /** Qalığı dəyiş: tip giris (+), cixis (-), sayim (qalığı bu rəqəmə bərabər et). */
-function an_adjust(mysqli $c, int $mid, string $tip, int $q, string $qeyd, int $uid): array {
-    an_ensure($c); $m = d_one($c, "SELECT stok_say, ad FROM materiallar WHERE id=$mid"); if (!$m) return [false, 'Material tapılmadı.'];
-    $cur = (int)$m['stok_say'];
-    if ($tip === 'sayim') { $new = max(0, $q); } elseif ($tip === 'cixis') { if ($q <= 0 || $q > $cur) return [false, 'Çıxış miqdarı qalıqdan çox ola bilməz (qalıq: ' . $cur . ').']; $new = $cur - $q; }
-    else { if ($q <= 0) return [false, 'Miqdarı yazın.']; $new = $cur + $q; }
-    $d = $new - $cur; if ($d === 0) return [true, 'Dəyişiklik yoxdur.'];
+function an_adjust(mysqli $c, int $mid, string $tip, float $q, string $qeyd, int $uid): array {
+    an_ensure($c); $q = round($q, 3); $m = d_one($c, "SELECT stok_say, ad FROM materiallar WHERE id=$mid"); if (!$m) return [false, 'Material tapılmadı.'];
+    $cur = round((float)$m['stok_say'], 3);
+    if ($tip === 'sayim') { $new = max(0, $q); } elseif ($tip === 'cixis') { if ($q <= 0 || $q > $cur) return [false, 'Çıxış miqdarı qalıqdan çox ola bilməz (qalıq: ' . an_fmt($cur) . ').']; $new = round($cur - $q, 3); }
+    else { if ($q <= 0) return [false, 'Miqdarı yazın.']; $new = round($cur + $q, 3); }
+    $d = round($new - $cur, 3); if (abs($d) < 0.0005) return [true, 'Dəyişiklik yoxdur.'];
     $c->query("UPDATE materiallar SET stok_say=$new WHERE id=$mid");
     an_hist($c, $mid, $d > 0 ? 'alinma' : 'istifade', abs($d), null, $uid, $qeyd !== '' ? $qeyd : ($tip === 'sayim' ? 'Sayım düzəlişi' : ($tip === 'cixis' ? 'Əl ilə çıxış' : 'Əl ilə giriş')));
-    return [true, $m['ad'] . ': qalıq ' . $cur . ' → ' . $new];
+    return [true, $m['ad'] . ': qalıq ' . an_fmt($cur) . ' → ' . an_fmt($new)];
 }
 
 /** Sifarişə material tələbi əlavə et / miqdarı artır. */
-function an_order_add(mysqli $c, int $oid, int $mid, int $q): bool {
-    an_ensure($c); if ($oid <= 0 || $mid <= 0 || $q <= 0) return false;
+function an_order_add(mysqli $c, int $oid, int $mid, float $q): bool {
+    an_ensure($c); $q = round($q, 3); if ($oid <= 0 || $mid <= 0 || $q <= 0) return false;
     $ex = d_one($c, "SELECT id FROM sifaris_aksesuar WHERE sifaris_id=$oid AND material_id=$mid AND status='gozleyir' ORDER BY id LIMIT 1");
     if ($ex) { $c->query("UPDATE sifaris_aksesuar SET miqdar=miqdar+$q WHERE id=" . (int)$ex['id']); return true; }
     $st = $c->prepare("INSERT INTO sifaris_aksesuar (sifaris_id, material_id, custom_ad, custom_sekil, miqdar, qeyd, status) VALUES (?, ?, NULL, NULL, ?, '', 'gozleyir')"); if (!$st) return false;
-    $st->bind_param('iii', $oid, $mid, $q); $ok = $st->execute(); $st->close(); return (bool)$ok;
+    $st->bind_param('iid', $oid, $mid, $q); $ok = $st->execute(); $st->close(); return (bool)$ok;
 }
 /** Tələb sətrinin miqdarını dəyiş (verilmişdən az olmaz). 0 yazılsa və verilməyibsə silinir. */
-function an_line_set(mysqli $c, int $line, int $q): array {
+function an_line_set(mysqli $c, int $line, float $q): array {
     $l = d_one($c, "SELECT * FROM sifaris_aksesuar WHERE id=$line"); if (!$l) return [false, 'Sətir tapılmadı.'];
-    $v = (int)($l['verilen'] ?? 0);
+    $v = round((float)($l['verilen'] ?? 0), 3); $q = round($q, 3);
     if ($q <= 0) { if ($v > 0) return [false, 'Material artıq verilib, silmək olmaz.']; $c->query("DELETE FROM sifaris_aksesuar WHERE id=$line"); return [true, 'Silindi.']; }
-    if ($q < $v) return [false, 'Miqdar artıq verilmişdən (' . $v . ') az ola bilməz.'];
+    if ($q < $v - 0.0005) return [false, 'Miqdar artıq verilmişdən (' . an_fmt($v) . ') az ola bilməz.'];
     $c->query("UPDATE sifaris_aksesuar SET miqdar=$q, status=" . ($q <= $v ? "'anbar'" : "'gozleyir'") . " WHERE id=$line"); return [true, 'Yeniləndi.'];
 }
 /** Materialı anbardan sifarişə ver (real çıxış). */
-function an_issue(mysqli $c, int $line, int $q, int $uid): array {
+function an_issue(mysqli $c, int $line, float $q, int $uid): array {
     an_ensure($c); $l = d_one($c, "SELECT * FROM sifaris_aksesuar WHERE id=$line AND status='gozleyir'"); if (!$l || (int)$l['material_id'] <= 0) return [false, 'Tələb sətri tapılmadı.'];
-    $mid = (int)$l['material_id']; $need = (int)$l['miqdar'] - (int)$l['verilen']; $q = min($q, $need); if ($q <= 0) return [false, 'Verilməli miqdar yoxdur.'];
+    $mid = (int)$l['material_id']; $need = round((float)$l['miqdar'] - (float)$l['verilen'], 3); $q = round(min($q, $need), 3); if ($q <= 0) return [false, 'Verilməli miqdar yoxdur.'];
     $m = d_one($c, "SELECT stok_say, ad FROM materiallar WHERE id=$mid"); if (!$m) return [false, 'Material tapılmadı.'];
-    if ((int)$m['stok_say'] < $q) return [false, $m['ad'] . ': anbarda yalnız ' . (int)$m['stok_say'] . ' var.'];
+    if ((float)$m['stok_say'] < $q - 0.0005) return [false, $m['ad'] . ': anbarda yalnız ' . an_fmt((float)$m['stok_say']) . ' var.'];
     $c->query("UPDATE materiallar SET stok_say=stok_say-$q WHERE id=$mid AND stok_say>=$q"); if ($c->affected_rows < 1) return [false, 'Qalıq dəyişib, yenidən cəhd edin.'];
     $c->query("UPDATE sifaris_aksesuar SET verilen=verilen+$q, status=IF(verilen>=miqdar,'anbar','gozleyir') WHERE id=$line");
     an_hist($c, $mid, 'istifade', $q, (int)$l['sifaris_id'], $uid, 'Sifarişə verildi');
@@ -164,23 +174,23 @@ function an_issue(mysqli $c, int $line, int $q, int $uid): array {
 function an_issue_order(mysqli $c, int $oid, int $uid): array {
     an_ensure($c); $given = 0; $short = 0;
     foreach (d_rows($c, "SELECT id, material_id, (miqdar - verilen) need FROM sifaris_aksesuar WHERE sifaris_id=$oid AND status='gozleyir' AND material_id>0 AND miqdar>verilen ORDER BY id") as $l) {
-        $m = d_one($c, 'SELECT stok_say FROM materiallar WHERE id=' . (int)$l['material_id']); $can = $m ? min((int)$l['need'], max(0, (int)$m['stok_say'])) : 0;
+        $m = d_one($c, 'SELECT stok_say FROM materiallar WHERE id=' . (int)$l['material_id']); $need = round((float)$l['need'], 3); $can = $m ? round(min($need, max(0, (float)$m['stok_say'])), 3) : 0;
         if ($can > 0 && an_issue($c, (int)$l['id'], $can, $uid)[0]) $given++;
-        if ($can < (int)$l['need']) $short++;
+        if ($can < $need) $short++;
     }
     return [$given, $short];
 }
 
 /** Sifariş verildi (yolda). */
-function an_alis_add(mysqli $c, int $mid, int $q, string $qeyd, int $uid): array {
-    an_ensure($c); if ($q <= 0 || !d_one($c, "SELECT id FROM materiallar WHERE id=$mid")) return [false, 'Miqdarı yazın.'];
+function an_alis_add(mysqli $c, int $mid, float $q, string $qeyd, int $uid): array {
+    an_ensure($c); $q = round($q, 3); if ($q <= 0 || !d_one($c, "SELECT id FROM materiallar WHERE id=$mid")) return [false, 'Miqdarı yazın.'];
     $st = $c->prepare("INSERT INTO anbar_alis (material_id, miqdar, status, qeyd, user_id, created_at) VALUES (?, ?, 'yolda', ?, ?, NOW())"); $u = $uid > 0 ? $uid : null;
-    $st->bind_param('iisi', $mid, $q, $qeyd, $u); $st->execute(); $st->close(); return [true, 'Sifariş verildi qeyd olundu: yolda ' . $q . '.'];
+    $st->bind_param('idsi', $mid, $q, $qeyd, $u); $st->execute(); $st->close(); return [true, 'Sifariş verildi qeyd olundu: yolda ' . an_fmt($q) . '.'];
 }
 /** Mal gəldi: anbara daxil et. */
-function an_alis_receive(mysqli $c, int $id, int $q, int $uid): array {
+function an_alis_receive(mysqli $c, int $id, float $q, int $uid): array {
     an_ensure($c); $a = d_one($c, "SELECT * FROM anbar_alis WHERE id=$id AND status='yolda'"); if (!$a) return [false, 'Qeyd tapılmadı.'];
-    $rest = (int)$a['miqdar'] - (int)$a['geldi']; $q = min(max(0, $q), $rest); if ($q <= 0) return [false, 'Gələn miqdarı yazın.'];
+    $rest = round((float)$a['miqdar'] - (float)$a['geldi'], 3); $q = round(min(max(0, $q), $rest), 3); if ($q <= 0) return [false, 'Gələn miqdarı yazın.'];
     $c->query('UPDATE materiallar SET stok_say=stok_say+' . $q . ' WHERE id=' . (int)$a['material_id']);
     $c->query("UPDATE anbar_alis SET geldi=geldi+$q, status=IF(geldi>=miqdar,'alindi','yolda'), closed_at=IF(geldi>=miqdar,NOW(),NULL) WHERE id=$id");
     an_hist($c, (int)$a['material_id'], 'alinma', $q, null, $uid, 'Alış: mal gəldi');
@@ -196,7 +206,7 @@ function an_order_lines(mysqli $c, int $oid): array {
     $out = [];
     foreach (d_rows($c, "SELECT * FROM sifaris_aksesuar WHERE sifaris_id=$oid AND material_id>0 ORDER BY id") as $r) {
         $mid = (int)$r['material_id']; $m = $mats[$mid] ?? null; $lr = $res[(int)$r['id']] ?? null;
-        $out[] = ['id' => (int)$r['id'], 'mid' => $mid, 'ad' => isset($m['ad']) ? $m['ad'] . (trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . $m['olcu'] : '') : ('#' . $mid), 'miqdar' => (int)$r['miqdar'], 'verilen' => (int)($r['verilen'] ?? 0), 'status' => (string)$r['status'], 'stok' => (int)($m['stok_say'] ?? 0), 'res' => (int)($lr['res'] ?? 0), 'short' => (int)($lr['short'] ?? 0)];
+        $out[] = ['id' => (int)$r['id'], 'mid' => $mid, 'ad' => isset($m['ad']) ? $m['ad'] . (trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . $m['olcu'] : '') : ('#' . $mid), 'miqdar' => round((float)$r['miqdar'], 3), 'verilen' => round((float)($r['verilen'] ?? 0), 3), 'status' => (string)$r['status'], 'stok' => round((float)($m['stok_say'] ?? 0), 3), 'res' => round((float)($lr['res'] ?? 0), 3), 'short' => round((float)($lr['short'] ?? 0), 3)];
     }
     return $out;
 }

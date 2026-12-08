@@ -52,11 +52,11 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): arr
             $st->bind_param('sss', $ad, $olcu, $vahid); $st->execute(); $mid = (int)$st->insert_id; $st->close();
             $notes[] = 'Yeni material: ' . $ad . ($olcu !== '' ? ' ' . $olcu : '');
         }
-        $row = ['ad' => $r['ad'], 'olcu' => $r['olcu'], 'mid' => $mid, 'miqdar' => (int)$r['miqdar'], 'vahid' => $r['vahid'], 'qiymet' => $r['qiymet']];
+        $row = ['ad' => $r['ad'], 'olcu' => $r['olcu'], 'mid' => $mid, 'miqdar' => round((float)$r['miqdar'], 3), 'vahid' => $r['vahid'], 'qiymet' => $r['qiymet']];
         $sat[] = $row;
         if ($mid <= 0) { $notes[] = ($r['ad'] ?: 'Sətir') . ': material tapılmadı'; continue; }
         if (!$r['tam']) { $notes[] = $r['ad'] . ': miqdar tam ədəd deyil, yazılmadı'; continue; }
-        $apply[] = ['ad' => $r['ad'], 'mid' => $mid, 'miqdar' => (int)$r['miqdar']];
+        $apply[] = ['ad' => $r['ad'], 'mid' => $mid, 'miqdar' => round((float)$r['miqdar'], 3)];
     }
     [$ok, $err] = qm_apply($c, $uid, $ted, $apply);
     $notes = array_merge($notes, $err);
@@ -141,7 +141,7 @@ function qm_rows(mysqli $c, array $satirlar): array {
     $out = [];
     foreach ($satirlar as $i => $s) {
         $ad = trim((string)($s['ad'] ?? '')); $olcu = mb_substr(trim((string)($s['olcu'] ?? '')), 0, 60);
-        $mq = (float)($s['miqdar'] ?? 0);
+        $mq = round((float)str_replace(',', '.', (string)($s['miqdar'] ?? 0)), 3);
         $cands = $ad !== '' ? d_rows($c, "SELECT id, ad, olcu FROM materiallar WHERE ad LIKE '%" . $c->real_escape_string(mb_substr($ad, 0, 80)) . "%' ORDER BY ad LIMIT 20") : [];
         $on = qm_norm_olcu($olcu);
         if ($on === '') $pick = count($cands) === 1 ? $cands[0] : null;
@@ -151,7 +151,7 @@ function qm_rows(mysqli $c, array $satirlar): array {
         }
         $out[] = ['i' => $i, 'ad' => $ad, 'olcu' => $olcu, 'miqdar' => $mq, 'vahid' => (string)($s['vahid'] ?? ''), 'qiymet' => $s['qiymet'] ?? null,
             'mid' => $pick ? (int)$pick['id'] : null, 'mat_ad' => $pick ? (string)$pick['ad'] : '', 'mat_olcu' => $pick ? (string)($pick['olcu'] ?? '') : '',
-            'tam' => ($mq > 0 && floor($mq) == $mq), 'namized' => array_map(fn($x) => ['id' => (int)$x['id'], 'ad' => $x['ad'], 'olcu' => (string)($x['olcu'] ?? '')], $cands)];
+            'tam' => $mq > 0, 'namized' => array_map(fn($x) => ['id' => (int)$x['id'], 'ad' => $x['ad'], 'olcu' => (string)($x['olcu'] ?? '')], $cands)];
     }
     return $out;
 }
@@ -160,7 +160,7 @@ function qm_rows(mysqli $c, array $satirlar): array {
 function qm_apply(mysqli $c, int $uid, string $tedarikci, array $rows): array {
     $ok = 0; $err = [];
     foreach ($rows as $r) {
-        $mid = (int)($r['mid'] ?? 0); $q = (int)($r['miqdar'] ?? 0);
+        $mid = (int)($r['mid'] ?? 0); $q = an_q($r['miqdar'] ?? 0);
         if ($mid <= 0 || $q <= 0) { $err[] = ($r['ad'] ?: 'Sətir') . ': material seçilməyib və ya miqdar səhvdir.'; continue; }
         [$good, $msg] = an_adjust($c, $mid, 'giris', $q, 'Qaimə' . ($tedarikci !== '' ? ': ' . $tedarikci : ''), $uid);
         if ($good) $ok++; else $err[] = ($r['ad'] ?: 'Sətir') . ': ' . $msg;

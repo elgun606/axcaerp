@@ -227,7 +227,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     foreach ((array)($_POST['laminant_ids'] ?? []) as $lmId) { $lmId = (int)$lmId; if ($lmId > 0) $ak[$lmId] = ($ak[$lmId] ?? 0) + max(1, (int)($lamQ[$lmId] ?? 1)); }
                     if ($ak && d_table($conn, 'sifaris_aksesuar')) {
                         require_once __DIR__ . '/inc/anbar_lib.php'; an_ensure($conn);
-                        foreach ($ak as $akM => $akN) an_order_add($conn, $newId, (int)$akM, (int)$akN);
+                        foreach ($ak as $akM => $akN) an_order_add($conn, $newId, (int)$akM, an_q($akN));
                         $hb = d_table($conn, 'hesabat_bolmeleri') ? d_one($conn, "SELECT id FROM hesabat_bolmeleri WHERE slug='aksesuar' LIMIT 1") : [];
                         if ($hb && d_table($conn, 'sifaris_hesabat_bolmeleri')) $conn->query('INSERT IGNORE INTO sifaris_hesabat_bolmeleri (sifaris_id, bolme_id) VALUES (' . $newId . ', ' . (int)$hb['id'] . ')');
                     }

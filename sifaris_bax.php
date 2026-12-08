@@ -54,10 +54,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'p
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'anbar' && axca_csrf_ok($_POST['csrf'] ?? '')) {
     $anAct = (string)($_POST['act'] ?? ''); $anU = (int)($_SESSION['user_id'] ?? 0); $anR = [false, 'Əməliyyat tanınmadı.'];
-    if ($anAct === 'issue') $anR = an_issue($conn, (int)($_POST['line'] ?? 0), (int)($_POST['q'] ?? 0), $anU);
+    if ($anAct === 'issue') $anR = an_issue($conn, (int)($_POST['line'] ?? 0), an_q($_POST['q'] ?? 0), $anU);
     elseif ($anAct === 'issue_all') { [$g, $sh] = an_issue_order($conn, $id, $anU); $anR = [$g > 0 || $sh === 0, $g . ' sətir verildi' . ($sh ? ', ' . $sh . ' sətirdə anbarda çatmır (Alınmalılara düşüb).' : '.')]; }
-    elseif ($anAct === 'set') $anR = an_line_set($conn, (int)($_POST['line'] ?? 0), (int)($_POST['q'] ?? 0));
-    elseif ($anAct === 'add') $anR = an_order_add($conn, $id, (int)($_POST['mid'] ?? 0), max(1, (int)($_POST['q'] ?? 1))) ? [true, 'Material sifarişə əlavə olundu.'] : [false, 'Əlavə olunmadı.'];
+    elseif ($anAct === 'set') $anR = an_line_set($conn, (int)($_POST['line'] ?? 0), an_q($_POST['q'] ?? 0));
+    elseif ($anAct === 'add') $anR = an_order_add($conn, $id, (int)($_POST['mid'] ?? 0), max(0.001, an_q($_POST['q'] ?? 1))) ? [true, 'Material sifarişə əlavə olundu.'] : [false, 'Əlavə olunmadı.'];
     $_SESSION['bax_flash'] = ['anbar', $anR[1]]; header('Location: sifaris_bax.php?id=' . $id . '#anbar'); exit;
 }
 $payOk = d_table($conn, 'satis_odenisleri') && d_col($conn, 'satis_odenisleri', 'satis_type') && d_col($conn, 'satis_odenisleri', 'satis_id');
@@ -448,19 +448,19 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <?php if (!$anL): ?><div class="muted" style="margin-bottom:8px">Bu sifarişdə anbardan götürüləcək material yoxdur.</div><?php else: ?>
     <div class="scroll"><table class="rt"><thead><tr><th>Material</th><th class="n">Lazım</th><th class="n">Verilib</th><th class="n">Anbarda</th><th>Vəziyyət</th><th></th></tr></thead><tbody>
     <?php $anShort = 0; foreach ($anL as $l): $aLeft = $l['miqdar'] - $l['verilen']; if ($l['short'] > 0) $anShort++; ?>
-      <tr><td data-l="Material"><b><?= axca_h($l['ad']) ?></b></td><td class="n" data-l="Lazım"><?= (int)$l['miqdar'] ?></td><td class="n" data-l="Verilib"><?= (int)$l['verilen'] ?></td><td class="n" data-l="Anbarda"><?= (int)$l['stok'] ?></td>
+      <tr><td data-l="Material"><b><?= axca_h($l['ad']) ?></b></td><td class="n" data-l="Lazım"><?= an_fmt((float)$l['miqdar']) ?></td><td class="n" data-l="Verilib"><?= an_fmt((float)$l['verilen']) ?></td><td class="n" data-l="Anbarda"><?= an_fmt((float)$l['stok']) ?></td>
       <td data-l="Vəziyyət"><?php if ($l['status'] !== 'gozleyir' || $aLeft <= 0): ?><span class="pill" style="background:#dcfce7;color:#166534">✔ Verilib</span>
         <?php elseif ($l['short'] > 0): ?><span class="pill" style="background:#fee2e2;color:#991b1b">⚠ <?= (int)$l['short'] ?> çatmır</span><?= $l['res'] > 0 ? ' <small class="muted">' . (int)$l['res'] . ' ayrılıb</small>' : '' ?> <a href="alinmalilar.php"><small>Alınmalılar</small></a>
         <?php else: ?><span class="pill" style="background:#dbeafe;color:#1e40af">Ayrılıb (<?= (int)$l['res'] ?>)</span><?php endif; ?></td>
       <td><div style="display:flex;flex-direction:column;gap:4px;min-width:150px"><?php if ($l['status'] === 'gozleyir' && $aLeft > 0): ?>
-        <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="issue"><input type="hidden" name="line" value="<?= (int)$l['id'] ?>"><input class="inp" type="number" name="q" min="1" max="<?= $aLeft ?>" value="<?= max(1, min($aLeft, $l['stok'])) ?>" style="width:70px"><button class="btn ghost" type="submit">Anbardan ver</button></form>
-        <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px" title="Lazım olan miqdarı dəyiş (0 = sil)"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="set"><input type="hidden" name="line" value="<?= (int)$l['id'] ?>"><input class="inp" type="number" name="q" min="0" value="<?= (int)$l['miqdar'] ?>" style="width:70px"><button class="btn ghost" type="submit">✎ Miqdarı dəyiş</button></form><?php endif; ?></div></td></tr>
+        <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="issue"><input type="hidden" name="line" value="<?= (int)$l['id'] ?>"><input class="inp" type="number" step="any" name="q" min="0.001" max="<?= an_fmt((float)$aLeft) ?>" value="<?= max(1, min($aLeft, $l['stok'])) ?>" style="width:70px"><button class="btn ghost" type="submit">Anbardan ver</button></form>
+        <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:inline-flex;gap:4px" title="Lazım olan miqdarı dəyiş (0 = sil)"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="set"><input type="hidden" name="line" value="<?= (int)$l['id'] ?>"><input class="inp" type="number" step="any" name="q" min="0" value="<?= an_fmt((float)$l['miqdar']) ?>" style="width:70px"><button class="btn ghost" type="submit">✎ Miqdarı dəyiş</button></form><?php endif; ?></div></td></tr>
     <?php endforeach; ?></tbody></table></div>
     <?php if (array_filter($anL, fn($l) => $l['status'] === 'gozleyir' && $l['miqdar'] > $l['verilen'])): ?><form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="margin-top:8px" onsubmit="return confirm('Anbarda olan bütün materiallar sifarişə verilsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="issue_all"><button class="btn" type="submit">📦 Anbarda olanların hamısını ver</button></form><?php endif; ?>
     <?php endif; ?>
     <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="anbar"><input type="hidden" name="act" value="add">
       <select class="inp" name="mid" style="width:auto;max-width:260px" required><option value="">+ Material əlavə et</option><?php foreach ($anAll as $am): ?><option value="<?= (int)$am['id'] ?>"><?= axca_h($am['ad'] . (trim((string)($am['olcu'] ?? '')) !== '' ? ' — ' . $am['olcu'] : '')) ?> (qalıq <?= (int)$am['stok_say'] ?>)</option><?php endforeach; ?></select>
-      <input class="inp" type="number" name="q" min="1" value="1" style="width:70px"><button class="btn ghost" type="submit">Əlavə et</button></form>
+      <input class="inp" type="number" step="any" name="q" min="0.001" value="1" style="width:70px"><button class="btn ghost" type="submit">Əlavə et</button></form>
   </section>
 
   <section class="card"><h3>İş əmrləri</h3>
