@@ -1291,7 +1291,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     </style>
     <style>
       .wk{overflow:visible !important}
-      table.wk{table-layout:auto;width:auto;max-width:100%}
+      table.wk{table-layout:auto;width:auto;min-width:0;max-width:100%}
       table.wk th,table.wk td{padding:8px 12px;vertical-align:middle;white-space:nowrap}
       table.wk .c-id{text-align:center}
       table.wk th{font-size:11px;letter-spacing:.4px}
