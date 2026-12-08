@@ -1289,15 +1289,30 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
       .ed-lbl{display:block;font-size:12px;color:#475569;margin:6px 0 2px}
       .ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
     </style>
-    <div class="tablewrap">
-      <table>
+    <style>
+      .wk{overflow:visible !important}
+      table.wk{table-layout:fixed;width:100%;min-width:0}
+      table.wk th,table.wk td{padding:9px 10px;vertical-align:middle;white-space:nowrap}
+      table.wk th{font-size:11px;letter-spacing:.4px}
+      table.wk .c-id{width:60px}
+      table.wk .c-aylq{width:150px}
+      table.wk .c-tarix{width:170px}
+      table.wk .c-act{width:110px}
+      table.wk .w-login{width:auto}
+      table.wk .inp{padding:7px 10px;font-size:13px;border-radius:8px;font-weight:600;background:#fff}
+      table.wk td:first-child{font-weight:700;color:#334155}
+      table.wk tbody tr:not(.ed-row):hover{background:#f8fafc}
+      table.wk tr.ed-row td{white-space:normal}
+    </style>
+    <div class="tablewrap wk">
+      <table class="wk">
         <thead>
           <tr>
-            <th class="w-id">ID</th>
+            <th class="w-id c-id">ID</th>
             <th class="w-login">Login</th>
-            <th class="w-mini">Aylıq</th>
-            <th class="w-date">İşə qəbul</th>
-            <th class="w-act">Redaktə</th>
+            <th class="w-mini c-aylq">Aylıq</th>
+            <th class="w-date c-tarix">İşə qəbul</th>
+            <th class="w-act c-act">Redaktə</th>
           </tr>
         </thead>
         <tbody>
@@ -1316,7 +1331,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
             $rowClass = $isExited ? 'tr-exited' : ($isExitPlanned ? 'tr-exit-soon' : '');
           ?>
 <tr class="<?= h($rowClass) ?>">
-  <td class="w-id"><?= $uid ?></td>
+  <td class="w-id c-id"><?= $uid ?></td>
   <td class="w-login">
     <form id="<?= h($fid) ?>" method="post"></form>
     <form id="<?= h($fdl) ?>" method="post" onsubmit="return confirm('İşçini tam silmək istəyirsən?');"></form>
@@ -1324,13 +1339,13 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     <input type="hidden" form="<?= h($fid) ?>" name="rol" value="<?= h($row['rol']) ?>">
     <input type="hidden" form="<?= h($fid) ?>" name="vezife" value="<?= h($row['vezife']) ?>">
   </td>
-  <td class="w-mini">
+  <td class="w-mini c-aylq">
     <input class="inp num" type="number" step="0.01" form="<?= h($fid) ?>" name="ayliq_maas" value="<?= h($fmtN($row['ayliq_maas'])) ?>">
   </td>
-  <td class="w-date">
+  <td class="w-date c-tarix">
     <input class="inp" type="date" form="<?= h($fid) ?>" name="ise_qebul_tarixi" value="<?= h((string)($row['ise_qebul_tarixi'] ?? '')) ?>">
   </td>
-  <td class="w-act">
+  <td class="w-act c-act">
     <button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button>
   </td>
 </tr>
