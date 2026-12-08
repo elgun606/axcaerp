@@ -1335,23 +1335,26 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
   <td class="w-login">
     <form id="<?= h($fid) ?>" method="post"></form>
     <form id="<?= h($fdl) ?>" method="post" onsubmit="return confirm('İşçini tam silmək istəyirsən?');"></form>
-    <input class="inp" form="<?= h($fid) ?>" name="login" value="<?= h($row['login']) ?>">
     <input type="hidden" form="<?= h($fid) ?>" name="rol" value="<?= h($row['rol']) ?>">
     <input type="hidden" form="<?= h($fid) ?>" name="vezife" value="<?= h($row['vezife']) ?>">
+    <strong><?= h($row['login']) ?></strong>
   </td>
-  <td class="w-mini c-aylq">
-    <input class="inp num" type="number" step="0.01" form="<?= h($fid) ?>" name="ayliq_maas" value="<?= h($fmtN($row['ayliq_maas'])) ?>">
-  </td>
-  <td class="w-date c-tarix">
-    <input class="inp" type="date" form="<?= h($fid) ?>" name="ise_qebul_tarixi" value="<?= h((string)($row['ise_qebul_tarixi'] ?? '')) ?>">
-  </td>
-  <td class="w-act c-act">
-    <button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button>
-  </td>
+  <td class="w-mini c-aylq" style="text-align:right"><?= h($fmtN($row['ayliq_maas'])) ?></td>
+  <td class="w-date c-tarix"><?php $iseQ = (string)($row['ise_qebul_tarixi'] ?? ''); echo ($iseQ !== '' && $iseQ !== '0000-00-00') ? h(date('d.m.Y', strtotime($iseQ))) : '—'; ?></td>
+  <td class="w-act c-act"><button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button></td>
 </tr>
 <tr class="ed-row" id="ed_<?= $uid ?>" style="display:none">
   <td colspan="5">
     <div class="ed-grid">
+      <div class="ed-box">
+        <h4>Əsas</h4>
+        <label class="ed-lbl">Login</label>
+        <input class="inp" form="<?= h($fid) ?>" name="login" value="<?= h($row['login']) ?>">
+        <label class="ed-lbl">Aylıq maaş</label>
+        <input class="inp num" type="number" step="0.01" form="<?= h($fid) ?>" name="ayliq_maas" value="<?= h($fmtN($row['ayliq_maas'])) ?>">
+        <label class="ed-lbl">İşə qəbul</label>
+        <input class="inp" type="date" form="<?= h($fid) ?>" name="ise_qebul_tarixi" value="<?= h((string)($row['ise_qebul_tarixi'] ?? '')) ?>">
+      </div>
       <div class="ed-box">
         <h4>İş vaxtı</h4>
         <label class="ed-lbl">Günlük saat</label>
