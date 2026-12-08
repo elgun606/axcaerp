@@ -45,7 +45,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($draft['rows'] as $r) {
             $p = $sel[$r['i']] ?? [];
             $mq = (float)str_replace(',', '.', (string)($p['miqdar'] ?? 0));
-            $rows[] = ['ad' => $r['ad'], 'mid' => (int)($p['mid'] ?? 0), 'miqdar' => ($mq > 0 && floor($mq) == $mq) ? (int)$mq : 0]; // kəsr miqdar yazılmır
+            $mid = (string)($p['mid'] ?? '0');
+            if ($mid === 'new') { // anbarda yoxdur: yeni material kimi yarat (eyni adlı varsa onu istifadə et)
+                $vahid = mb_substr(trim((string)$r['vahid']) ?: 'ədəd', 0, 20); $ad = mb_substr(trim((string)$r['ad']), 0, 160);
+                $ex = $ad !== '' ? d_one($conn, "SELECT id FROM materiallar WHERE ad='" . $conn->real_escape_string($ad) . "' LIMIT 1") : null;
+                if ($ex) $mid = (string)$ex['id'];
+                elseif ($ad !== '') { $stt = $conn->prepare('INSERT INTO materiallar (ad, vahid, stok_say, limit_say) VALUES (?, ?, 0, 0)'); $stt->bind_param('ss', $ad, $vahid); $stt->execute(); $mid = (string)$stt->insert_id; $stt->close(); }
+                else $mid = '0';
+            }
+            $rows[] = ['ad' => $r['ad'], 'mid' => (int)$mid, 'miqdar' => ($mq > 0 && floor($mq) == $mq) ? (int)$mq : 0]; // kəsr miqdar yazılmır
         }
         [$ok, $err] = qm_apply($conn, $uid, $ted, $rows);
         $st = $conn->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, created_at) VALUES (?,?,?,?,?,'tesdiq',?,NOW())");
@@ -86,7 +94,7 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
       <td class="n"><input class="inp" style="width:90px" name="row[<?= (int)$r['i'] ?>][miqdar]" value="<?= axca_h((string)$r['miqdar']) ?>"><?= $r['tam'] ? '' : ' <span class="msg-err">tam ədəd deyil</span>' ?></td>
       <td><?= axca_h($r['vahid']) ?></td>
       <td class="n"><?= $r['qiymet'] !== null ? axca_h((string)$r['qiymet']) : '—' ?></td>
-      <td><select class="inp" name="row[<?= (int)$r['i'] ?>][mid]"><option value="0">— seçin (yazılmayacaq) —</option>
+      <td><select class="inp" name="row[<?= (int)$r['i'] ?>][mid]"><option value="0">— seçin (yazılmayacaq) —</option><option value="new" <?= empty($r['mid']) && $r['ad'] !== '' ? 'selected' : '' ?>>+ Yeni material kimi əlavə et</option>
         <?php foreach ($mats as $m): ?><option value="<?= (int)$m['id'] ?>" <?= (int)($r['mid'] ?? 0) === (int)$m['id'] ? 'selected' : '' ?>><?= axca_h($m['ad']) ?></option><?php endforeach; ?></select></td>
     </tr>
   <?php endforeach; if (!$draft['rows']): ?><tr><td colspan="5" class="muted">Şəkildə sətir tapılmadı.</td></tr><?php endif; ?>
