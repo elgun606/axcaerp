@@ -5,9 +5,100 @@
  */
 require_once __DIR__ . '/asist_lib.php';
 require_once __DIR__ . '/anbar_lib.php';
+require_once __DIR__ . '/wa_lib.php';
+require_once __DIR__ . '/kenar_lib.php';
 
 function qm_ensure(mysqli $c): void {
-    $c->query("CREATE TABLE IF NOT EXISTS qaime (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, tedarikci VARCHAR(160) NULL, qaime_tarix DATE NULL, cem DECIMAL(12,2) NULL, yol VARCHAR(255) NULL, status VARCHAR(20) NOT NULL DEFAULT 'gozleyir', satirlar LONGTEXT NULL, created_at DATETIME NOT NULL, KEY (user_id)) DEFAULT CHARSET=utf8mb4");
+    static $done = false; if ($done) return; $done = true;
+    $c->query("CREATE TABLE IF NOT EXISTS qaime (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, tedarikci VARCHAR(160) NULL, qaime_tarix DATE NULL, cem DECIMAL(12,2) NULL, yol VARCHAR(255) NULL, status VARCHAR(20) NOT NULL DEFAULT 'tesdiq', satirlar LONGTEXT NULL, created_at DATETIME NOT NULL, KEY (user_id)) DEFAULT CHARSET=utf8mb4");
+    foreach (['imza_at' => 'DATETIME NULL', 'imzalayan' => 'VARCHAR(80) NULL', 'wa_status' => 'VARCHAR(20) NULL', 'wa_xeta' => 'VARCHAR(255) NULL', 'qeyd' => 'VARCHAR(255) NULL'] as $col => $def) {
+        if (!d_col($c, 'qaime', $col)) $c->query("ALTER TABLE qaime ADD COLUMN $col $def");
+    }
+    $c->query("CREATE TABLE IF NOT EXISTS qaime_odenis (id INT AUTO_INCREMENT PRIMARY KEY, tedarikci VARCHAR(160) NOT NULL, tarix DATETIME NOT NULL, mebleg DECIMAL(12,2) NOT NULL, qeyd VARCHAR(255) NULL, created_by VARCHAR(80) NULL, KEY (tedarikci)) DEFAULT CHARSET=utf8mb4");
+}
+
+/** WhatsApp şablonları (Meta-da təsdiqlənməlidir). */
+const QM_TPL_QEBUL = 'qaime_qebul';   // {{1}} təchizatçı, {{2}} tarix, {{3}} qaimə cəmi, {{4}} cari borc
+const QM_TPL_ODENIS = 'tedaris_odenis'; // {{1}} təchizatçı, {{2}} tarix, {{3}} ödənilən məbləğ, {{4}} qalıq borc
+
+/** Təchizatçının cari borcu: qaimə cəmləri − ödənişlər. */
+function qm_balance(mysqli $c, string $ted): float {
+    qm_ensure($c);
+    $e = $c->real_escape_string($ted);
+    $a = (float)(d_one($c, "SELECT COALESCE(SUM(cem),0) m FROM qaime WHERE tedarikci='$e'")['m'] ?? 0);
+    $b = (float)(d_one($c, "SELECT COALESCE(SUM(mebleg),0) m FROM qaime_odenis WHERE tedarikci='$e'")['m'] ?? 0);
+    return round($a - $b, 2);
+}
+
+/** Təchizatçının telefonu (tedarukculer cədvəlindən). Yoxdursa boş. */
+function qm_supplier_phone(mysqli $c, string $ted): string {
+    if (!d_col($c, 'tedarukculer', 'telefon')) return '';
+    $r = d_one($c, "SELECT telefon FROM tedarukculer WHERE ad='" . $c->real_escape_string($ted) . "' LIMIT 1");
+    return $r ? mq_phone((string)$r['telefon']) : '';
+}
+
+/** Qaiməni avtomatik qeyd edir: anbara yazır, admin imzası üçün siyahıya düşür, təchizatçıya WhatsApp göndərir. */
+function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): array {
+    qm_ensure($c); an_ensure($c);
+    $ted = trim((string)($d['tedarikci'] ?? ''));
+    $tarix = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($d['tarix'] ?? '')) ? (string)$d['tarix'] : date('Y-m-d');
+    $cem = isset($d['cem']) && is_numeric($d['cem']) ? round((float)$d['cem'], 2) : null;
+    $notes = []; $apply = []; $sat = [];
+    foreach (qm_rows($c, (array)$d['satirlar']) as $r) {
+        $mid = (int)($r['mid'] ?? 0);
+        if ($mid <= 0 && $r['ad'] !== '') { // anbarda yoxdur: ad + ölçü ilə yeni material
+            $vahid = mb_substr(trim((string)$r['vahid']) ?: 'ədəd', 0, 20); $ad = mb_substr($r['ad'], 0, 160); $olcu = mb_substr($r['olcu'], 0, 60);
+            $st = $c->prepare('INSERT INTO materiallar (ad, olcu, vahid, stok_say, limit_say) VALUES (?, ?, ?, 0, 0)');
+            $st->bind_param('sss', $ad, $olcu, $vahid); $st->execute(); $mid = (int)$st->insert_id; $st->close();
+            $notes[] = 'Yeni material: ' . $ad . ($olcu !== '' ? ' ' . $olcu : '');
+        }
+        $row = ['ad' => $r['ad'], 'olcu' => $r['olcu'], 'mid' => $mid, 'miqdar' => (int)$r['miqdar'], 'vahid' => $r['vahid'], 'qiymet' => $r['qiymet']];
+        $sat[] = $row;
+        if ($mid <= 0) { $notes[] = ($r['ad'] ?: 'Sətir') . ': material tapılmadı'; continue; }
+        if (!$r['tam']) { $notes[] = $r['ad'] . ': miqdar tam ədəd deyil, yazılmadı'; continue; }
+        $apply[] = ['ad' => $r['ad'], 'mid' => $mid, 'miqdar' => (int)$r['miqdar']];
+    }
+    [$ok, $err] = qm_apply($c, $uid, $ted, $apply);
+    $notes = array_merge($notes, $err);
+    $qeyd = mb_substr(implode(' | ', $notes), 0, 255);
+    $st = $c->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, qeyd, created_at) VALUES (?,?,?,?,?,'tesdiq',?,?,NOW())");
+    $json = json_encode($sat, JSON_UNESCAPED_UNICODE);
+    $st->bind_param('issdsss', $uid, $ted, $tarix, $cem, $yol, $json, $qeyd); $st->execute(); $qid = (int)$st->insert_id; $st->close();
+
+    $wa = ['ok' => false, 'msg' => ''];
+    $phone = $ted !== '' ? qm_supplier_phone($c, $ted) : '';
+    if ($phone === '') $wa['msg'] = 'Təchizatçının telefonu tədarükçülər siyahısında yoxdur.';
+    elseif ($cem === null) $wa['msg'] = 'Qaimə cəmi oxunmadığı üçün mesaj göndərilmədi.';
+    else {
+        $borc = qm_balance($c, $ted);
+        [$wok, $wr] = wa_api_send($phone, QM_TPL_QEBUL, 'az', [$ted, date('d.m.Y', strtotime($tarix)), number_format($cem, 2, '.', ' '), number_format($borc, 2, '.', ' ')]);
+        $wa = ['ok' => $wok, 'msg' => $wok ? 'WhatsApp göndərildi.' : $wr];
+        $ws = $wok ? 'gonderildi' : 'xeta'; $wx = $wok ? null : mb_substr($wr, 0, 250);
+        $u = $c->prepare('UPDATE qaime SET wa_status=?, wa_xeta=? WHERE id=?'); $u->bind_param('ssi', $ws, $wx, $qid); $u->execute(); $u->close();
+    }
+    try { kn_notify_admins($c, 'Qaimə imzası gözləyir: ' . ($ted ?: 'təchizatçı'), 'Qaimə ' . $tarix . ($cem !== null ? ', cəmi ' . number_format($cem, 2, '.', ' ') . ' ₼' : '') . '. Qaimələr səhifəsində imzalayın.'); } catch (Throwable $e) { }
+    return ['qid' => $qid, 'ok' => $ok > 0 || !$apply, 'n' => $ok, 'notes' => $notes, 'wa' => $wa];
+}
+
+/** Admin imzası: bir dəfəlik, siyahıdan çıxır. */
+function qm_sign(mysqli $c, int $id, string $by): bool {
+    qm_ensure($c);
+    $st = $c->prepare("UPDATE qaime SET imza_at = NOW(), imzalayan = ? WHERE id = ? AND imza_at IS NULL");
+    $st->bind_param('si', $by, $id); $st->execute(); $n = $st->affected_rows; $st->close();
+    return $n > 0;
+}
+
+/** Təchizatçıya ödəniş qeyd edir və WhatsApp ilə bildirir. Qaytarır: [ok, mesaj]. */
+function qm_pay(mysqli $c, string $ted, float $m, string $qeyd, string $by): array {
+    qm_ensure($c);
+    if ($ted === '' || $m <= 0) return [false, 'Təchizatçı və məbləğ düzgün yazılmalıdır.'];
+    $st = $c->prepare("INSERT INTO qaime_odenis (tedarikci, tarix, mebleg, qeyd, created_by) VALUES (?, NOW(), ?, ?, ?)");
+    $st->bind_param('sdss', $ted, $m, $qeyd, $by); $st->execute(); $st->close();
+    $borc = qm_balance($c, $ted);
+    $phone = qm_supplier_phone($c, $ted);
+    if ($phone === '') return [true, 'Ödəniş qeyd olundu. Təchizatçının telefonu yoxdur, mesaj göndərilmədi.'];
+    [$wok, $wr] = wa_api_send($phone, QM_TPL_ODENIS, 'az', [$ted, date('d.m.Y'), number_format($m, 2, '.', ' '), number_format($borc, 2, '.', ' ')]);
+    return [true, 'Ödəniş qeyd olundu. ' . ($wok ? 'WhatsApp göndərildi.' : 'WhatsApp göndərilmədi: ' . $wr)];
 }
 
 /** Şəkildən qaimə məlumatını çıxarır. Qaytarır: ['ok'=>bool,'msg'=>..,'data'=>[tedarikci,tarix,cem,satirlar[ad,miqdar,vahid,qiymet]]] */

@@ -1,16 +1,17 @@
 <?php
-/** qaime.php - Şəkilli qaimə: şəkil yüklə → AI oxusun → yoxla → təsdiqlə → anbara giriş. */
+/** qaime.php - Şəkilli qaimə: şəkil yüklənir, AI oxuyur, avtomatik anbara yazılır, admin imzalayır, təchizatçıya WhatsApp gedir. */
 require_once __DIR__ . '/inc/auth_guard.php';
 axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/qaime_lib.php';
 qm_ensure($conn); an_ensure($conn);
+$login = (string)($_SESSION['login'] ?? 'user');
 $uid = (int)($_SESSION['user_id'] ?? 0);
-$flash = null; $draft = $_SESSION['qm_draft'] ?? null;
+$isAdm = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
+$flash = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $maxPost = (int)(ini_get('post_max_size') ?: 0);
     if (empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) { $flash = [false, 'Şəkil serverin limitindən böyükdür. Şəkli kiçildib yenidən yükləyin (təxminən 2 MB-a qədər).']; }
     elseif (!axca_csrf_ok($_POST['csrf'] ?? '')) { $flash = [false, 'Sessiya yenilənib, yenidən cəhd edin.']; }
     elseif (($_POST['action'] ?? '') === 'upload') {
@@ -18,7 +19,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $info = ($f && ($f['error'] ?? 1) === UPLOAD_ERR_OK && $f['size'] <= 8 * 1048576) ? @getimagesize($f['tmp_name']) : false;
         if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) $flash = [false, 'Yalnız JPG, PNG və ya WEBP şəkil (8 MB-a qədər).'];
         else {
-            $mime = $info['mime'];
             $root = __DIR__ . '/uploads/qaime/'; if (!is_dir($root)) @mkdir($root, 0775, true);
             if (!is_file($root . '.htaccess')) @file_put_contents($root . '.htaccess', "Require all denied\nDeny from all\n");
             $name = date('Ymd_His') . '_' . bin2hex(random_bytes(6)) . '.jpg';
@@ -29,96 +29,86 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $res = qm_extract($root . $name, 'image/jpeg');
                 if (!$res['ok']) $flash = [false, $res['msg']];
                 else {
-                    $d = $res['data'];
-                    $draft = ['yol' => 'uploads/qaime/' . $name, 'tedarikci' => trim((string)($d['tedarikci'] ?? '')), 'tarix' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($d['tarix'] ?? '')) ? $d['tarix'] : date('Y-m-d'),
-                        'cem' => isset($d['cem']) && is_numeric($d['cem']) ? (float)$d['cem'] : null, 'rows' => qm_rows($conn, $d['satirlar'])];
-                    $_SESSION['qm_draft'] = $draft;
-                    $flash = [true, 'Qaimə oxundu. Aşağıda yoxlayın və təsdiqləyin.'];
+                    $r = qm_process($conn, $uid, $res['data'], 'uploads/qaime/' . $name, $login);
+                    $txt = 'Qaimə avtomatik qeyd olundu: ' . (int)$r['n'] . ' sətir anbara yazıldı. ' . $r['wa']['msg'];
+                    if ($r['notes']) $txt .= ' Diqqət: ' . implode('; ', $r['notes']);
+                    $flash = [$r['ok'], $txt . ' Admin imzası gözləyir.'];
                 }
             }
         }
     }
-    elseif (($_POST['action'] ?? '') === 'confirm' && $draft) {
-        $ted = trim((string)($_POST['tedarikci'] ?? $draft['tedarikci']));
-        $sel = $_POST['row'] ?? [];
-        $rows = [];
-        foreach ($draft['rows'] as $r) {
-            $p = $sel[$r['i']] ?? [];
-            $mq = (float)str_replace(',', '.', (string)($p['miqdar'] ?? 0));
-            $mid = (string)($p['mid'] ?? '0');
-            $olcu = mb_substr(trim((string)($p['olcu'] ?? $r['olcu'] ?? '')), 0, 60);
-            if ($mid === 'new') { // anbarda yoxdur: yeni material kimi yarat (eyni ad + ölçü varsa onu istifadə et)
-                $vahid = mb_substr(trim((string)$r['vahid']) ?: 'ədəd', 0, 20); $ad = mb_substr(trim((string)$r['ad']), 0, 160);
-                $ex = $ad !== '' ? d_one($conn, "SELECT id FROM materiallar WHERE ad='" . $conn->real_escape_string($ad) . "' AND COALESCE(olcu,'')='" . $conn->real_escape_string($olcu) . "' LIMIT 1") : null;
-                if ($ex) $mid = (string)$ex['id'];
-                elseif ($ad !== '') { $stt = $conn->prepare('INSERT INTO materiallar (ad, olcu, vahid, stok_say, limit_say) VALUES (?, ?, ?, 0, 0)'); $stt->bind_param('sss', $ad, $olcu, $vahid); $stt->execute(); $mid = (string)$stt->insert_id; $stt->close(); }
-                else $mid = '0';
-            }
-            $rows[] = ['ad' => $r['ad'], 'olcu' => $olcu, 'mid' => (int)$mid, 'miqdar' => ($mq > 0 && floor($mq) == $mq) ? (int)$mq : 0]; // kəsr miqdar yazılmır
-        }
-        [$ok, $err] = qm_apply($conn, $uid, $ted, $rows);
-        $st = $conn->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, created_at) VALUES (?,?,?,?,?,'tesdiq',?,NOW())");
-        $json = json_encode($rows, JSON_UNESCAPED_UNICODE); $tar = $draft['tarix']; $cem = $draft['cem']; $yol = $draft['yol'];
-        $st->bind_param('issdss', $uid, $ted, $tar, $cem, $yol, $json); $st->execute(); $st->close();
-        unset($_SESSION['qm_draft']); $draft = null;
-        $flash = [empty($err), "Anbara yazıldı: $ok sətir." . ($err ? ' Yazılmayanlar: ' . implode(' ', $err) : '')];
+    elseif (($_POST['action'] ?? '') === 'imza') {
+        if (!$isAdm) $flash = [false, 'Yalnız admin imzalaya bilər.'];
+        else $flash = qm_sign($conn, (int)($_POST['id'] ?? 0), $login) ? [true, 'İmzalandı, siyahıdan çıxarıldı.'] : [false, 'Artıq imzalanıb və ya tapılmadı.'];
     }
-    elseif (($_POST['action'] ?? '') === 'cancel') { unset($_SESSION['qm_draft']); $draft = null; $flash = [true, 'Ləğv edildi.']; }
+    elseif (($_POST['action'] ?? '') === 'odenis') {
+        if (!$isAdm) $flash = [false, 'Yalnız admin ödəniş qeyd edə bilər.'];
+        else $flash = qm_pay($conn, trim((string)($_POST['tedarikci'] ?? '')), round((float)str_replace(',', '.', (string)($_POST['mebleg'] ?? 0)), 2), mb_substr(trim((string)($_POST['qeyd'] ?? '')), 0, 240), $login);
+    }
 }
 
-$mats = d_rows($conn, 'SELECT id, ad, olcu, vahid FROM materiallar ORDER BY ad, olcu');
-$son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, q.satirlar, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY COALESCE(q.qaime_tarix, DATE(q.created_at)) DESC, q.id DESC LIMIT 20');
+$pending = d_rows($conn, "SELECT id, tedarikci, qaime_tarix, cem, qeyd, created_at FROM qaime WHERE imza_at IS NULL ORDER BY id DESC LIMIT 50");
+$son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, q.satirlar, q.wa_status, q.imza_at, q.imzalayan, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY COALESCE(q.qaime_tarix, DATE(q.created_at)) DESC, q.id DESC LIMIT 25');
+$sups = d_rows($conn, "SELECT DISTINCT tedarikci FROM qaime WHERE COALESCE(tedarikci,'') <> '' ORDER BY tedarikci");
+$f = fn($v) => number_format((float)$v, 2, '.', ' ');
 axca_layout_start('Şəkilli qaimə', 'qaime');
 ?>
 <h1>Şəkilli qaimə</h1>
 <?php if ($flash): ?><div class="card" style="border-left:4px solid <?= $flash[0] ? '#16a34a' : '#dc2626' ?>;margin-bottom:12px"><?= axca_h($flash[1]) ?></div><?php endif; ?>
 
-<?php if (!$draft): ?>
 <form method="post" enctype="multipart/form-data" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
   <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="upload">
   <label>Qaimənin şəkli<br><input type="file" name="foto" id="qfoto" accept="image/*" required></label>
-  <button class="btn">Şəkli oxut</button>
-  <span class="muted" style="font-size:13px">AI şəkildən mal siyahısını oxuyur. Siz yoxlayıb təsdiqləyənə qədər anbara heç nə yazılmır.</span>
+  <button class="btn">Şəkli oxut və qeyd et</button>
+  <span class="muted" style="font-size:13px">Qaimə avtomatik anbara yazılır, təchizatçıya WhatsApp gedir. Admin sonra imzalayır.</span>
 </form>
-<?php else: ?>
-<form method="post" class="card" style="margin-top:12px">
-  <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="confirm">
-  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-    <label>Təchizatçı / mağaza<br><input class="inp" name="tedarikci" value="<?= axca_h($draft['tedarikci']) ?>"></label>
-    <div><div class="muted">Tarix</div><b><?= axca_h($draft['tarix']) ?></b></div>
-    <div><div class="muted">Qaimə cəmi (şəkildən)</div><b><?= $draft['cem'] !== null ? number_format($draft['cem'], 2, '.', ' ') . ' AZN' : '—' ?></b></div>
-  </div>
-  <div class="scroll"><table class="rt"><thead><tr><th>Şəkildəki ad</th><th>Ölçü</th><th class="n">Miqdar</th><th>Vahid</th><th class="n">Qiymət</th><th>Anbardakı material</th></tr></thead><tbody>
-  <?php foreach ($draft['rows'] as $r): ?>
-    <tr>
-      <td><?= axca_h($r['ad']) ?></td>
-      <td><input class="inp" style="width:110px" name="row[<?= (int)$r['i'] ?>][olcu]" value="<?= axca_h((string)$r['olcu']) ?>" placeholder="məs. 120x60"></td>
-      <td class="n"><input class="inp" style="width:90px" name="row[<?= (int)$r['i'] ?>][miqdar]" value="<?= axca_h((string)$r['miqdar']) ?>"><?= $r['tam'] ? '' : ' <span class="msg-err">tam ədəd deyil</span>' ?></td>
-      <td><?= axca_h($r['vahid']) ?></td>
-      <td class="n"><?= $r['qiymet'] !== null ? axca_h((string)$r['qiymet']) : '—' ?></td>
-      <td><select class="inp" name="row[<?= (int)$r['i'] ?>][mid]"><option value="0">— seçin (yazılmayacaq) —</option><option value="new" <?= empty($r['mid']) && $r['ad'] !== '' ? 'selected' : '' ?>>+ Yeni material kimi əlavə et</option>
-        <?php foreach ($mats as $m): ?><option value="<?= (int)$m['id'] ?>" <?= (int)($r['mid'] ?? 0) === (int)$m['id'] ? 'selected' : '' ?>><?= axca_h($m['ad']) ?><?= trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . axca_h($m['olcu']) : '' ?></option><?php endforeach; ?></select></td>
-    </tr>
-  <?php endforeach; if (!$draft['rows']): ?><tr><td colspan="5" class="muted">Şəkildə sətir tapılmadı.</td></tr><?php endif; ?>
-  </tbody></table></div>
-  <div style="margin-top:12px;display:flex;gap:10px"><button class="btn" name="action" value="confirm">✔ Təsdiqlə və anbara yaz</button><button class="btn ghost" name="action" value="cancel">Ləğv et</button></div>
+
+<h2 style="margin-top:18px">İmzalanmalı qaimələr (<?= count($pending) ?>)</h2>
+<div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th><th>Qeyd</th><th></th></tr></thead><tbody>
+<?php foreach ($pending as $p): ?>
+<tr>
+  <td><?= axca_h((string)($p['qaime_tarix'] ?: substr((string)$p['created_at'], 0, 10))) ?></td>
+  <td><?= trim((string)$p['tedarikci']) !== '' ? axca_h((string)$p['tedarikci']) : '<span class="muted">—</span>' ?></td>
+  <td class="n"><?= $p['cem'] !== null ? $f($p['cem']) : '—' ?></td>
+  <td style="font-size:13px"><?= axca_h((string)($p['qeyd'] ?? '')) ?></td>
+  <td><?php if ($isAdm): ?><form method="post" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="imza"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn">✍ İmzala</button></form><?php else: ?><span class="muted">Admin imzalayır</span><?php endif; ?></td>
+</tr>
+<?php endforeach; if (!$pending): ?><tr><td colspan="5" class="muted" style="padding:12px">İmzalanmalı qaimə yoxdur.</td></tr><?php endif; ?>
+</tbody></table></div></div>
+
+<h2 style="margin-top:18px">Təchizatçılar və borc</h2>
+<div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Təchizatçı</th><th class="n">Qaimə cəmi</th><th class="n">Ödənilən</th><th class="n">Qalıq borc</th></tr></thead><tbody>
+<?php foreach ($sups as $s): $ted = (string)$s['tedarikci']; $bor = qm_balance($conn, $ted); $cem = (float)(d_one($conn, "SELECT COALESCE(SUM(cem),0) m FROM qaime WHERE tedarikci='" . $conn->real_escape_string($ted) . "'")['m'] ?? 0); ?>
+<tr><td><b><?= axca_h($ted) ?></b></td><td class="n"><?= $f($cem) ?></td><td class="n"><?= $f($cem - $bor) ?></td><td class="n"><b class="<?= $bor > 0.005 ? 'msg-err' : '' ?>"><?= $f($bor) ?></b></td></tr>
+<?php endforeach; if (!$sups): ?><tr><td colspan="4" class="muted" style="padding:12px">Təchizatçı yoxdur.</td></tr><?php endif; ?>
+</tbody></table></div></div>
+<?php if ($isAdm): ?>
+<form method="post" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:10px">
+  <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="odenis">
+  <label>Təchizatçı<br><input class="inp" name="tedarikci" list="sups" required></label>
+  <datalist id="sups"><?php foreach ($sups as $s): ?><option value="<?= axca_h((string)$s['tedarikci']) ?>"><?php endforeach; ?></datalist>
+  <label>Məbləğ (AZN)<br><input class="inp" name="mebleg" inputmode="decimal" required></label>
+  <label>Qeyd<br><input class="inp" name="qeyd"></label>
+  <button class="btn ghost">Ödəniş qeyd et (WhatsApp gedəcək)</button>
 </form>
 <?php endif; ?>
 
 <h2 style="margin-top:18px">Son qaimələr</h2>
-<div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th><th class="n">Sətir</th><th>İşçi</th></tr></thead><tbody>
+<div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th><th class="n">Sətir</th><th>WhatsApp</th><th>İmza</th><th>İşçi</th></tr></thead><tbody>
 <?php foreach ($son as $r): $lines = json_decode((string)($r['satirlar'] ?? ''), true); $lines = is_array($lines) ? $lines : []; ?>
 <tr>
   <td><?= axca_h((string)($r['qaime_tarix'] ?: substr((string)$r['created_at'], 0, 10))) ?></td>
   <td><?= trim((string)$r['tedarikci']) !== '' ? axca_h((string)$r['tedarikci']) : '<span class="muted">—</span>' ?></td>
-  <td class="n"><?= $r['cem'] !== null ? number_format((float)$r['cem'], 2, '.', ' ') : '—' ?></td>
+  <td class="n"><?= $r['cem'] !== null ? $f($r['cem']) : '—' ?></td>
   <td class="n"><?= count($lines) ?></td>
+  <td><?= $r['wa_status'] === 'gonderildi' ? '<span class="pill" style="background:#e8f7ee;color:#116b35">göndərildi</span>' : ($r['wa_status'] === 'xeta' ? '<span class="msg-err">xəta</span>' : '<span class="muted">—</span>') ?></td>
+  <td><?= $r['imza_at'] ? '✍ ' . axca_h((string)$r['imzalayan']) : '<span class="muted">gözləyir</span>' ?></td>
   <td><?= axca_h((string)($r['login'] ?? '')) ?></td>
 </tr>
-<?php if ($lines): ?><tr><td colspan="5" style="padding:0 12px 8px"><details><summary class="muted">Sətirləri göstər</summary>
+<?php if ($lines): ?><tr><td colspan="7" style="padding:0 12px 8px"><details><summary class="muted">Sətirləri göstər</summary>
   <ul style="margin:6px 0 0;padding-left:18px;font-size:13px"><?php foreach ($lines as $ln): ?><li><?= axca_h((string)($ln['ad'] ?? '')) ?><?= trim((string)($ln['olcu'] ?? '')) !== '' ? ' · ' . axca_h((string)$ln['olcu']) : '' ?> — <?= axca_h((string)($ln['miqdar'] ?? '')) ?> <?= axca_h((string)($ln['vahid'] ?? '')) ?></li><?php endforeach; ?></ul>
 </details></td></tr><?php endif; ?>
-<?php endforeach; if (!$son): ?><tr><td colspan="5" class="muted" style="padding:12px">Hələ qaimə yoxdur.</td></tr><?php endif; ?>
+<?php endforeach; if (!$son): ?><tr><td colspan="7" class="muted" style="padding:12px">Hələ qaimə yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div></div>
 <script>
 (function(){var f=document.getElementById('qfoto');if(!f)return;
