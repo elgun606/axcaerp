@@ -60,8 +60,14 @@ function clock(){const d=new Date();$('#clk').textContent=d.toLocaleTimeString('
 function render(calls){const m=$('#m');if(!calls.length){m.innerHTML='';return}
  m.innerHTML=calls.map(c=>'<div class="call" data-id="'+c.id+'"><div><div class="nm">'+esc(c.ad)+'</div></div><div class="arr">→</div><div><div class="ms">'+esc(c.masa||'Sex')+'</div><div class="sub">'+esc(c.is?c.is+(c.kod?' · sifariş '+c.kod:''):c.metn)+'</div></div><div class="tm">'+esc(c.vaxt)+'<b>toxunun: gəldi</b></div></div>').join('');
  m.querySelectorAll('.call').forEach(e=>e.onclick=async()=>{const fd=new FormData();fd.append('k',KEY);fd.append('ack',e.dataset.id);await fetch('sex_ekran.php',{method:'POST',body:fd});poll()})}
+let Q=[],busy=false;
+/* Elanlar (tip mesaj) növbənin BAŞINA düşür və 3 dəfə oxunur; digər çağırışlar onlar bitənə qədər gözləyir. */
+function enqueue(text,rep){if(!sound)return;const n=rep||1;if(rep===3){Q.unshift(...Array(3).fill(text))}else Q.push(...Array(n).fill(text));drain()}
+function drain(){if(busy||!sound||!Q.length||!('speechSynthesis' in window))return;busy=true;const t=Q.shift();beep();let done=false;const next=()=>{if(done)return;done=true;busy=false;setTimeout(drain,400)};
+  const u=new SpeechSynthesisUtterance(t);u.lang=lang;if(voice)u.voice=voice;u.rate=.92;u.volume=1;u.onend=next;u.onerror=next;setTimeout(()=>{speechSynthesis.speak(u);setTimeout(next,Math.max(8000,t.length*120))},800)}
+function ackQuiet(id){const fd=new FormData();fd.append('k',KEY);fd.append('ack',id);fetch('sex_ekran.php',{method:'POST',body:fd}).catch(()=>{})}
 async function poll(){try{const r=await fetch('sex_ekran.php?poll=1&k='+encodeURIComponent(KEY),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const now=Date.now();
-  j.calls.forEach(c=>{const s=seen[c.id];if(!s){seen[c.id]={t:now,n:1};speak(phrase(c),2)}else if(sound&&now-s.t>(s.n===1?20000:60000)){s.t=now;s.n++;speak(phrase(c),1)}});
+  j.calls.forEach(c=>{const s=seen[c.id];if(!s){seen[c.id]={t:now,n:1};if(c.tip==='mesaj'){enqueue(phrase(c),3);setTimeout(()=>ackQuiet(c.id),45000)}else enqueue(phrase(c),1)}else if(sound&&!Q.length&&!busy&&c.tip!=='mesaj'&&now-s.t>(s.n===1?20000:60000)){s.t=now;s.n++;enqueue(phrase(c),1)}});
   Object.keys(seen).forEach(k=>{if(!j.calls.find(c=>String(c.id)===k))delete seen[k]});render(j.calls)}catch(e){}}
 const MON=['','Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
 function board(b){const e=$('#bd');if(!b.rows.length){e.style.display='none';return}e.style.display='flex';
