@@ -10,7 +10,9 @@ $uid = (int)($_SESSION['user_id'] ?? 0);
 $flash = null; $draft = $_SESSION['qm_draft'] ?? null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!axca_csrf_ok($_POST['csrf'] ?? '')) { $flash = [false, 'Sessiya yenilənib, yenidən cəhd edin.']; }
+    $maxPost = (int)(ini_get('post_max_size') ?: 0);
+    if (empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) { $flash = [false, 'Şəkil serverin limitindən böyükdür. Şəkli kiçildib yenidən yükləyin (təxminən 2 MB-a qədər).']; }
+    elseif (!axca_csrf_ok($_POST['csrf'] ?? '')) { $flash = [false, 'Sessiya yenilənib, yenidən cəhd edin.']; }
     elseif (($_POST['action'] ?? '') === 'upload') {
         $f = $_FILES['foto'] ?? null;
         $info = ($f && ($f['error'] ?? 1) === UPLOAD_ERR_OK && $f['size'] <= 8 * 1048576) ? @getimagesize($f['tmp_name']) : false;
@@ -65,7 +67,7 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
 <?php if (!$draft): ?>
 <form method="post" enctype="multipart/form-data" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
   <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="upload">
-  <label>Qaimənin şəkli<br><input type="file" name="foto" accept="image/*" required></label>
+  <label>Qaimənin şəkli<br><input type="file" name="foto" id="qfoto" accept="image/*" required></label>
   <button class="btn">Şəkli oxut</button>
   <span class="muted" style="font-size:13px">AI şəkildən mal siyahısını oxuyur. Siz yoxlayıb təsdiqləyənə qədər anbara heç nə yazılmır.</span>
 </form>
@@ -97,4 +99,10 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
 <div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th><th>İşçi</th></tr></thead><tbody>
 <?php foreach ($son as $r): ?><tr><td><?= axca_h((string)($r['qaime_tarix'] ?: substr((string)$r['created_at'], 0, 10))) ?></td><td><?= axca_h((string)$r['tedarikci']) ?></td><td class="n"><?= $r['cem'] !== null ? number_format((float)$r['cem'], 2, '.', ' ') : '—' ?></td><td><?= axca_h((string)($r['login'] ?? '')) ?></td></tr><?php endforeach; if (!$son): ?><tr><td colspan="4" class="muted" style="padding:12px">Hələ qaimə yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div></div>
+<script>
+(function(){var f=document.getElementById('qfoto');if(!f)return;
+f.addEventListener('change',function(){var file=f.files&&f.files[0];if(!file||file.size<=1.5*1048576||!window.createImageBitmap)return;
+  createImageBitmap(file).then(function(b){var k=Math.min(1,1800/Math.max(b.width,b.height));var c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+    c.toBlob(function(blob){if(!blob)return;try{var dt=new DataTransfer();dt.items.add(new File([blob],'qaime.jpg',{type:'image/jpeg'}));f.files=dt.files;}catch(e){}},'image/jpeg',0.85);}).catch(function(){});});})();
+</script>
 <?php axca_layout_end(); ?>
