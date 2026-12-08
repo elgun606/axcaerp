@@ -1284,7 +1284,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     <!-- ✅ Users table -->
     <style>
       .wrows{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;margin-top:8px}
-      .wrow{display:grid;grid-template-columns:50px minmax(110px,1.2fr) minmax(100px,1fr) minmax(110px,1fr) minmax(110px,1fr) minmax(90px,.8fr) minmax(90px,.8fr) 96px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
+      .wrow{display:grid;grid-template-columns:46px minmax(100px,1.1fr) minmax(90px,1fr) minmax(100px,1fr) minmax(100px,1fr) minmax(100px,1fr) minmax(90px,.9fr) minmax(80px,.8fr) 90px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
       .wrow.wh{height:40px;background:#f8fafc;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#64748b}
       .wrow.wb{min-height:52px;font-size:14px;color:#0f172a;background:#fff}
       .wrow.wb:hover{background:#fbfdff}
@@ -1306,6 +1306,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
         <div>Login</div>
         <div>Status</div>
         <div>Son giriş</div>
+        <div class="n">Bu gün alacağı</div>
         <div class="n">Bu ay qazanılan</div>
         <div class="n">Bu ay gecikmə</div>
         <div class="n">Aylıq</div>
@@ -1355,7 +1356,13 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
           ?>
           <div style="color:<?= $stClr ?>;font-weight:700;font-size:13px"><?= h($stTxt) ?></div>
           <div style="font-size:13px;color:#475569"><?= $sonG ? h(date('d.m H:i', strtotime((string)$sonG))) : '—' ?></div>
-          <?php $mzS = mz_calc($conn, $uid, sprintf('%04d-%02d', $il, $ay))['s']; ?>
+          <?php
+            $mzS = mz_calc($conn, $uid, sprintf('%04d-%02d', $il, $ay))['s'];
+            $todayRow = null;
+            foreach (mz_calc($conn, $uid, date('Y-m'))['days'] as $dr) if ($dr['d'] === date('Y-m-d')) { $todayRow = $dr; break; }
+            $tAmt = $todayRow ? ($todayRow['net'] ?? $todayRow['base']) : null;
+          ?>
+          <div class="n"><?= $tAmt !== null ? h(mz_money((float)$tAmt)) . ' AZN' : '—' ?></div>
           <div class="n"><?= h(mz_money((float)$mzS['qazanilan'])) ?> AZN</div>
           <div class="n"><?= h(mz_hm((int)$mzS['gecikme_sec'])) ?></div>
           <div class="n"><?= h($fmtN($row['ayliq_maas'])) ?></div>
