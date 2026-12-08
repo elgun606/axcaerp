@@ -1284,11 +1284,16 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     <!-- ✅ Users table -->
     <style>
       .wrows{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;margin-top:8px}
-      .wrow{display:grid;grid-template-columns:46px minmax(100px,1.1fr) minmax(90px,1fr) minmax(100px,1fr) minmax(100px,1fr) minmax(100px,1fr) minmax(90px,.9fr) minmax(80px,.8fr) 90px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
+      .wrow{display:grid;grid-template-columns:46px minmax(110px,1.1fr) minmax(90px,1fr) minmax(90px,1fr) minmax(90px,1fr) minmax(100px,1fr) minmax(100px,1fr) minmax(90px,.9fr) minmax(90px,.9fr) minmax(110px,1fr) 90px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
       .wrow.wh{height:40px;background:#f8fafc;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#64748b}
       .wrow.wb{min-height:52px;font-size:14px;color:#0f172a;background:#fff}
       .wrow.wb:hover{background:#fbfdff}
       .wrow.wb.tr-exited{background:#fee2e2}
+      .inl{border:1px solid transparent;background:transparent;padding:5px 7px;border-radius:7px;font:inherit;color:inherit;width:100%;min-width:0}
+      .inl:hover{border-color:#cbd5e1;background:#fff}
+      .inl:focus{outline:none;border-color:#3b82f6;background:#fff}
+      .inl.num{text-align:right}
+      .wrow .n .inl{text-align:right}
       .wrow .c{text-align:center}
       .wrow .n{text-align:right;padding-right:18px}
       .wedit{display:none;background:#f8fafc;padding:12px 14px;border-bottom:1px solid var(--border)}
@@ -1310,6 +1315,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
         <div class="n">Bu ay qazanılan</div>
         <div class="n">Bu ay gecikmə</div>
         <div class="n">Aylıq</div>
+        <div>İşə qəbul</div>
         <div class="c"></div>
       </div>
     <?php $fmtN = fn($v) => rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'); ?>
@@ -1343,7 +1349,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
           <div>
             <input type="hidden" form="<?= h($fid) ?>" name="rol" value="<?= h($row['rol']) ?>">
             <input type="hidden" form="<?= h($fid) ?>" name="vezife" value="<?= h($row['vezife']) ?>">
-            <strong><?= h($row['login']) ?></strong>
+            <input class="inl" form="<?= h($fid) ?>" name="login" value="<?= h($row['login']) ?>" style="font-weight:700">
           </div>
           <?php
             $gk = $giris[$uid] ?? null;
@@ -1365,20 +1371,12 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
           <div class="n"><?= $tAmt !== null ? h(mz_money((float)$tAmt)) . ' AZN' : '—' ?></div>
           <div class="n"><?= h(mz_money((float)$mzS['qazanilan'])) ?> AZN</div>
           <div class="n"><?= h(mz_hm((int)$mzS['gecikme_sec'])) ?></div>
-          <div class="n"><?= h($fmtN($row['ayliq_maas'])) ?></div>
+          <div class="n"><input class="inl num" type="number" step="0.01" form="<?= h($fid) ?>" name="ayliq_maas" value="<?= h($fmtN($row['ayliq_maas'])) ?>"></div>
+          <div><input class="inl" type="date" form="<?= h($fid) ?>" name="ise_qebul_tarixi" value="<?= h($iseQ) ?>"></div>
           <div class="c"><button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button></div>
         </div>
         <div class="wedit" id="ed_<?= $uid ?>">
           <div class="ed-grid">
-            <div class="ed-box">
-              <h4>Əsas</h4>
-              <label class="ed-lbl">Login</label>
-              <input class="inp" form="<?= h($fid) ?>" name="login" value="<?= h($row['login']) ?>">
-              <label class="ed-lbl">Aylıq maaş</label>
-              <input class="inp num" type="number" step="0.01" form="<?= h($fid) ?>" name="ayliq_maas" value="<?= h($fmtN($row['ayliq_maas'])) ?>">
-              <label class="ed-lbl">İşə qəbul</label>
-              <input class="inp" type="date" form="<?= h($fid) ?>" name="ise_qebul_tarixi" value="<?= h($iseQ) ?>">
-            </div>
             <div class="ed-box">
               <h4>İş vaxtı</h4>
               <label class="ed-lbl">Günlük saat</label>
