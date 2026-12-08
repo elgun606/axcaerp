@@ -1,12 +1,11 @@
 <?php
 /**
- * Kənar iş müştəri hesabı.
- * Mağaza / sex müştəri kimi qeydiyyatdadır; biz onlara vasitəçi kimi xidmət edirik.
+ * Vasitəçi sifarişləri (mağaza / sex müştəri kimi qeydiyyatdadır; biz vasitəçiyik).
+ * Sifariş qeydiyyatında: «Vasitəçi sifarişi» işarəsi + müştəri qiyməti (sifarisler.vasiteci, vasiteci_qiymet).
  *
- *  - Müştərinin bizə borcu  = qəbul olunmuş kənar işlərin müştəri qiyməti + düzəliş − müştərinin ödədiyi məbləğ
+ *  - Müştərinin borcu     = qəbul olunmuş sifarişlərin müştəri qiyməti + düzəliş − müştərinin ödədiyi
  *  - Vasitəçiyə ödənilə bilər = min(vasitəçi qiymətlərinin cəmi, müştəridən tahsil olunan) − artıq vasitəçiyə ödənilən
- *    (vasitəçi payı yalnız müştəridən pul alındıqca ödənilir)
- *  - Gözlənilən mənfəət      = müştəri qiyməti − vasitəçi qiyməti (qəbul olunmuş işlər üzrə)
+ *  - Gözlənilən mənfəət   = müştəri qiyməti − vasitəçi qiyməti (qəbul olunmuş işlər)
  *
  * Müştəri açarı: telefonun son 9 rəqəmi, telefon yoxdursa ada görə.
  */
@@ -15,8 +14,8 @@ require_once __DIR__ . '/kenar_lib.php';
 function km_ensure(mysqli $c): void {
     static $done = false; if ($done) return;
     kn_ensure($c);
-    $q = $c->query("SHOW COLUMNS FROM kenar_is LIKE 'musteri_qiymet'");
-    if (!$q || $q->num_rows === 0) $c->query("ALTER TABLE kenar_is ADD COLUMN musteri_qiymet DECIMAL(12,2) NULL");
+    if (!d_col($c, 'sifarisler', 'vasiteci')) $c->query("ALTER TABLE sifarisler ADD COLUMN vasiteci TINYINT(1) NOT NULL DEFAULT 0");
+    if (!d_col($c, 'sifarisler', 'vasiteci_qiymet')) $c->query("ALTER TABLE sifarisler ADD COLUMN vasiteci_qiymet DECIMAL(12,2) NULL");
     $c->query("CREATE TABLE IF NOT EXISTS kenar_musteri_hesab (
         id INT AUTO_INCREMENT PRIMARY KEY, musteri_key VARCHAR(120) NOT NULL, musteri_ad VARCHAR(190) NOT NULL DEFAULT '',
         tarix DATETIME NOT NULL, nov VARCHAR(12) NOT NULL, mebleg DECIMAL(12,2) NOT NULL, qeyd VARCHAR(255) NOT NULL DEFAULT '',
@@ -32,36 +31,57 @@ function km_key(string $telefon, string $ad): string {
     return $a === '' ? 'ad:-' : 'ad:' . $a;
 }
 
-/** Bütün kənar işlər (legv istisna), sifariş və müştəri məlumatı ilə. */
-function km_items(mysqli $c): array {
+/** Sifarişin vasitəçi işarəsi və müştəri qiymətini yazır. */
+function km_set_order(mysqli $c, int $sid, bool $vasiteci, float $price): bool {
     km_ensure($c);
-    $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
-    return d_rows($c, "SELECT k.id, k.sifaris_id, k.tip, k.tedarukcu, k.qiymet, k.musteri_qiymet, k.status, k.qebul_at, s.musteri_adi, s.telefon
-        FROM kenar_is k JOIN sifarisler s ON s.id = k.sifaris_id
-        WHERE k.status <> 'legv'$del ORDER BY k.id DESC LIMIT 3000");
+    $v = $vasiteci ? 1 : 0; $p = ($vasiteci && $price > 0) ? round($price, 2) : null;
+    $st = $c->prepare("UPDATE sifarisler SET vasiteci = ?, vasiteci_qiymet = ? WHERE id = ?");
+    if (!$st) return false;
+    $st->bind_param('idi', $v, $p, $sid); $ok = $st->execute(); $st->close();
+    return $ok;
 }
 
 function km_blank(string $key, string $ad, string $tel): array {
-    return ['key' => $key, 'ad' => $ad, 'tel' => $tel, 'items' => [],
+    return ['key' => $key, 'ad' => $ad, 'tel' => $tel, 'orders' => [],
         'is' => 0.0, 'vas' => 0.0, 'eksik' => 0, 'pend_is' => 0.0, 'pend_vas' => 0.0,
         'odenen' => 0.0, 'vas_odenen' => 0.0, 'adj' => 0.0];
 }
 
-/** Hər müştəri üçün hesablanmış göstəricilər. Açar: km_key. */
+/** Bütün vasitəçi sifarişləri, müştəri açarına görə qruplaşdırılmış hesablama ilə. */
 function km_customers(mysqli $c): array {
-    $cus = [];
-    foreach (km_items($c) as $it) {
-        $key = km_key((string)$it['telefon'], (string)$it['musteri_adi']);
-        if (!isset($cus[$key])) $cus[$key] = km_blank($key, trim((string)$it['musteri_adi']), (string)$it['telefon']);
-        $cus[$key]['items'][] = $it;
-        $mq = $it['musteri_qiymet'] !== null ? (float)$it['musteri_qiymet'] : 0.0;
-        $vq = $it['qiymet'] !== null ? (float)$it['qiymet'] : 0.0;
-        if ($it['qebul_at'] !== null) {
-            $cus[$key]['is'] += $mq; $cus[$key]['vas'] += $vq;
-            if ($it['musteri_qiymet'] === null) $cus[$key]['eksik']++;
-        } else {
-            $cus[$key]['pend_is'] += $mq; $cus[$key]['pend_vas'] += $vq;
+    km_ensure($c);
+    $del = d_col($c, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+    $rows = d_rows($c, "SELECT s.id sid, s.musteri_adi, s.telefon, s.vasiteci_qiymet, k.id kid, k.tip, k.tedarukcu, k.qiymet, k.qebul_at
+        FROM sifarisler s LEFT JOIN kenar_is k ON k.sifaris_id = s.id AND k.status <> 'legv'
+        WHERE s.vasiteci = 1$del ORDER BY s.id DESC LIMIT 3000");
+    $cus = []; $ords = [];
+    foreach ($rows as $r) {
+        $sid = (int)$r['sid'];
+        if (!isset($ords[$sid])) {
+            $ords[$sid] = ['sid' => $sid, 'key' => km_key((string)$r['telefon'], (string)$r['musteri_adi']),
+                'ad' => trim((string)$r['musteri_adi']), 'tel' => (string)$r['telefon'],
+                'price' => $r['vasiteci_qiymet'] !== null ? (float)$r['vasiteci_qiymet'] : null, 'items' => [], 'acc' => false];
         }
+        if ($r['kid'] !== null) $ords[$sid]['items'][] = ['id' => (int)$r['kid'], 'tip' => (string)$r['tip'], 'tedarukcu' => (string)$r['tedarukcu'],
+            'qiymet' => $r['qiymet'] !== null ? (float)$r['qiymet'] : null, 'acc' => $r['qebul_at'] !== null];
+        if ($r['qebul_at'] !== null) $ords[$sid]['acc'] = true;
+    }
+    foreach ($ords as $o) {
+        $cu = $cus[$o['key']] ?? km_blank($o['key'], $o['ad'], $o['tel']);
+        if ($cu['ad'] === '') $cu['ad'] = $o['ad'];
+        if ($cu['tel'] === '') $cu['tel'] = $o['tel'];
+        $vasAcc = 0.0; $vasPend = 0.0;
+        foreach ($o['items'] as $it) { $q = (float)($it['qiymet'] ?? 0); if ($it['acc']) $vasAcc += $q; else $vasPend += $q; }
+        $price = (float)($o['price'] ?? 0);
+        if ($o['acc']) {
+            $cu['is'] += $price; if ($price <= 0) $cu['eksik']++;
+            $cu['vas'] += $vasAcc; $cu['pend_vas'] += $vasPend;
+        } else {
+            $cu['pend_is'] += $price; $cu['pend_vas'] += $vasPend;
+        }
+        $o['vas_acc'] = $vasAcc;
+        $cu['orders'][] = $o;
+        $cus[$o['key']] = $cu;
     }
     foreach (d_rows($c, "SELECT musteri_key, nov, SUM(mebleg) m, MAX(musteri_ad) ad FROM kenar_musteri_hesab GROUP BY musteri_key, nov") as $r) {
         $k = (string)$r['musteri_key'];
@@ -78,7 +98,6 @@ function km_customers(mysqli $c): array {
         $cus[$k]['odenile_bilen'] = round(min($x['vas'], $x['odenen']) - $x['vas_odenen'], 2);
         $cus[$k]['menf'] = round($x['is'] - $x['vas'], 2);
     }
-    uasort($cus, fn($a, $b) => $b['qal'] <=> $a['qal']);
     return $cus;
 }
 
@@ -87,16 +106,7 @@ function km_customer(mysqli $c, string $key): ?array {
     return km_customers($c)[$key] ?? null;
 }
 
-/** Kənar işin müştəri qiymətini yazır (boş və ya 0 = təmizlənir). */
-function km_set_price(mysqli $c, int $kenarId, float $price): bool {
-    $p = $price > 0 ? round($price, 2) : null;
-    $st = $c->prepare("UPDATE kenar_is SET musteri_qiymet = ? WHERE id = ?");
-    if (!$st) return false;
-    $st->bind_param('di', $p, $kenarId); $ok = $st->execute(); $st->close();
-    return $ok;
-}
-
-/** Müştərinin ödənişi (nov=odenis) və ya vasitəçiyə ödəniş (nov=vasiteci) və ya düzəliş (nov=duzelis). */
+/** Müştərinin ödənişi (odenis), vasitəçiyə ödəniş (vasiteci) və ya düzəliş (duzelis). */
 function km_add(mysqli $c, string $key, string $ad, string $nov, float $m, string $qeyd, string $by): bool {
     km_ensure($c);
     if ($nov === 'duzelis' ? abs($m) < 0.005 : $m <= 0) return false;
@@ -114,4 +124,36 @@ function km_history(mysqli $c, string $key): array {
     $st->bind_param('s', $key); $st->execute();
     $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC); $st->close();
     return $rows;
+}
+
+/** Sifariş səhifəsindən gələn POST-u emal edir. Qaytarır: [ok, mesaj]. */
+function km_handle(mysqli $c, int $sid, array $p, string $by): array {
+    km_ensure($c);
+    $num = fn(string $k): float => (float)str_replace(',', '.', trim((string)($p[$k] ?? '0')));
+    $act = (string)($p['act'] ?? '');
+    $qeyd = trim((string)($p['qeyd'] ?? ''));
+    if ($act === 'set') {
+        $ok = km_set_order($c, $sid, !empty($p['vasiteci']), round($num('vasiteci_qiymet'), 2));
+        return [$ok, $ok ? 'Vasitəçi məlumatı yadda saxlanıldı.' : 'Yadda saxlanmadı.'];
+    }
+    $o = d_one($c, "SELECT musteri_adi, telefon, vasiteci FROM sifarisler WHERE id = $sid LIMIT 1");
+    if (!$o || !(int)$o['vasiteci']) return [false, 'Bu sifariş vasitəçi sifarişi deyil.'];
+    $key = km_key((string)$o['telefon'], (string)$o['musteri_adi']);
+    $cu = km_customer($c, $key);
+    $ad = trim((string)$o['musteri_adi']);
+    if ($act === 'odenis') {
+        $m = round($num('mebleg'), 2);
+        return km_add($c, $key, $ad, 'odenis', $m, $qeyd !== '' ? $qeyd : 'Müştəri ödənişi', $by) ? [true, 'Müştəri ödənişi qeyd olundu.'] : [false, 'Məbləğ müsbət olmalıdır.'];
+    }
+    if ($act === 'vasiteci') {
+        $m = round($num('mebleg'), 2); $can = (float)($cu['odenile_bilen'] ?? 0);
+        if ($m <= 0) return [false, 'Məbləğ müsbət olmalıdır.'];
+        if ($m > $can + 0.005) return [false, 'Vasitəçiyə ən çox ' . number_format(max(0, $can), 2, '.', ' ') . ' AZN ödənə bilərsiniz (müştəridən tahsil olunandan artıq ödəmək olmaz).'];
+        return km_add($c, $key, $ad, 'vasiteci', $m, $qeyd !== '' ? $qeyd : 'Vasitəçiyə ödəniş', $by) ? [true, 'Vasitəçiyə ödəniş qeyd olundu.'] : [false, 'Ödəniş yazıla bilmədi.'];
+    }
+    if ($act === 'duzelis') {
+        $m = round($num('mebleg'), 2);
+        return km_add($c, $key, $ad, 'duzelis', $m, $qeyd !== '' ? $qeyd : 'Düzəliş', $by) ? [true, 'Düzəliş yazıldı.'] : [false, 'Məbləğ 0 ola bilməz.'];
+    }
+    return [false, 'Əməliyyat tanınmadı.'];
 }

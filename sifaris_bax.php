@@ -12,6 +12,7 @@ require_once __DIR__ . '/inc/wa_lib.php';
 require_once __DIR__ . '/inc/musteri_lib.php';
 require_once __DIR__ . '/inc/isemri_lib.php';
 require_once __DIR__ . '/inc/anbar_lib.php';
+require_once __DIR__ . '/inc/kenar_musteri_ui.php';
 
 o_created_ensure($conn);
 $id = (int)($_GET['id'] ?? 0);
@@ -19,6 +20,11 @@ $o = $id > 0 ? d_one($conn, "SELECT s.* FROM sifarisler s WHERE s.id=$id LIMIT 1
 if (!$o) { http_response_code(404); axca_layout_start('Sifariş tapılmadı', 'orders'); echo '<div class="card">Sifariş tapılmadı. <a href="sifarisler.php">Siyahıya qayıt</a></div>'; axca_layout_end(); exit; }
 
 o_prio_ensure($conn);
+$kmFlash = null;
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'km') {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) $kmFlash = [false, 'Sessiya yenilənib, yenidən cəhd edin.'];
+    else $kmFlash = km_handle($conn, $id, $_POST, (string)($_SESSION['login'] ?? 'user'));
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'wa' && axca_csrf_ok($_POST['csrf'] ?? '')) {
     $ev = (string)($_POST['ev'] ?? '');
     if (in_array($ev, ['imza_xatirlat', 'borc', 'qebul', 'hazir'], true)) { [$okW, $msgW] = wa_notify($conn, $id, $ev, false); $_SESSION['bax_flash'] = ['wa', $okW ? 'WhatsApp mesajı göndərildi.' : $msgW]; }
@@ -436,6 +442,7 @@ axca_layout_start('Sifariş ' . $code, 'orders');
   </section><?php endif; ?>
 
   <?php an_ensure($conn); $anL = an_order_lines($conn, (int)$id); $anAll = an_materials($conn); ?>
+  <?php km_render($conn, $id, $kmFlash); ?>
   <section class="card" id="anbar"><h3><i class="bi bi-box-seam"></i> Material və aksesuar (anbar)</h3>
     <?php if ($flashOk && $flashOk[0] === 'anbar'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
     <?php if (!$anL): ?><div class="muted" style="margin-bottom:8px">Bu sifarişdə anbardan götürüləcək material yoxdur.</div><?php else: ?>

@@ -237,6 +237,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $err = 'Sifariş növünü seçin.';
         }
 
+        if ($newId > 0 && !empty($_POST['vasiteci'])) { require_once __DIR__ . '/inc/kenar_musteri_lib.php'; km_set_order($conn, $newId, true, round(o_float($_POST['vasiteci_qiymet'] ?? 0), 2)); }
         if ($newId > 0) {
             $ht = trim((string)($_POST['hazir_tarix'] ?? ''));
             if ($ht !== '') o_eta_set($conn, $newId, $ht, '', (string)($_SESSION['login'] ?? ''));
@@ -406,6 +407,8 @@ axca_layout_start('Yeni sifariş', 'orders');
   <div id="price_custom" style="display:none">
     <label>Qiymət (AZN)<input type="number" step="0.01" min="0" name="qiymet" id="qiymet" value="<?= $v('qiymet') ?>"></label>
   </div>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" name="vasiteci" value="1" <?= !empty($_POST['vasiteci']) ? 'checked' : '' ?> onchange="document.getElementById('vas_box').style.display=this.checked?'block':'none'"> Vasitəçi sifarişi (mağaza / sex)</label>
+  <div id="vas_box" style="display:<?= !empty($_POST['vasiteci']) ? 'block' : 'none' ?>"><label>Müştəri qiyməti (AZN)<input type="number" step="0.01" min="0" name="vasiteci_qiymet" value="<?= axca_h((string)($_POST['vasiteci_qiymet'] ?? '')) ?>"></label></div>
   <label>Avans (bu gün alınan)<input type="number" step="0.01" min="0" name="avans" id="avans" value="<?= $v('avans', '0') ?>"></label>
   <div class="sumrow"><span>Məbləğ</span><b id="s_total">0,00 ₼</b></div>
   <div class="sumrow"><span>Avans</span><b id="s_adv">0,00 ₼</b></div>
