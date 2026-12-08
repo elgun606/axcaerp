@@ -4,6 +4,7 @@ ini_set('display_errors', 1);
 
 require_once __DIR__ . '/session_init.php';
 require 'db.php';
+require_once __DIR__ . '/inc/maas_lib.php';
 date_default_timezone_set('Asia/Baku');
 
 if (!isset($_SESSION['rol']) || $_SESSION['rol'] !== 'admin') {
@@ -1283,7 +1284,7 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
     <!-- ✅ Users table -->
     <style>
       .wrows{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;margin-top:8px}
-      .wrow{display:grid;grid-template-columns:56px minmax(120px,1.3fr) minmax(100px,1fr) minmax(120px,1fr) minmax(90px,.8fr) minmax(110px,1fr) 100px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
+      .wrow{display:grid;grid-template-columns:50px minmax(110px,1.2fr) minmax(100px,1fr) minmax(110px,1fr) minmax(110px,1fr) minmax(90px,.8fr) minmax(90px,.8fr) 96px;align-items:center;border-bottom:1px solid var(--border);padding:0 14px}
       .wrow.wh{height:40px;background:#f8fafc;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#64748b}
       .wrow.wb{min-height:52px;font-size:14px;color:#0f172a;background:#fff}
       .wrow.wb:hover{background:#fbfdff}
@@ -1305,8 +1306,9 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
         <div>Login</div>
         <div>Status</div>
         <div>Son giriş</div>
+        <div class="n">Bu ay qazanılan</div>
+        <div class="n">Bu ay gecikmə</div>
         <div class="n">Aylıq</div>
-        <div>İşə qəbul</div>
         <div class="c"></div>
       </div>
     <?php $fmtN = fn($v) => rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'); ?>
@@ -1353,8 +1355,10 @@ unset($_SESSION['flash_ok'], $_SESSION['flash_err']);
           ?>
           <div style="color:<?= $stClr ?>;font-weight:700;font-size:13px"><?= h($stTxt) ?></div>
           <div style="font-size:13px;color:#475569"><?= $sonG ? h(date('d.m H:i', strtotime((string)$sonG))) : '—' ?></div>
+          <?php $mzS = mz_calc($conn, $uid, sprintf('%04d-%02d', $il, $ay))['s']; ?>
+          <div class="n"><?= h(mz_money((float)$mzS['qazanilan'])) ?> AZN</div>
+          <div class="n"><?= h(mz_hm((int)$mzS['gecikme_sec'])) ?></div>
           <div class="n"><?= h($fmtN($row['ayliq_maas'])) ?></div>
-          <div><?= h($iseTxt) ?></div>
           <div class="c"><button type="button" class="btn mini" onclick="toggleEd(<?= $uid ?>)">Redaktə</button></div>
         </div>
         <div class="wedit" id="ed_<?= $uid ?>">
