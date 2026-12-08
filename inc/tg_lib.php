@@ -37,9 +37,21 @@ function tg_qaime_foto(mysqli $c, string $by, array $photos, ?int &$qid = null):
     $r = qm_process($c, $cfg['uid'], $res['data'], 'uploads/qaime/' . $name, $by);
     $qid = (int)($r['qid'] ?? 0);
     if (empty($r['ok'])) return 'Qaimə qeyd olunmadı.';
-    $txt = 'Qaimə qeyd olundu: ' . (int)$r['n'] . ' sətir anbara yazıldı. ' . (string)($r['wa']['msg'] ?? '');
-    if (!empty($r['notes'])) $txt .= ' Diqqət: ' . implode('; ', $r['notes']);
-    return trim($txt) . ' Admin imzası gözləyir.';
+    $m2 = fn($v) => number_format((float)$v, 2, '.', ' ');
+    $tot = 0.0; $lines = [];
+    foreach ((array)($r['sat'] ?? []) as $s) {
+        $cemS = $s['cem'] ?? null; if ($cemS !== null) $tot += (float)$cemS;
+        $mq = rtrim(rtrim(number_format((float)$s['miqdar'], 3, '.', ''), '0'), '.');
+        $lines[] = '• ' . $s['ad'] . ($s['olcu'] !== '' ? ' (' . $s['olcu'] . ')' : '') . ' — ' . $mq . ' ' . ($s['vahid'] ?: 'ədəd')
+            . ' · 1 ədəd: ' . ($s['vahid_qiymet'] !== null ? $m2($s['vahid_qiymet']) : '—') . ' AZN · cəmi: ' . ($cemS !== null ? $m2($cemS) : '—') . ' AZN';
+    }
+    $cemTot = $r['cem'] !== null ? (float)$r['cem'] : $tot;
+    $odText = ($r['odenis'] ?? '') === 'odenildi' ? 'ÖDƏNİLİB (' . $m2($r['odenis_mebleg']) . ' AZN)' : 'ÖDƏNİLMƏYİB';
+    $txt = 'Qaimə qeyd olundu' . ((string)$r['tedarikci'] !== '' ? ': ' . $r['tedarikci'] : '') . "\n"
+         . ($lines ? implode("\n", $lines) . "\n" : '')
+         . 'Cəmi: ' . $m2($cemTot) . ' AZN' . "\nÖdəniş: " . $odText;
+    if (!empty($r['notes'])) $txt .= "\nDiqqət: " . implode('; ', $r['notes']);
+    return $txt . "\nAdmin imzası gözləyir.";
 }
 
 /** Telegram API çağırışı (sendMessage, answerCallbackQuery və s.). Qaytarır: cavab massivi və ya null. */
