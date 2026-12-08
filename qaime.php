@@ -1,0 +1,100 @@
+<?php
+/** qaime.php - Şəkilli qaimə: şəkil yüklə → AI oxusun → yoxla → təsdiqlə → anbara giriş. */
+require_once __DIR__ . '/inc/auth_guard.php';
+axca_require_staff();
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/inc/layout.php';
+require_once __DIR__ . '/inc/qaime_lib.php';
+qm_ensure($conn); an_ensure($conn);
+$uid = (int)($_SESSION['user_id'] ?? 0);
+$flash = null; $draft = $_SESSION['qm_draft'] ?? null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) { $flash = [false, 'Sessiya yenilənib, yenidən cəhd edin.']; }
+    elseif (($_POST['action'] ?? '') === 'upload') {
+        $f = $_FILES['foto'] ?? null;
+        $info = ($f && ($f['error'] ?? 1) === UPLOAD_ERR_OK && $f['size'] <= 8 * 1048576) ? @getimagesize($f['tmp_name']) : false;
+        if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) $flash = [false, 'Yalnız JPG, PNG və ya WEBP şəkil (8 MB-a qədər).'];
+        else {
+            $mime = $info['mime'];
+            $root = __DIR__ . '/uploads/qaime/'; if (!is_dir($root)) @mkdir($root, 0775, true);
+            if (!is_file($root . '.htaccess')) @file_put_contents($root . '.htaccess', "Require all denied\nDeny from all\n");
+            $name = date('Ymd_His') . '_' . bin2hex(random_bytes(6)) . '.jpg';
+            $im = $info[2] === IMAGETYPE_PNG ? @imagecreatefrompng($f['tmp_name']) : ($info[2] === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($f['tmp_name']) : @imagecreatefromjpeg($f['tmp_name']));
+            if (!$im || !imagejpeg($im, $root . $name, 90)) $flash = [false, 'Şəkil saxlanılmadı.'];
+            else {
+                imagedestroy($im);
+                $res = qm_extract($root . $name, 'image/jpeg');
+                if (!$res['ok']) $flash = [false, $res['msg']];
+                else {
+                    $d = $res['data'];
+                    $draft = ['yol' => 'uploads/qaime/' . $name, 'tedarikci' => trim((string)($d['tedarikci'] ?? '')), 'tarix' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($d['tarix'] ?? '')) ? $d['tarix'] : date('Y-m-d'),
+                        'cem' => isset($d['cem']) && is_numeric($d['cem']) ? (float)$d['cem'] : null, 'rows' => qm_rows($conn, $d['satirlar'])];
+                    $_SESSION['qm_draft'] = $draft;
+                    $flash = [true, 'Qaimə oxundu. Aşağıda yoxlayın və təsdiqləyin.'];
+                }
+            }
+        }
+    }
+    elseif (($_POST['action'] ?? '') === 'confirm' && $draft) {
+        $ted = trim((string)($_POST['tedarikci'] ?? $draft['tedarikci']));
+        $sel = $_POST['row'] ?? [];
+        $rows = [];
+        foreach ($draft['rows'] as $r) {
+            $p = $sel[$r['i']] ?? [];
+            $mq = (float)str_replace(',', '.', (string)($p['miqdar'] ?? 0));
+            $rows[] = ['ad' => $r['ad'], 'mid' => (int)($p['mid'] ?? 0), 'miqdar' => ($mq > 0 && floor($mq) == $mq) ? (int)$mq : 0]; // kəsr miqdar yazılmır
+        }
+        [$ok, $err] = qm_apply($conn, $uid, $ted, $rows);
+        $st = $conn->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, created_at) VALUES (?,?,?,?,?,'tesdiq',?,NOW())");
+        $json = json_encode($rows, JSON_UNESCAPED_UNICODE); $tar = $draft['tarix']; $cem = $draft['cem']; $yol = $draft['yol'];
+        $st->bind_param('issdss', $uid, $ted, $tar, $cem, $yol, $json); $st->execute(); $st->close();
+        unset($_SESSION['qm_draft']); $draft = null;
+        $flash = [empty($err), "Anbara yazıldı: $ok sətir." . ($err ? ' Yazılmayanlar: ' . implode(' ', $err) : '')];
+    }
+    elseif (($_POST['action'] ?? '') === 'cancel') { unset($_SESSION['qm_draft']); $draft = null; $flash = [true, 'Ləğv edildi.']; }
+}
+
+$mats = d_rows($conn, 'SELECT id, ad, vahid FROM materiallar ORDER BY ad');
+$son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY q.id DESC LIMIT 20');
+axca_layout_start('Şəkilli qaimə', 'qaime');
+?>
+<h1>Şəkilli qaimə</h1>
+<?php if ($flash): ?><div class="card" style="border-left:4px solid <?= $flash[0] ? '#16a34a' : '#dc2626' ?>;margin-bottom:12px"><?= axca_h($flash[1]) ?></div><?php endif; ?>
+
+<?php if (!$draft): ?>
+<form method="post" enctype="multipart/form-data" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+  <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="upload">
+  <label>Qaimənin şəkli<br><input type="file" name="foto" accept="image/*" required></label>
+  <button class="btn">Şəkli oxut</button>
+  <span class="muted" style="font-size:13px">AI şəkildən mal siyahısını oxuyur. Siz yoxlayıb təsdiqləyənə qədər anbara heç nə yazılmır.</span>
+</form>
+<?php else: ?>
+<form method="post" class="card" style="margin-top:12px">
+  <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="confirm">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+    <label>Təchizatçı / mağaza<br><input class="inp" name="tedarikci" value="<?= axca_h($draft['tedarikci']) ?>"></label>
+    <div><div class="muted">Tarix</div><b><?= axca_h($draft['tarix']) ?></b></div>
+    <div><div class="muted">Qaimə cəmi (şəkildən)</div><b><?= $draft['cem'] !== null ? number_format($draft['cem'], 2, '.', ' ') . ' AZN' : '—' ?></b></div>
+  </div>
+  <div class="scroll"><table class="rt"><thead><tr><th>Şəkildəki ad</th><th class="n">Miqdar</th><th>Vahid</th><th class="n">Qiymət</th><th>Anbardakı material</th></tr></thead><tbody>
+  <?php foreach ($draft['rows'] as $r): ?>
+    <tr>
+      <td><?= axca_h($r['ad']) ?></td>
+      <td class="n"><input class="inp" style="width:90px" name="row[<?= (int)$r['i'] ?>][miqdar]" value="<?= axca_h((string)$r['miqdar']) ?>"><?= $r['tam'] ? '' : ' <span class="msg-err">tam ədəd deyil</span>' ?></td>
+      <td><?= axca_h($r['vahid']) ?></td>
+      <td class="n"><?= $r['qiymet'] !== null ? axca_h((string)$r['qiymet']) : '—' ?></td>
+      <td><select class="inp" name="row[<?= (int)$r['i'] ?>][mid]"><option value="0">— seçin (yazılmayacaq) —</option>
+        <?php foreach ($mats as $m): ?><option value="<?= (int)$m['id'] ?>" <?= (int)($r['mid'] ?? 0) === (int)$m['id'] ? 'selected' : '' ?>><?= axca_h($m['ad']) ?></option><?php endforeach; ?></select></td>
+    </tr>
+  <?php endforeach; if (!$draft['rows']): ?><tr><td colspan="5" class="muted">Şəkildə sətir tapılmadı.</td></tr><?php endif; ?>
+  </tbody></table></div>
+  <div style="margin-top:12px;display:flex;gap:10px"><button class="btn" name="action" value="confirm">✔ Təsdiqlə və anbara yaz</button><button class="btn ghost" name="action" value="cancel">Ləğv et</button></div>
+</form>
+<?php endif; ?>
+
+<h2 style="margin-top:18px">Son qaimələr</h2>
+<div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th><th>İşçi</th></tr></thead><tbody>
+<?php foreach ($son as $r): ?><tr><td><?= axca_h((string)($r['qaime_tarix'] ?: substr((string)$r['created_at'], 0, 10))) ?></td><td><?= axca_h((string)$r['tedarikci']) ?></td><td class="n"><?= $r['cem'] !== null ? number_format((float)$r['cem'], 2, '.', ' ') : '—' ?></td><td><?= axca_h((string)($r['login'] ?? '')) ?></td></tr><?php endforeach; if (!$son): ?><tr><td colspan="4" class="muted" style="padding:12px">Hələ qaimə yoxdur.</td></tr><?php endif; ?>
+</tbody></table></div></div>
+<?php axca_layout_end(); ?>
