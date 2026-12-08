@@ -141,6 +141,7 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'material_giris': return as_t_mat_in($c, $a, $uid);
             case 'maya_ozet': return [as_t_maya($c, $a), null];
             case 'surucu_haqq': return [as_t_drv_haqq($c, $a), null];
+            case 'nisye_borclari': return [as_t_nisye($c), null];
             case 'merhale_basla': return as_t_stage($c, $a, $uid, 'start');
             case 'merhale_bitir': return as_t_stage($c, $a, $uid, 'finish');
             case 'teslim_tesdiq': return as_t_deliver($c, $a, $uid);
@@ -598,6 +599,7 @@ function as_tools_x(): array {
         ['name' => 'merhale_basla', 'description' => 'YAZMA: sifarişin açıq mərhələsini (tapşırığını) başladır. sifaris_kodu: sifariş kodu; merhale: mərhələnin adının bir hissəsi (boş = cari aktiv mərhələ). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
         ['name' => 'merhale_bitir', 'description' => 'YAZMA: sifarişin mərhələsini bitirir və növbəti mərhələ açılır. sifaris_kodu: sifariş kodu; merhale: adın bir hissəsi (boş = icra olunan mərhələ). Geri alınmır, ehtiyatla istifadə edin.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
         ['name' => 'teslim_tesdiq', 'description' => 'YAZMA: sürücünün çatdırdığı sifarişi təsdiqləyir. sifaris_kodu: sifariş kodu; yigilan: sürücünün müştəridən aldığı pul (AZN, 0 ola bilər); haqq: sürücü haqqı (boşdursa sürücünün tarifinə görə). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'yigilan' => $n('Müştəridən yığılan pul, AZN'), 'haqq' => $n('Sürücü haqqı, AZN (istəyə görə)')], ['sifaris_kodu'])],
+        ['name' => 'nisye_borclari', 'description' => 'Mağazalara (təchizatçılara) nisyə ilə alınmış, hələ ödənilməmiş borclar: hər mağaza üzrə cəmi qalıq və ən yaxın ödəniş tarixi.', 'input_schema' => $obj([])],
         ['name' => 'maya_ozet', 'description' => 'Maya dəyəri xərc hovuzları: bu ayın maaşları, sabit xərclər, faktiki xərclər və cəmi. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
     ];
 }
@@ -711,4 +713,21 @@ function as_t_deliver(mysqli $c, array $a, int $uid): array {
     [$ok, $msg] = sc_deliver($c, (int)$l['id'], $got, $fee, $uid, $by);
     if (!$ok) return [$msg, null];
     return [$msg, ['summary' => 'Çatdırıldı: ' . $o['sifaris_id'] . ' (' . ($drv['ad'] ?? '') . ')', 'undo' => ['t' => 'sc_undo_t', 'id' => (int)$l['id']]]];
+}
+
+/* Mağaza (təchizatçı) üzrə açıq nisyə borcları */
+function as_t_nisye(mysqli $c): string {
+    xr_ensure($c);
+    $by = [];
+    foreach (xr_nisye_open($c) as $r) {
+        $k = trim((string)$r['sup']) !== '' ? trim((string)$r['sup']) : 'Mağaza göstərilməyib';
+        if (!isset($by[$k])) $by[$k] = ['qal' => 0.0, 'n' => 0, 'due' => null];
+        $by[$k]['qal'] += $r['qal']; $by[$k]['n']++;
+        if (!empty($r['due']) && ($by[$k]['due'] === null || $r['due'] < $by[$k]['due'])) $by[$k]['due'] = $r['due'];
+    }
+    if (!$by) return 'Açıq nisyə borcu yoxdur.';
+    uasort($by, fn($a, $b) => $b['qal'] <=> $a['qal']);
+    $out = []; $tot = 0.0;
+    foreach ($by as $k => $v) { $tot += $v['qal']; $out[] = "$k: " . as_money($v['qal']) . ' AZN (' . $v['n'] . ' alış)' . ($v['due'] ? ', ən yaxın ödəniş ' . $v['due'] : ''); }
+    return implode("\n", $out) . "\nCəmi: " . as_money($tot) . ' AZN';
 }

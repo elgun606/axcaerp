@@ -36,6 +36,7 @@ function tg_shortcuts(): array {
         '/tapsiriq' => ['Tapşırıq ver: /tapsiriq MƏTN', 'Bu tapşırığı yarat və uyğun işçiyə ver: {arg}'],
         '/geri'    => ['Son əməliyyatı geri al', 'Son əməliyyatımı geri al (asist_log üzrə ən son geri alına bilən əməliyyat).'],
         '/yardim'  => ['Bu siyahı', null],
+        '/ekran'   => ['Sex ekranına elan: /ekran MƏTN', null],
         '/temiz'   => ['Söhbət tarixçəsini təmizlə', null],
     ];
 }
@@ -50,6 +51,10 @@ function tg_handle(mysqli $c, int $uid, string $text): string {
         if ($cmd === '/yardim' || $cmd === '/start') {
             $out = "Qısayollar:\n"; foreach ($sc as $k => [$d]) $out .= "$k — $d\n";
             return $out . "\nQalan mesajları adi dildə yazın, məsələn: «Gülər 50 AZN verdi».";
+        }
+        if ($cmd === '/ekran') {
+            if ($arg === '') return 'Format: /ekran MƏTN (sex ekranında kart və səslə elan olunacaq).';
+            return sx_announce($c, $uid, $arg) > 0 ? 'Sex ekranına göndərildi: ' . mb_substr($arg, 0, 100) : 'Göndərilmədi.';
         }
         if ($cmd === '/temiz') { $c->query("DELETE FROM asist_msg WHERE user_id=$uid"); return 'Söhbət təmizləndi.'; }
         if (isset($sc[$cmd])) {

@@ -35,6 +35,14 @@ function sx_call(mysqli $c, int $userId, int $stationId, int $taskId, string $ti
     $st->bind_param('iiissi', $userId, $stationId, $taskId, $tip, $metn, $by); $st->execute(); $id = (int)$st->insert_id; $st->close(); return $id;
 }
 
+/** Admin elanı (Telegram /ekran): sex ekranında kart və səs kimi çıxır. */
+function sx_announce(mysqli $c, int $by, string $metn): int {
+    if (!sx_ensure($c)) return 0;
+    $metn = mb_substr(trim($metn), 0, 250); if ($metn === '') return 0;
+    $st = $c->prepare("INSERT INTO sex_cagiris (user_id, stansiya_id, tapshiriq_id, tip, metn, created_by, created_at) VALUES (?,0,0,'mesaj',?,?,NOW())");
+    $st->bind_param('isi', $by, $metn, $by); $st->execute(); $id = (int)$st->insert_id; $st->close(); return $id;
+}
+
 function sx_ack(mysqli $c, int $id): void { if (sx_ensure($c)) $c->query("UPDATE sex_cagiris SET ack_at=NOW() WHERE id=$id AND ack_at IS NULL"); }
 
 /** Ekranda aktiv çağırışlar (son 15 dəqiqə, təsdiqlənməyib). */
@@ -44,7 +52,8 @@ function sx_active(mysqli $c): array {
         FROM sex_cagiris g LEFT JOIN users u ON u.id=g.user_id LEFT JOIN stansiyalar s ON s.id=g.stansiya_id LEFT JOIN sifaris_tapshiriq t ON t.id=g.tapshiriq_id LEFT JOIN sifarisler o ON o.id=t.sifaris_id
         WHERE g.ack_at IS NULL AND g.created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE) AND (g.tapshiriq_id=0 OR t.status IS NULL OR t.status<>'bitdi') ORDER BY g.id DESC LIMIT 12");
     $nm = usr_names($c);
-    foreach ($rows as &$r) { $r['ad'] = (string)($nm[(int)$r['user_id']] ?? $r['ad0'] ?? '?'); $r['masa'] = (string)($r['masa'] ?? ''); $r['say'] = sx_say($r['ad'], $r['masa']); }
+    foreach ($rows as &$r) { $r['ad'] = (string)($nm[(int)$r['user_id']] ?? $r['ad0'] ?? '?'); $r['masa'] = (string)($r['masa'] ?? ''); $r['say'] = sx_say($r['ad'], $r['masa']);
+        if ($r['tip'] === 'mesaj') { $r['ad'] = 'Elan'; $r['say'] = (string)$r['metn']; } }
     return $rows;
 }
 
