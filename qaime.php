@@ -46,14 +46,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $p = $sel[$r['i']] ?? [];
             $mq = (float)str_replace(',', '.', (string)($p['miqdar'] ?? 0));
             $mid = (string)($p['mid'] ?? '0');
-            if ($mid === 'new') { // anbarda yoxdur: yeni material kimi yarat (eyni adlı varsa onu istifadə et)
+            $olcu = mb_substr(trim((string)($p['olcu'] ?? $r['olcu'] ?? '')), 0, 60);
+            if ($mid === 'new') { // anbarda yoxdur: yeni material kimi yarat (eyni ad + ölçü varsa onu istifadə et)
                 $vahid = mb_substr(trim((string)$r['vahid']) ?: 'ədəd', 0, 20); $ad = mb_substr(trim((string)$r['ad']), 0, 160);
-                $ex = $ad !== '' ? d_one($conn, "SELECT id FROM materiallar WHERE ad='" . $conn->real_escape_string($ad) . "' LIMIT 1") : null;
+                $ex = $ad !== '' ? d_one($conn, "SELECT id FROM materiallar WHERE ad='" . $conn->real_escape_string($ad) . "' AND COALESCE(olcu,'')='" . $conn->real_escape_string($olcu) . "' LIMIT 1") : null;
                 if ($ex) $mid = (string)$ex['id'];
-                elseif ($ad !== '') { $stt = $conn->prepare('INSERT INTO materiallar (ad, vahid, stok_say, limit_say) VALUES (?, ?, 0, 0)'); $stt->bind_param('ss', $ad, $vahid); $stt->execute(); $mid = (string)$stt->insert_id; $stt->close(); }
+                elseif ($ad !== '') { $stt = $conn->prepare('INSERT INTO materiallar (ad, olcu, vahid, stok_say, limit_say) VALUES (?, ?, ?, 0, 0)'); $stt->bind_param('sss', $ad, $olcu, $vahid); $stt->execute(); $mid = (string)$stt->insert_id; $stt->close(); }
                 else $mid = '0';
             }
-            $rows[] = ['ad' => $r['ad'], 'mid' => (int)$mid, 'miqdar' => ($mq > 0 && floor($mq) == $mq) ? (int)$mq : 0]; // kəsr miqdar yazılmır
+            $rows[] = ['ad' => $r['ad'], 'olcu' => $olcu, 'mid' => (int)$mid, 'miqdar' => ($mq > 0 && floor($mq) == $mq) ? (int)$mq : 0]; // kəsr miqdar yazılmır
         }
         [$ok, $err] = qm_apply($conn, $uid, $ted, $rows);
         $st = $conn->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, created_at) VALUES (?,?,?,?,?,'tesdiq',?,NOW())");
@@ -65,8 +66,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif (($_POST['action'] ?? '') === 'cancel') { unset($_SESSION['qm_draft']); $draft = null; $flash = [true, 'Ləğv edildi.']; }
 }
 
-$mats = d_rows($conn, 'SELECT id, ad, vahid FROM materiallar ORDER BY ad');
-$son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY q.id DESC LIMIT 20');
+$mats = d_rows($conn, 'SELECT id, ad, olcu, vahid FROM materiallar ORDER BY ad, olcu');
+$son = d_rows($conn, 'SELECT q.id, q.tedarikci, q.qaime_tarix, q.cem, q.created_at, q.satirlar, u.login FROM qaime q LEFT JOIN users u ON u.id=q.user_id ORDER BY COALESCE(q.qaime_tarix, DATE(q.created_at)) DESC, q.id DESC LIMIT 20');
 axca_layout_start('Şəkilli qaimə', 'qaime');
 ?>
 <h1>Şəkilli qaimə</h1>
@@ -87,15 +88,16 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
     <div><div class="muted">Tarix</div><b><?= axca_h($draft['tarix']) ?></b></div>
     <div><div class="muted">Qaimə cəmi (şəkildən)</div><b><?= $draft['cem'] !== null ? number_format($draft['cem'], 2, '.', ' ') . ' AZN' : '—' ?></b></div>
   </div>
-  <div class="scroll"><table class="rt"><thead><tr><th>Şəkildəki ad</th><th class="n">Miqdar</th><th>Vahid</th><th class="n">Qiymət</th><th>Anbardakı material</th></tr></thead><tbody>
+  <div class="scroll"><table class="rt"><thead><tr><th>Şəkildəki ad</th><th>Ölçü</th><th class="n">Miqdar</th><th>Vahid</th><th class="n">Qiymət</th><th>Anbardakı material</th></tr></thead><tbody>
   <?php foreach ($draft['rows'] as $r): ?>
     <tr>
       <td><?= axca_h($r['ad']) ?></td>
+      <td><input class="inp" style="width:110px" name="row[<?= (int)$r['i'] ?>][olcu]" value="<?= axca_h((string)$r['olcu']) ?>" placeholder="məs. 120x60"></td>
       <td class="n"><input class="inp" style="width:90px" name="row[<?= (int)$r['i'] ?>][miqdar]" value="<?= axca_h((string)$r['miqdar']) ?>"><?= $r['tam'] ? '' : ' <span class="msg-err">tam ədəd deyil</span>' ?></td>
       <td><?= axca_h($r['vahid']) ?></td>
       <td class="n"><?= $r['qiymet'] !== null ? axca_h((string)$r['qiymet']) : '—' ?></td>
       <td><select class="inp" name="row[<?= (int)$r['i'] ?>][mid]"><option value="0">— seçin (yazılmayacaq) —</option><option value="new" <?= empty($r['mid']) && $r['ad'] !== '' ? 'selected' : '' ?>>+ Yeni material kimi əlavə et</option>
-        <?php foreach ($mats as $m): ?><option value="<?= (int)$m['id'] ?>" <?= (int)($r['mid'] ?? 0) === (int)$m['id'] ? 'selected' : '' ?>><?= axca_h($m['ad']) ?></option><?php endforeach; ?></select></td>
+        <?php foreach ($mats as $m): ?><option value="<?= (int)$m['id'] ?>" <?= (int)($r['mid'] ?? 0) === (int)$m['id'] ? 'selected' : '' ?>><?= axca_h($m['ad']) ?><?= trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . axca_h($m['olcu']) : '' ?></option><?php endforeach; ?></select></td>
     </tr>
   <?php endforeach; if (!$draft['rows']): ?><tr><td colspan="5" class="muted">Şəkildə sətir tapılmadı.</td></tr><?php endif; ?>
   </tbody></table></div>
@@ -104,8 +106,19 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
 <?php endif; ?>
 
 <h2 style="margin-top:18px">Son qaimələr</h2>
-<div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th><th>İşçi</th></tr></thead><tbody>
-<?php foreach ($son as $r): ?><tr><td><?= axca_h((string)($r['qaime_tarix'] ?: substr((string)$r['created_at'], 0, 10))) ?></td><td><?= axca_h((string)$r['tedarikci']) ?></td><td class="n"><?= $r['cem'] !== null ? number_format((float)$r['cem'], 2, '.', ' ') : '—' ?></td><td><?= axca_h((string)($r['login'] ?? '')) ?></td></tr><?php endforeach; if (!$son): ?><tr><td colspan="4" class="muted" style="padding:12px">Hələ qaimə yoxdur.</td></tr><?php endif; ?>
+<div class="card" style="padding:0"><div class="scroll"><table class="rt"><thead><tr><th>Tarix</th><th>Təchizatçı</th><th class="n">Cəmi</th><th class="n">Sətir</th><th>İşçi</th></tr></thead><tbody>
+<?php foreach ($son as $r): $lines = json_decode((string)($r['satirlar'] ?? ''), true); $lines = is_array($lines) ? $lines : []; ?>
+<tr>
+  <td><?= axca_h((string)($r['qaime_tarix'] ?: substr((string)$r['created_at'], 0, 10))) ?></td>
+  <td><?= trim((string)$r['tedarikci']) !== '' ? axca_h((string)$r['tedarikci']) : '<span class="muted">—</span>' ?></td>
+  <td class="n"><?= $r['cem'] !== null ? number_format((float)$r['cem'], 2, '.', ' ') : '—' ?></td>
+  <td class="n"><?= count($lines) ?></td>
+  <td><?= axca_h((string)($r['login'] ?? '')) ?></td>
+</tr>
+<?php if ($lines): ?><tr><td colspan="5" style="padding:0 12px 8px"><details><summary class="muted">Sətirləri göstər</summary>
+  <ul style="margin:6px 0 0;padding-left:18px;font-size:13px"><?php foreach ($lines as $ln): ?><li><?= axca_h((string)($ln['ad'] ?? '')) ?><?= trim((string)($ln['olcu'] ?? '')) !== '' ? ' · ' . axca_h((string)$ln['olcu']) : '' ?> — <?= axca_h((string)($ln['miqdar'] ?? '')) ?> <?= axca_h((string)($ln['vahid'] ?? '')) ?></li><?php endforeach; ?></ul>
+</details></td></tr><?php endif; ?>
+<?php endforeach; if (!$son): ?><tr><td colspan="5" class="muted" style="padding:12px">Hələ qaimə yoxdur.</td></tr><?php endif; ?>
 </tbody></table></div></div>
 <script>
 (function(){var f=document.getElementById('qfoto');if(!f)return;
