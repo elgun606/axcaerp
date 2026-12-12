@@ -217,6 +217,10 @@ if ($rows) { mq_gate_ensure($conn); foreach (d_rows($conn, 'SELECT id FROM sifar
 if ($rows) foreach (d_rows($conn, 'SELECT sifaris_id, status FROM sifaris_muqavile WHERE sifaris_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ')') as $r) $mqMap[(int)$r['sifaris_id']] = (string)$r['status'];
 $stMap = o_status_map($conn);
 $openSteps = ss_open_steps($conn, array_column($rows, 'id'));
+// Şkaf Cızım: ölçü vəziyyəti (nişan kimi)
+require_once __DIR__ . '/inc/skaf_lib.php';
+$skMap = [];
+if ($rows && sk_ensure($conn)) foreach (d_rows($conn, 'SELECT sifaris_id, olcu_status, olcu_tarix FROM skaf_olcu WHERE sifaris_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ')') as $skr) $skMap[(int)$skr['sifaris_id']] = $skr;
 $catNames = [];
 if (d_table($conn, 'kateqoriyalar')) foreach (d_rows($conn, 'SELECT id, ad FROM kateqoriyalar') as $r) $catNames[(int)$r['id']] = (string)$r['ad'];
 
@@ -381,7 +385,8 @@ axca_layout_start('Sifarişlər', 'orders');
           <?php $mqs = $mqMap[(int)$o['id']] ?? ''; if ($mqs === 'imzalandi'): ?><br><small style="color:#116b35;font-weight:600">✍ imzalanıb</small><?php elseif ($mqs !== '' && !empty($mqAdmOk[(int)$o['id']])): ?><br><small style="color:#116b35;font-weight:600">✔ admin tərəfindən qəbul edilib</small><?php elseif ($mqs !== ''): ?><br><small style="color:#b45309;font-weight:600">⏳ imza gözlənir</small><?php endif; ?></td>
         <td data-l="Tarix"><?php [$enT, $enX] = o_entry($o); echo axca_h(o_dt($enT)); if ($enX && isset($act[(int)$o['id']])): ?><br><small class="muted">⏳ keçib: <?= axca_h(o_dur(time() - (int)strtotime($enT))) ?></small><?php endif; ?>
           <?php $oid = (int)$o['id']; if (isset($etaMap[$oid])): ?><br><small class="muted">Hazır: <?= axca_h($etaMap[$oid]) ?></small><?php endif; ?>
-          <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?></td>
+          <?php if (isset($overdue[$oid])): ?><br><small style="color:#c0392b;font-weight:600">⏰ <?= $overdue[$oid] ?> gün gecikir</small><?php endif; ?>
+          <?php if (isset($skMap[$oid]) && $skMap[$oid]['olcu_status'] !== 'lazim_deyil'): $skr = $skMap[$oid]; ?><br><small style="font-weight:600;color:<?= axca_h(SK_STATUSES[$skr['olcu_status']][1] ?? '#666') ?>">📐 <?= axca_h(sk_status_title((string)$skr['olcu_status'])) ?><?= $skr['olcu_tarix'] ? ' · ' . axca_h(date('d.m H:i', strtotime((string)$skr['olcu_tarix']))) : '' ?></small><?php endif; ?></td>
         <td data-l="Müştəri"><?= axca_h($o['musteri'] !== '' ? $o['musteri'] : '—') ?><?php $cuk = cu_key((string)$o['telefon']); if ($cuk !== '' && isset($CU[$cuk])): ?> <a href="musteri.php?k=<?= axca_h($cuk) ?>" class="pill" style="background:<?= axca_h($CU[$cuk]['seviye']['reng']) ?>;color:#fff;font-size:10px;text-decoration:none" title="<?= (int)$CU[$cuk]['say'] ?> sifariş"><?= axca_h($CU[$cuk]['seviye']['ad']) ?></a><?php endif; ?><br><small class="muted"><?= axca_h($o['telefon']) ?></small><?php if (trim((string)$o['unvan']) !== ''): ?><br><small class="muted">📍 <?= axca_h(mb_strimwidth(trim((string)$o['unvan']), 0, 60, '…')) ?></small><?php endif; ?></td>
         <td data-l="Sifariş">
           <?= $o['tip'] === 'ready' ? '<span class="tag">Hazır</span> ' : ($o['tip'] === 'custom' ? '<span class="tag alt">Xüsusi</span> ' : '') ?>

@@ -22,6 +22,9 @@ return [
     'TG_WEBHOOK_SECRET' => '',
     'TG_ADMIN_CHAT_ID' => '',
     'TG_USER_ID' => '',
+    // Şkaf Cızım (ölçü/eskiz tətbiqi) ilə əlaqə: uzun gizli açar (ən azı 16 simvol). Eyni açar tətbiqin Ayarlar → ERP bölməsinə yazılır.
+    'SKAF_API_KEY' => '',
+    // 'SKAF_APP_URL' => 'https://skaf-sex.web.app',
     // Fabrikin koordinatı (xəritə və məsafə üçün): Google Maps-dan sağ klik ilə götürün
     'FABRIK_LAT' => '',
     'FABRIK_LNG' => '',

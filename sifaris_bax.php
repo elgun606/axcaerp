@@ -13,6 +13,7 @@ require_once __DIR__ . '/inc/musteri_lib.php';
 require_once __DIR__ . '/inc/isemri_lib.php';
 require_once __DIR__ . '/inc/anbar_lib.php';
 require_once __DIR__ . '/inc/kenar_musteri_ui.php';
+require_once __DIR__ . '/inc/skaf_lib.php';
 
 o_created_ensure($conn);
 $id = (int)($_GET['id'] ?? 0);
@@ -46,6 +47,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'm
     $mqr = mq_create($conn, $id, (string)($_SESSION['login'] ?? ''));
     $_SESSION['bax_flash'] = ['mq', ($mqr && $mqr['status'] === 'imzalandi') ? 'Müqavilə artıq imzalanıb, dəyişmir.' : 'Müqavilə şablondan hazırlandı.'];
     header('Location: sifaris_bax.php?id=' . $id); exit;
+}
+/* ---------- Şkaf Cızım: ölçü vəziyyəti / tarixi, eskiz qiymətini sifarişə köçürmək ---------- */
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'skaf' && axca_csrf_ok($_POST['csrf'] ?? '')) {
+    $tar = trim((string)($_POST['olcu_tarix'] ?? ''));
+    sk_set($conn, $id, ['olcu_status' => (string)($_POST['olcu_status'] ?? 'gozleyir'), 'olcu_tarix' => $tar, 'olcu_usta' => (string)($_POST['olcu_usta'] ?? ''), 'qeyd' => (string)($_POST['qeyd'] ?? '')], (string)($_SESSION['login'] ?? 'user'));
+    $_SESSION['bax_flash'] = ['skaf', 'Ölçü məlumatı yadda saxlanıldı.'];
+    header('Location: sifaris_bax.php?id=' . $id . '#skaf'); exit;
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'skaf_qiymet' && axca_csrf_ok($_POST['csrf'] ?? '')) {
+    $k = sk_get($conn, $id);
+    $mq = d_col($conn, 'sifarisler', 'miqdar') ? max(1, (int)($o['miqdar'] ?? 1)) : 1;
+    if ($k['qiymet'] === null) $_SESSION['bax_flash'] = ['skaf', 'Eskizdə qiymət yoxdur.'];
+    elseif ($mq > 1) $_SESSION['bax_flash'] = ['skaf', 'Sifarişdə miqdar ' . $mq . '-dir: qiyməti əl ilə yazın (eskiz məbləği bütün sifariş üçündür).'];
+    else { $v = round((float)$k['qiymet'], 2); $conn->query("UPDATE sifarisler SET qiymet=$v WHERE id=$id"); $_SESSION['bax_flash'] = ['skaf', 'Sifarişin qiyməti eskizdən yazıldı: ' . number_format($v, 2, '.', ' ') . ' ₼']; }
+    header('Location: sifaris_bax.php?id=' . $id . '#skaf'); exit;
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'prio' && axca_csrf_ok($_POST['csrf'] ?? '')) {
     $conn->query('UPDATE sifarisler SET prioritet=' . ((int)($_POST['v'] ?? 0) ? 1 : 0) . " WHERE id=$id");
@@ -216,6 +232,31 @@ axca_layout_start('Sifariş ' . $code, 'orders');
 </div>
 
 <?php if (!empty($_GET['yeni'])): ?><div class="warn" style="margin-top:12px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0">Sifariş yaradıldı. Kod: <b><?= axca_h($code) ?></b>. Müqavilə hazırdır, aşağıdan müştəriyə göndərin.</div><?php endif; ?>
+<?php $sk = sk_get($conn, $id); $skFiles = sk_files($conn, $id); $skSum = is_array($sk['summary']) ? $sk['summary'] : []; $skApp = sk_app_url() . '/#erp=' . (int)$id; ?>
+<section class="card" id="skaf" style="margin-top:12px">
+  <h3 style="margin-top:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><i class="bi bi-rulers"></i> Ölçü və eskiz (Şkaf Cızım) <?= sk_pill((string)$sk['olcu_status']) ?></h3>
+  <?php if ($flashOk && $flashOk[0] === 'skaf'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
+  <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>#skaf" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="skaf">
+    <div><div class="lbl">Vəziyyət</div><select name="olcu_status" class="inp"><?php foreach (SK_STATUSES as $sv => $st): ?><option value="<?= axca_h($sv) ?>"<?= $sv === $sk['olcu_status'] ? ' selected' : '' ?>><?= axca_h($st[0]) ?></option><?php endforeach; ?></select></div>
+    <div><div class="lbl">Ölçü vaxtı</div><input type="datetime-local" name="olcu_tarix" class="inp" value="<?= $sk['olcu_tarix'] ? axca_h(date('Y-m-d\TH:i', strtotime((string)$sk['olcu_tarix']))) : '' ?>"></div>
+    <div><div class="lbl">Kim gedəcək</div><input name="olcu_usta" class="inp" maxlength="80" value="<?= axca_h((string)$sk['olcu_usta']) ?>" placeholder="ad"></div>
+    <div style="flex:1;min-width:180px"><div class="lbl">Qeyd</div><input name="qeyd" class="inp" maxlength="500" value="<?= axca_h((string)$sk['qeyd']) ?>" placeholder="məs. zəng edib gəlin, 3-cü mərtəbə"></div>
+    <button class="btn">Yadda saxla</button>
+    <a class="btn ghost" href="<?= axca_h($skApp) ?>" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Tətbiqdə aç</a>
+  </form>
+  <?php if ($skSum): ?>
+  <div class="notes" style="margin-top:12px">
+    <b>Eskiz:</b> <?= (int)($skSum['cabinets'] ?? 0) ?> şkaf · <?= (int)($skSum['parts'] ?? 0) ?> detal · <?= axca_h((string)($skSum['area'] ?? '')) ?> m² · <?= axca_h((string)($skSum['sheets'] ?? '')) ?> list
+    <?php if (!empty($skSum['list']) && is_array($skSum['list'])): ?><ul style="margin:6px 0 0 18px;padding:0"><?php foreach (array_slice($skSum['list'], 0, 30) as $li): ?><li><?= axca_h((string)$li) ?></li><?php endforeach; ?></ul><?php endif; ?>
+    <?php if ($sk['qiymet'] !== null): ?><div style="margin-top:6px">Eskiz üzrə qiymət: <b><?= number_format((float)$sk['qiymet'], 2, '.', ' ') ?> ₼</b>
+      <form method="post" action="sifaris_bax.php?id=<?= (int)$id ?>#skaf" style="display:inline" onsubmit="return confirm('Sifarişin qiyməti eskizdəki məbləğlə əvəz olunsun?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="skaf_qiymet"><button class="btn ghost" style="padding:4px 10px">Sifarişin qiymətinə yaz</button></form></div><?php endif; ?>
+    <div style="margin-top:6px;color:var(--text2);font-size:13px">Son göndərmə: <?= axca_h((string)($sk['updated_at'] ?? '')) ?> · <?= axca_h((string)$sk['updated_by']) ?></div>
+  </div>
+  <?php endif; ?>
+  <?php if ($skFiles): ?><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><?php foreach ($skFiles as $sf): ?><a class="btn ghost" href="skaf_fayl.php?id=<?= (int)$sf['id'] ?>" target="_blank"><i class="bi bi-file-earmark-pdf"></i> <?= axca_h(SK_FILE_KINDS[$sf['novu']] ?? $sf['novu']) ?></a><?php endforeach; ?></div><?php endif; ?>
+  <?php if (!$skSum && !$skFiles): ?><p style="color:var(--text2);margin:10px 0 0">Hələ eskiz yoxdur. Tətbiqdə «📋 ERP sifarişləri» siyahısından bu sifarişi açıb ölçünü başlayın.</p><?php endif; ?>
+</section>
 <section class="card" style="margin-top:12px">
   <h3 style="margin-top:0"><i class="bi bi-calendar-check"></i> Təxmini hazır olma tarixi</h3>
   <?php if ($flashOk && $flashOk[0] === 'eta'): ?><div class="warn" style="margin-bottom:10px;background:#e8f7ee;color:#116b35;border-color:#9ad3b0"><?= axca_h($flashOk[1]) ?></div><?php endif; ?>
