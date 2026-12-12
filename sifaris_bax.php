@@ -254,6 +254,8 @@ axca_layout_start('Sifariş ' . $code, 'orders');
     <div style="margin-top:6px;color:var(--text2);font-size:13px">Son göndərmə: <?= axca_h((string)($sk['updated_at'] ?? '')) ?> · <?= axca_h((string)$sk['updated_by']) ?></div>
   </div>
   <?php endif; ?>
+  <?php $skH = []; foreach (['laminant' => 'Laminant', 'mdf' => 'MDF'] as $skT => $skTA) { $hs = sk_hes_state($conn, (int)$id, $skT); if ($hs['app']) $skH[] = $skTA . ': ' . array_sum(array_column($hs['app'], 'n')) . ' parça' . ($hs['kesim'] ? ' · kəsimdədir' : (max(array_column($hs['app'], 'tesdiq')) ? ' · təsdiqlənib' : ' · tapşırıq sırası gözlənilir')); } ?>
+  <?php if ($skH): ?><div class="notes" style="margin-top:10px"><b>✂️ Kəsim hesabatı tətbiqdən:</b> <?= axca_h(implode(' | ', $skH)) ?></div><?php endif; ?>
   <?php if ($skFiles): ?><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><?php foreach ($skFiles as $sf): ?><a class="btn ghost" href="skaf_fayl.php?id=<?= (int)$sf['id'] ?>" target="_blank"><i class="bi bi-file-earmark-pdf"></i> <?= axca_h(SK_FILE_KINDS[$sf['novu']] ?? $sf['novu']) ?></a><?php endforeach; ?></div><?php endif; ?>
   <?php if (!$skSum && !$skFiles): ?><p style="color:var(--text2);margin:10px 0 0">Hələ eskiz yoxdur. Tətbiqdə «📋 ERP sifarişləri» siyahısından bu sifarişi açıb ölçünü başlayın.</p><?php endif; ?>
 </section>

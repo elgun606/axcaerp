@@ -14,6 +14,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
+require_once __DIR__ . '/inc/skaf_lib.php';
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
 $sid = (int)($_GET['s'] ?? ($_POST['s'] ?? 0)); $key = (string)($_GET['k'] ?? ($_POST['k'] ?? ''));
@@ -44,8 +45,20 @@ if ($key !== '') {
 $users = tk_users($conn);
 $typeAd = $type === 'mdf' ? 'MDF' : 'Laminant';
 
+/* ---------- Şkaf Cızımdan gələn hesabat: yenidən yazmadan təsdiq ---------- */
+$skHes = sk_hes_state($conn, (int)$task['sifaris_id'], $type);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'skaf_ok') {
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) $postErr = 'Sessiya yenilənib, səhifəni yeniləyin.';
+    elseif (!$skHes['app']) $postErr = 'Tətbiqdən hesabat tapılmadı.';
+    elseif (!in_array($task['status'], ['aktiv', 'icrada'], true)) $postErr = 'Bu tapşırıq artıq bitib və ya hələ sırası çatmayıb.';
+    else {
+        $r = sk_hes_finish_task($conn, (int)$task['sifaris_id'], $type, $actor);
+        $_SESSION[$kiosk ? 'st_flash' : 'tk_flash'] = [$r === 'bitirildi', $typeAd . ' hesabatı (Şkaf Cızımdan) təsdiqləndi' . ($r === 'bitirildi' ? ': tapşırıq bitdi, kəsim açıldı.' : '.')];
+        header('Location: ' . $back); exit;
+    }
+}
 /* ---------- göndər ---------- */
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') !== 'skaf_ok') {
     $err = '';
     if (!axca_csrf_ok($_POST['csrf'] ?? '')) $err = 'Sessiya yenilənib, səhifəni yeniləyib yenidən göndərin (yazdıqlarınız qaralamada saxlanıb).';
     elseif (!in_array($task['status'], ['aktiv', 'icrada'], true)) $err = 'Bu tapşırıq artıq bitib və ya hələ sırası çatmayıb.';
@@ -174,6 +187,13 @@ td{padding:6px;border-bottom:1px solid #eef2f7;vertical-align:middle}td input{pa
 </div>
 <div class="wrap">
   <?php if (!empty($postErr)): ?><div class="err"><?= axca_h($postErr) ?></div><?php endif; ?>
+  <?php if (!empty($skHes['app']) && !$readonly): $skn = array_sum(array_column($skHes['app'], 'n')); ?>
+  <form method="post" style="margin:12px 0;padding:14px;border-radius:12px;background:#e8f7ee;border:1px solid #9ad3b0;color:#116b35;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="skaf_ok"><input type="hidden" name="t" value="<?= (int)$tid ?>"><?php if ($kiosk): ?><input type="hidden" name="s" value="<?= (int)$sid ?>"><input type="hidden" name="k" value="<?= axca_h($key) ?>"><?php endif; ?>
+    <div style="flex:1;min-width:220px"><b>📐 Bu sifarişin hesabatı Şkaf Cızımdan gəlib</b> — <?= (int)$skn ?> parça. Yenidən yazmaq lazım deyil.</div>
+    <button class="btn" style="background:#116b35;color:#fff;border:0;padding:10px 16px;border-radius:10px;font-weight:700">Təsdiqlə və kəsimə göndər</button>
+  </form>
+  <?php endif; ?>
   <div class="card">
     <b style="font-size:18px"><?= axca_h($task['pname'] !== '' ? $task['pname'] : 'Sifariş ' . $task['kod']) ?></b>
     <span class="muted"><?= $specs ? ' · ' . axca_h(implode(', ', $specs)) . ' sm' : '' ?><?= $colorHint !== '' ? ' · ' . axca_h($colorHint) : '' ?></span>

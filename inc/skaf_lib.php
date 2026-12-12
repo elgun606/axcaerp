@@ -188,6 +188,97 @@ function sk_save_file(mysqli $c, int $id, string $kind, array $file): array {
     return [true, 'Yükləndi', $fid];
 }
 
+/* ---------- Kəsim hesabatı: tətbiqdən hesabat.php ilə eyni formatda ---------- */
+// hesabatlar.data_json formatı (hesabat.php ilə eyni): laminant: {laminant_id, laminant_ad, en, uzunluq, miqdar, qeyd, lovhe_en, lovhe_uz, band{q1,q2,u1,u2}}
+//                                                     mdf:      {mdf_id, mdf_ad, en, uzunluq, miqdar, qeyd, lovhe_en, lovhe_uz}
+function sk_hes_ensure(mysqli $c): bool {
+    static $ok = null; if ($ok !== null) return $ok;
+    return $ok = (bool)$c->query("CREATE TABLE IF NOT EXISTS skaf_hesabat (
+        hesabat_id INT NOT NULL PRIMARY KEY, sifaris_id INT NOT NULL, nov VARCHAR(20) NOT NULL,
+        tesdiq TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_o (sifaris_id, nov)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+function sk_hes_items(mysqli $c, string $type, array $raw, int $bw, int $bh): array {
+    static $mats = null;
+    if ($mats === null) { $mats = []; if (d_table($c, 'materiallar')) foreach (d_rows($c, 'SELECT id, ad FROM materiallar') as $m) $mats[mb_strtolower(trim((string)$m['ad']))] = (int)$m['id']; }
+    $items = [];
+    foreach (array_slice($raw, 0, 400) as $r) {
+        if (!is_array($r)) continue;
+        $en = (int)($r['en'] ?? 0); $uz = (int)($r['uz'] ?? 0); $mq = (int)($r['mq'] ?? 1);
+        if ($en < 1 || $uz < 1 || $en > 6000 || $uz > 6000 || $mq < 1 || $mq > 999) continue;
+        $mad = mb_substr(trim((string)($r['mad'] ?? '')), 0, 120); $q = mb_substr(trim((string)($r['q'] ?? '')), 0, 200);
+        $mid = $mats[mb_strtolower($mad)] ?? 0;
+        $it = ['en' => $en, 'uzunluq' => $uz, 'miqdar' => $mq, 'qeyd' => $q, 'lovhe_en' => $bw, 'lovhe_uz' => $bh];
+        if ($type === 'laminant') { $b = is_array($r['b'] ?? null) ? $r['b'] : []; $it = ['laminant_id' => $mid, 'laminant_ad' => $mad] + $it + ['band' => ['q1' => !empty($b['q1']), 'q2' => !empty($b['q2']), 'u1' => !empty($b['u1']), 'u2' => !empty($b['u2'])]]; }
+        else $it = ['mdf_id' => $mid, 'mdf_ad' => $mad] + $it;
+        $items[] = $it;
+    }
+    return $items;
+}
+/** Bu sifarişin bu növ üzrə hesabatları: [tətbiqdən gələnlər, əl ilə verilənlər, kəsimə köçürülüb?] */
+function sk_hes_state(mysqli $c, int $oid, string $type): array {
+    $out = ['app' => [], 'manual' => 0, 'kesim' => false];
+    if (!d_table($c, 'hesabatlar') || !d_table($c, 'hesabat_bolmeleri') || !sk_hes_ensure($c)) return $out;
+    $sl = $type === 'laminant' ? "'laminant','laminat'" : "'mdf'";
+    $TB = $type . '_kesim_baslik';
+    foreach (d_rows($c, "SELECT h.id, h.data_json, k.hesabat_id AS app, k.tesdiq FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id LEFT JOIN skaf_hesabat k ON k.hesabat_id=h.id WHERE h.sifaris_id=$oid AND b.slug IN ($sl) ORDER BY h.id") as $h) {
+        if ($h['app'] !== null) $out['app'][] = ['id' => (int)$h['id'], 'tesdiq' => (int)$h['tesdiq'], 'n' => array_sum(array_map(fn($i) => (int)($i['miqdar'] ?? 0), (array)json_decode((string)$h['data_json'], true)))];
+        else $out['manual']++;
+        if (d_table($c, $TB) && d_col($c, $TB, 'hesabat_id') && d_one($c, "SELECT id FROM $TB WHERE hesabat_id=" . (int)$h['id'] . ' LIMIT 1')) $out['kesim'] = true;
+    }
+    return $out;
+}
+/** Hesabat tapşırığını hesabat.php-dəki kimi bitirir (status → kəsim, növbəti addım açılır). */
+function sk_hes_finish_task(mysqli $c, int $oid, string $type, int $actor): string {
+    if (!function_exists('tk_action')) require_once __DIR__ . '/tasks_lib.php';
+    if (!function_exists('ss_set')) require_once __DIR__ . '/status_lib.php';
+    if (!d_table($c, 'sifaris_tapshiriq')) return 'yox';
+    $t = d_one($c, "SELECT id, status FROM sifaris_tapshiriq WHERE sifaris_id=$oid AND nov='" . $c->real_escape_string($type . '_hesabat') . "' ORDER BY id DESC LIMIT 1");
+    if (!$t) return 'yox';
+    if ($t['status'] === 'bitdi') return 'bitdi';
+    if ($t['status'] === 'gozleyir') return 'gozleyir';
+    ss_set($c, $oid, $type . '_kesim');
+    if ($t['status'] === 'aktiv') tk_action($c, (int)$t['id'], 'start', $actor, true);
+    [$ok] = tk_action($c, (int)$t['id'], 'finish', $actor, true);
+    if ($ok) $c->query('UPDATE skaf_hesabat SET tesdiq=1 WHERE sifaris_id=' . $oid . " AND nov='" . $c->real_escape_string($type) . "'");
+    return $ok ? 'bitirildi' : 'aktiv';
+}
+/** Tətbiqdən hesabat: [ok, mesaj, info]. Əl ilə hesabat varsa və ya kəsim başlayıbsa dəyişmir. */
+function sk_hes_submit(mysqli $c, int $oid, string $type, array $raw, int $bw, int $bh, string $by): array {
+    $typeAd = $type === 'mdf' ? 'MDF' : 'Laminant';
+    if (!in_array($type, ['laminant', 'mdf'], true)) return [false, 'Növ tanınmadı', []];
+    if (!d_table($c, 'hesabatlar') || !d_table($c, 'hesabat_bolmeleri') || !sk_hes_ensure($c)) return [false, 'Hesabat cədvəlləri bazada tapılmadı', []];
+    $bw = max(100, min(6000, $bw)); $bh = max(100, min(6000, $bh));
+    $items = sk_hes_items($c, $type, $raw, $bw, $bh);
+    if (!$items) return [false, $typeAd . ': düzgün parça yoxdur', []];
+    $st = sk_hes_state($c, $oid, $type);
+    if ($st['kesim']) return [false, $typeAd . ': kəsim artıq başlayıb — hesabat dəyişdirilmir (kəsim ustası ilə danışın)', []];
+    if ($st['manual'] > 0) return [false, $typeAd . ': bu sifarişə hesabat artıq əl ilə verilib — təkrar göndərilmədi', []];
+    $json = json_encode($items, JSON_UNESCAPED_UNICODE); $qeyd = mb_substr('Şkaf Cızım' . ($by !== '' ? ' · ' . $by : ''), 0, 1000);
+    $actor = (int)sk_cfg('SKAF_USER_ID', '0');
+    if ($st['app']) {   // əvvəl tətbiqdən göndərilib, kəsim başlamayıb: yenilənir
+        $hid = $st['app'][count($st['app']) - 1]['id'];
+        $u = $c->prepare('UPDATE hesabatlar SET data_json=?, qeyd=? WHERE id=?'); $u->bind_param('ssi', $json, $qeyd, $hid); $u->execute(); $u->close();
+        foreach (array_slice($st['app'], 0, -1) as $old) { $c->query('DELETE FROM hesabatlar WHERE id=' . (int)$old['id']); $c->query('DELETE FROM skaf_hesabat WHERE hesabat_id=' . (int)$old['id']); }
+        $new = false;
+    } else {
+        $bq = d_one($c, "SELECT id FROM hesabat_bolmeleri WHERE slug='" . ($type === 'laminant' ? 'laminant' : 'mdf') . "' OR slug='" . ($type === 'laminant' ? 'laminat' : 'mdf') . "' LIMIT 1");
+        if (!$bq) { $c->query("INSERT INTO hesabat_bolmeleri (ad, slug, aktiv) VALUES ('" . $c->real_escape_string($typeAd) . "', '$type', 1)"); $bolme = (int)$c->insert_id; }
+        else $bolme = (int)$bq['id'];
+        $ins = $c->prepare('INSERT INTO hesabatlar (sifaris_id, bolme_id, user_id, data_json, qeyd) VALUES (?,?,?,?,?)');
+        if (!$ins || !$bolme) return [false, $typeAd . ': hesabat yazıla bilmədi', []];
+        $ins->bind_param('iiiss', $oid, $bolme, $actor, $json, $qeyd);
+        if (!$ins->execute()) return [false, $typeAd . ': hesabat yazıla bilmədi', []];
+        $hid = (int)$ins->insert_id; $ins->close();
+        $c->query("INSERT INTO skaf_hesabat (hesabat_id, sifaris_id, nov) VALUES ($hid, $oid, '" . $c->real_escape_string($type) . "')");
+        $new = true;
+    }
+    $task = sk_hes_finish_task($c, $oid, $type, $actor);
+    $n = array_sum(array_column($items, 'miqdar'));
+    $tmsg = ['bitirildi' => 'tapşırıq bitdi, kəsim açıldı', 'bitdi' => 'hesabat tapşırığı artıq bitib', 'gozleyir' => 'hesabat tapşırığının sırası hələ çatmayıb — çatanda ERP-də bir kliklə təsdiqlənir', 'yox' => 'sifarişdə hesabat tapşırığı yoxdur', 'aktiv' => 'tapşırıq bitirilmədi — ERP-də təsdiqləyin'][$task] ?? $task;
+    return [true, $typeAd . ' hesabatı ' . ($new ? 'göndərildi' : 'yeniləndi') . ': ' . count($items) . ' sıra, ' . $n . ' parça — ' . $tmsg, ['hesabat_id' => $hid, 'rows' => count($items), 'parts' => $n, 'task' => $task]];
+}
+
 /* ---------- API: açar və CORS ---------- */
 function sk_api_key_ok(string $given): bool {
     $key = sk_cfg('SKAF_API_KEY');

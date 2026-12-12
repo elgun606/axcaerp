@@ -68,6 +68,23 @@ if ($a === 'save' && $method === 'POST') {
     sk_out(['ok' => true, 'rev' => $rev, 'olcu_status' => $k['olcu_status'], 'updated_at' => $k['updated_at']]);
 }
 
+if ($a === 'hesabat' && $method === 'POST') {
+    $in = json_decode((string)file_get_contents('php://input', false, null, 0, 3000000), true);
+    if (!is_array($in)) sk_out(['ok' => false, 'msg' => 'JSON oxunmadı'], 400);
+    $id = (int)($in['id'] ?? 0);
+    if (!sk_order_row($conn, $id)) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
+    $res = []; $any = false; $allOk = true;
+    foreach (['laminant', 'mdf'] as $type) {
+        $raw = $in['items'][$type] ?? null;
+        if (!is_array($raw) || !$raw) continue;
+        $any = true; $bd = (array)($in['board'][$type] ?? []);
+        [$ok, $msg, $info] = sk_hes_submit($conn, $id, $type, $raw, (int)($bd[0] ?? 2800), (int)($bd[1] ?? 2070), mb_substr((string)($in['by'] ?? ''), 0, 40));
+        $res[$type] = ['ok' => $ok, 'msg' => $msg] + $info; if (!$ok) $allOk = false;
+    }
+    if (!$any) sk_out(['ok' => false, 'msg' => 'Kəsiləcək parça yoxdur'], 400);
+    sk_out(['ok' => true, 'all_ok' => $allOk, 'result' => $res]);
+}
+
 if ($a === 'file' && $method === 'POST') {
     $id = (int)($_POST['id'] ?? 0);
     if (!sk_order_row($conn, $id)) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
