@@ -279,7 +279,95 @@ function sk_hes_submit(mysqli $c, int $oid, string $type, array $raw, int $bw, i
     return [true, $typeAd . ' hesabatı ' . ($new ? 'göndərildi' : 'yeniləndi') . ': ' . count($items) . ' sıra, ' . $n . ' parça — ' . $tmsg, ['hesabat_id' => $hid, 'rows' => count($items), 'parts' => $n, 'task' => $task]];
 }
 
-/* ---------- API: açar və CORS ---------- */
+/* ---------- Yerində razılaşma: qiymət, endirim, avans, müqavilə və imza (ERP-nin öz müqavilə məntiqi ilə) ---------- */
+function sk_deal_ensure(mysqli $c): void {
+    static $done = false; if ($done) return; $done = true;
+    foreach ([['endirim', 'DECIMAL(12,2) NULL'], ['avans', 'DECIMAL(12,2) NULL'], ['avans_pay', 'INT NULL'], ['avans_method', 'VARCHAR(40) NULL']] as [$col, $def]) {
+        $q = $c->query("SHOW COLUMNS FROM skaf_olcu LIKE '$col'");
+        if ($q && $q->num_rows === 0) $c->query("ALTER TABLE skaf_olcu ADD COLUMN `$col` $def");
+    }
+}
+function sk_pay_cols(mysqli $c): ?array {
+    if (!d_table($c, 'satis_odenisleri') || !d_col($c, 'satis_odenisleri', 'satis_type') || !d_col($c, 'satis_odenisleri', 'satis_id')) return null;
+    $dt = d_pick($c, 'satis_odenisleri', ['pay_dt', 'tarix', 'created_at']); $am = d_pick($c, 'satis_odenisleri', ['mebleg', 'amount']);
+    return $dt !== '' && $am !== '' ? ['dt' => $dt, 'am' => $am, 'del' => d_col($c, 'satis_odenisleri', 'deleted_at') ? ' AND deleted_at IS NULL' : ''] : null;
+}
+/** Sifarişin ödənişləri (avans + sonrakı ödənişlər) */
+function sk_paid(mysqli $c, int $oid): float {
+    $o = d_one($c, "SELECT * FROM sifarisler WHERE id=$oid"); if (!$o) return 0.0;
+    $sum = (float)($o['satis'] ?? 0); $P = sk_pay_cols($c);
+    if ($P) $sum += (float)(d_one($c, "SELECT COALESCE(SUM(`{$P['am']}`),0) AS s FROM satis_odenisleri WHERE satis_type='sifaris' AND satis_id=$oid{$P['del']}")['s'] ?? 0);
+    return $sum;
+}
+function sk_deal_info(mysqli $c, int $oid): array {
+    require_once __DIR__ . '/muqavile_lib.php'; sk_deal_ensure($c);
+    $o = d_one($c, "SELECT * FROM sifarisler WHERE id=$oid"); if (!$o) return [];
+    $mq = d_col($c, 'sifarisler', 'miqdar') ? max(1, (int)($o['miqdar'] ?? 1)) : 1;
+    $total = round((float)($o['qiymet'] ?? 0) * $mq, 2); $paid = round(sk_paid($c, $oid), 2);
+    $m = mq_ensure($c) ? mq_for_order($c, $oid) : [];
+    $k = d_one($c, "SELECT endirim, avans, avans_method FROM skaf_olcu WHERE sifaris_id=$oid") ?: [];
+    $eta = function_exists('o_eta_get') ? o_eta_get($c, $oid) : [];
+    $code = (string)($o['sifaris_id'] ?? $oid);
+    return ['id' => $oid, 'code' => $code, 'musteri' => (string)($o['musteri_adi'] ?? ''), 'telefon' => (string)($o['telefon'] ?? ''), 'miqdar' => $mq,
+        'total' => $total, 'paid' => $paid, 'left' => round(max(0, $total - $paid), 2), 'endirim' => (float)($k['endirim'] ?? 0), 'avans' => (float)($k['avans'] ?? 0), 'avans_method' => (string)($k['avans_method'] ?? ''),
+        'eta' => (string)($eta['date'] ?? ''), 'contract' => $m ? ['status' => (string)$m['status'], 'signed_at' => (string)($m['signed_at'] ?? ''), 'imza_ad' => (string)($m['imza_ad'] ?? ''), 'text' => (string)$m['metn']] : null,
+        'track' => function_exists('o_track_url') ? o_track_url($oid, $code) : '', 'wa_phone' => mq_phone((string)($o['telefon'] ?? ''))];
+}
+/** Qiyməti, endirimi, avansı, hazır olma tarixini yazır və müqaviləni ERP şablonundan hazırlayır. [ok, mesaj, info] */
+function sk_deal_set(mysqli $c, int $oid, array $in, string $by): array {
+    require_once __DIR__ . '/muqavile_lib.php'; sk_deal_ensure($c);
+    $o = d_one($c, "SELECT * FROM sifarisler WHERE id=$oid"); if (!$o) return [false, 'Sifariş tapılmadı', []];
+    $m = mq_ensure($c) ? mq_for_order($c, $oid) : [];
+    if ($m && $m['status'] === 'imzalandi') return [false, 'Müqavilə artıq imzalanıb — qiymət və avans ERP-də dəyişdirilir', sk_deal_info($c, $oid)];
+    $total = round((float)($in["total"] ?? 0), 2); $disc = round(max(0, (float)($in["endirim"] ?? 0)), 2); $adv = round(max(0, (float)($in["avans"] ?? 0)), 2);
+    if (!($total > 0 && $total <= 10000000)) return [false, 'Məbləğ düzgün deyil', []];
+    if ($adv > $total) return [false, 'Avans ümumi məbləğdən çox ola bilməz', []];
+    $mq = d_col($c, 'sifarisler', 'miqdar') ? max(1, (int)($o['miqdar'] ?? 1)) : 1;
+    if ($mq > 1) return [false, 'Sifarişin miqdarı ' . $mq . '-dir — qiyməti ERP-də yazın', []];
+    $u = $c->prepare('UPDATE sifarisler SET qiymet=? WHERE id=?'); $u->bind_param('di', $total, $oid); $u->execute(); $u->close();
+    $method = mb_substr(trim((string)($in['method'] ?? '')), 0, 40);
+    $k = d_one($c, "SELECT avans_pay FROM skaf_olcu WHERE sifaris_id=$oid") ?: [];
+    if (!$k) { $c->query("INSERT IGNORE INTO skaf_olcu (sifaris_id, updated_at) VALUES ($oid, NOW())"); }
+    $payId = (int)($k['avans_pay'] ?? 0); $P = sk_pay_cols($c);
+    // avans: tətbiqdən alınan avans bir ödəniş sətridir — təkrar göndərmə onu yeniləyir (ikiləşmir)
+    if ($P) {
+        if ($payId && !d_one($c, "SELECT id FROM satis_odenisleri WHERE id=$payId{$P['del']}")) $payId = 0;
+        if ($adv > 0) {
+            if ($payId) { $q = $c->prepare("UPDATE satis_odenisleri SET `{$P['am']}`=?" . (d_col($c, 'satis_odenisleri', 'method') ? ', method=?' : '') . " WHERE id=?");
+                if (d_col($c, 'satis_odenisleri', 'method')) $q->bind_param('dsi', $adv, $method, $payId); else $q->bind_param('di', $adv, $payId); $q->execute(); $q->close(); }
+            else { $cols = ['satis_type', 'satis_id', $P['dt'], $P['am']]; $qs = ['?', '?', 'NOW()', '?']; $types = 'sid'; $bind = ['sifaris', $oid, $adv];
+                if (d_col($c, 'satis_odenisleri', 'method')) { $cols[] = 'method'; $qs[] = '?'; $types .= 's'; $bind[] = $method; }
+                if (d_col($c, 'satis_odenisleri', 'qeyd')) { $cols[] = 'qeyd'; $qs[] = '?'; $types .= 's'; $bind[] = 'Avans — Şkaf Cızım (yerində)'; }
+                $q = $c->prepare('INSERT INTO satis_odenisleri (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', $qs) . ')'); $q->bind_param($types, ...$bind); $q->execute(); $payId = (int)$q->insert_id; $q->close(); }
+        } elseif ($payId) { $c->query(d_col($c, 'satis_odenisleri', 'deleted_at') ? "UPDATE satis_odenisleri SET deleted_at=NOW() WHERE id=$payId" : "DELETE FROM satis_odenisleri WHERE id=$payId"); $payId = 0; }
+    }
+    $q = $c->prepare('UPDATE skaf_olcu SET endirim=?, avans=?, avans_pay=?, avans_method=?, qiymet=?, updated_at=NOW(), updated_by=? WHERE sifaris_id=?');
+    $pid = $payId ?: null; $q->bind_param('ddisdsi', $disc, $adv, $pid, $method, $total, $by, $oid); $q->execute(); $q->close();
+    $eta = trim((string)($in['eta'] ?? ''));
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $eta) && function_exists('o_eta_set')) o_eta_set($c, $oid, $eta, '', $by);
+    mq_create($c, $oid, $by);
+    return [true, 'Müqavilə hazırdır', sk_deal_info($c, $oid)];
+}
+/** Müştərinin yerində (planşetdə) imzası — ERP-nin onlayn imzası ilə eyni: istehsal açılır, WhatsApp bildirişi, admin bildirişi */
+function sk_deal_sign(mysqli $c, int $oid, string $ad, string $png, string $ua): array {
+    require_once __DIR__ . '/muqavile_lib.php';
+    $m = mq_ensure($c) ? mq_for_order($c, $oid) : [];
+    if (!$m) return [false, 'Əvvəlcə müqaviləni hazırlayın', []];
+    [$ok, $msg] = mq_sign($c, $m, $ad, $png, (string)($_SERVER['REMOTE_ADDR'] ?? ''), 'Şkaf Cızım (yerində): ' . $ua);
+    return [$ok, $msg, sk_deal_info($c, $oid)];
+}
+/** Müqavilənin «Sifarişin detalları» bölməsinə tətbiqdən gələn sətirlər: şkafların siyahısı və endirim */
+function sk_contract_lines(mysqli $c, int $oid): array {
+    if (!d_table($c, 'skaf_olcu')) return [];
+    sk_deal_ensure($c);
+    $k = d_one($c, "SELECT summary, endirim FROM skaf_olcu WHERE sifaris_id=$oid"); if (!$k) return [];
+    $L = []; $sm = json_decode((string)($k['summary'] ?? ''), true);
+    if (is_array($sm) && !empty($sm['list']) && is_array($sm['list'])) { $L[] = 'Eskiz (ölçülər mm, en × hündürlük × dərinlik):'; foreach (array_slice($sm['list'], 0, 30) as $ln) $L[] = '  - ' . mb_substr((string)$ln, 0, 120); }
+    if ((float)($k['endirim'] ?? 0) > 0) $L[] = 'Endirim: ' . d_money((float)$k['endirim']) . ' (ümumi məbləğə daxildir)';
+    return $L;
+}
+
+/* ---------- API: açar və CORS ---------- *//* ---------- API: açar və CORS ---------- */
 function sk_api_key_ok(string $given): bool {
     $key = sk_cfg('SKAF_API_KEY');
     return strlen($key) >= 16 && $given !== '' && hash_equals($key, $given);

@@ -150,6 +150,7 @@ function mq_details(mysqli $c, array $o, array $x): string {
         $L[] = 'Sifarişçi xüsusi qeyd etməsə də Podratçının istifadə edəcəyi material və detallar:';
         foreach (preg_split('/\R/u', $isf) as $ln) if (trim($ln) !== '') $L[] = '  - ' . trim($ln);
     }
+    if (is_file(__DIR__ . '/skaf_lib.php')) { require_once __DIR__ . '/skaf_lib.php'; foreach (sk_contract_lines($c, (int)$o['id']) as $ln) $L[] = $ln; }
     if (!empty($x['sekil_say'])) $L[] = 'Sifarişə əlavə olunmuş şəkillər: ' . (int)$x['sekil_say'] . ' ədəd (müqavilənin sonunda göstərilir).';
     return implode("\n", $L);
 }
@@ -161,6 +162,11 @@ function mq_vars(mysqli $c, array $o, string $sirket, array $x = []): array {
     $mq = d_col($c, 'sifarisler', 'miqdar') ? max(1, (int)($o['miqdar'] ?? 1)) : 1;
     $tot = (float)($o['qiymet'] ?? 0) * $mq;
     $adv = d_col($c, 'sifarisler', 'satis') ? (float)($o['satis'] ?? 0) : 0.0;
+    // avans = sifariş yaradılanda alınan + sonra əlavə olunan ödənişlər (qalıq düzgün çıxsın)
+    if (d_table($c, 'satis_odenisleri') && d_col($c, 'satis_odenisleri', 'satis_type') && d_col($c, 'satis_odenisleri', 'satis_id')) {
+        $amC = d_pick($c, 'satis_odenisleri', ['mebleg', 'amount']);
+        if ($amC !== '') $adv += (float)(d_one($c, "SELECT COALESCE(SUM(`$amC`),0) AS s FROM satis_odenisleri WHERE satis_type='sifaris' AND satis_id=$id" . (d_col($c, 'satis_odenisleri', 'deleted_at') ? ' AND deleted_at IS NULL' : ''))['s'] ?? 0);
+    }
     $eta = function_exists('o_eta_get') ? o_eta_get($c, $id) : [];
     $hz = !empty($eta['date']) ? (function_exists('o_az_date') ? o_az_date($eta['date']) : $eta['date']) : 'sifariş təsdiqlənəndən sonra bildiriləcək';
     $tr = !empty($o['tarix']) ? date('d.m.Y', strtotime((string)$o['tarix'])) : date('d.m.Y');

@@ -7,6 +7,8 @@ declare(strict_types=1);
  *   GET  ?a=order&id=                -> bir sifariş + tətbiqdəki layihə (varsa)
  *   POST ?a=save   (JSON)            -> {id, project?, summary?, qiymet?, olcu_status?, olcu_tarix?, by?}
  *   POST ?a=file   (multipart)       -> id, kind=shop|asm|offer, file=PDF
+ *   GET  ?a=deal&id=                  -> qiymət, ödəniş, müqavilə, izləmə linki
+ *   POST ?a=deal&id= (JSON)           -> {total, endirim, avans, method, eta} müqavilə hazırlanır | {do:'sign', ad, png} yerində imza
  */
 require_once __DIR__ . '/inc/skaf_lib.php';
 
@@ -83,6 +85,20 @@ if ($a === 'hesabat' && $method === 'POST') {
     }
     if (!$any) sk_out(['ok' => false, 'msg' => 'Kəsiləcək parça yoxdur'], 400);
     sk_out(['ok' => true, 'all_ok' => $allOk, 'result' => $res]);
+}
+
+if ($a === 'deal') {
+    $id = (int)($_GET['id'] ?? 0);
+    if (!sk_order_row($conn, $id)) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
+    if ($method === 'POST') {
+        $in = json_decode((string)file_get_contents('php://input', false, null, 0, 600000), true);
+        if (!is_array($in)) sk_out(['ok' => false, 'msg' => 'JSON oxunmadı'], 400);
+        $by = mb_substr((string)($in['by'] ?? 'Şkaf Cızım'), 0, 40);
+        if (($in['do'] ?? '') === 'sign') { [$ok, $msg, $info] = sk_deal_sign($conn, $id, (string)($in['ad'] ?? ''), (string)($in['png'] ?? ''), mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 160)); }
+        else { [$ok, $msg, $info] = sk_deal_set($conn, $id, $in, $by); }
+        sk_out(['ok' => $ok, 'msg' => $msg, 'deal' => $info], $ok ? 200 : 409);
+    }
+    sk_out(['ok' => true, 'deal' => sk_deal_info($conn, $id)]);
 }
 
 if ($a === 'file' && $method === 'POST') {
