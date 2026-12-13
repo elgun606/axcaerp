@@ -13,6 +13,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
+require_once __DIR__ . '/inc/skaf_lib.php';
 
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
@@ -46,6 +47,8 @@ if ($key !== '') {
     if (!tk_can_act($conn, $task, $actor, $isStaff)) yg_die('Bu tapşırıq sizə aid deyil.', $isPost);
 }
 $oid = (int)$task['sifaris_id'];
+// yığım təlimatının səhifəsi (şəkil): giriş yoxlaması yuxarıda keçib, yalnız bu sifarişin səhifəsi verilir
+if (!$isPost && isset($_GET['img'])) sk_page_out($conn, $oid, (int)$_GET['img']);
 
 /**
  * Yığım bitdi -> sifariş statusu:
@@ -126,6 +129,8 @@ if (d_table($conn, 'sifaris_aksesuar')) {
 $specs = []; foreach (['en' => 'En', 'derinlik' => 'Dər.', 'hundurluk' => 'Hünd.'] as $k => $l) if ((float)($task[$k] ?? 0) > 0) $specs[] = $l . ' ' . rtrim(rtrim(number_format((float)$task[$k], 1, '.', ''), '0'), '.');
 $mats = array_values(array_unique(array_filter(array_map(fn($p) => trim($p['mat']), $parts))));
 $readonly = !in_array($task['status'], ['aktiv', 'icrada'], true);
+$pages = sk_pages($conn, $oid);
+$imgBase = 'yigim.php?t=' . $tid . ($key !== '' ? '&s=' . $sid . '&k=' . rawurlencode($key) : '') . '&img=';
 $title = trim((string)$task['ad']);
 ?><!DOCTYPE html>
 <html lang="az"><head><meta charset="UTF-8">
@@ -165,6 +170,23 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
 #lb{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;place-items:center;z-index:50;cursor:zoom-out}#lb img{max-width:96vw;max-height:94vh;border-radius:10px}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:12px 22px;border-radius:12px;display:none;z-index:60;font-weight:700}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+/* yığım təlimatı: səhifə-səhifə */
+.asm{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.asm img{width:120px;height:170px;object-fit:cover;object-position:top;border-radius:8px;border:2px solid #e2e8f0;background:#fff;cursor:pointer}
+.btn.b{background:#2563eb}
+#pv{position:fixed;inset:0;background:#111827;z-index:70;display:none;flex-direction:column;user-select:none;-webkit-user-select:none}
+#pv.on{display:flex}
+#pv .st{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:pointer}
+#pv .st img{position:absolute;left:50%;top:50%;max-width:100%;max-height:100%;transform:translate(-50%,-50%);background:#fff;transition:opacity .12s;-webkit-user-drag:none}
+#pv .st.zm{cursor:grab}#pv .st.zm img{max-width:none;max-height:none;transition:none}
+#pv .nv{position:absolute;top:0;bottom:0;width:18%;display:flex;align-items:center;font-size:64px;color:rgba(255,255,255,.55);pointer-events:none}
+#pv .nv.l{left:0;justify-content:flex-start;padding-left:10px}#pv .nv.r{right:0;justify-content:flex-end;padding-right:10px}
+#pv .bt{display:flex;gap:10px;align-items:center;padding:10px 14px;background:#0f172a;color:#fff}
+#pv .bt button{border:0;border-radius:12px;padding:14px 22px;font:inherit;font-weight:800;font-size:20px;cursor:pointer;background:#334155;color:#fff;min-width:64px}
+#pv .bt button.g{background:#16a34a}#pv .bt button:disabled{opacity:.35;cursor:default}
+#pv .bt .pn{font-size:22px;font-weight:800;margin:0 auto;white-space:nowrap}#pv .bt .pn small{font-size:14px;color:#94a3b8;font-weight:600;display:block;text-align:center}
+#pv .bar2{height:6px;background:#334155}#pv .bar2>div{height:100%;background:#22c55e;transition:width .2s}
+@media(max-width:600px){#pv .bt button{padding:12px 14px;font-size:17px;min-width:48px}#pv .bt .lbl{display:none}}
 </style></head><body>
 <div class="top">
   <div class="l1"><a href="<?= axca_h($back) ?>"><i class="bi bi-arrow-left"></i> Geri</a>
@@ -179,6 +201,13 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
     <?php if ($colors): ?><div><?php foreach ($colors as $c): ?><span class="tag t-m"><?= axca_h($c) ?></span><?php endforeach; ?></div><?php endif; ?>
   </div>
 
+<?php if ($pages): ?>
+  <div class="card" id="asmCard"><h2>📖 Yığım təlimatı <span class="muted" style="font-weight:400;font-size:14px">(<?= count($pages) ?> səhifə · Şkaf Cızımdan)</span></h2>
+    <div class="asm"><img src="<?= axca_h($imgBase . (int)$pages[0]['id']) ?>" alt="1-ci səhifə" id="asmThumb">
+      <div><button class="btn b" type="button" id="pvOpen"><i class="bi bi-book"></i> Səhifə-səhifə bax</button>
+      <div class="muted" style="margin-top:8px;font-size:15px">Növbəti səhifə: ekranın sağına toxunun, sağa ox, boşluq və ya pultun «irəli» düyməsi. Geri: sola toxunun, sola ox və ya pultun «geri» düyməsi. İki toxunuş — böyüt.</div></div></div>
+  </div>
+<?php endif; ?>
 <?php $hasNotes = trim((string)$task['aciqlama']) !== '' || $repNotes; if ($hasNotes): ?>
   <div class="card"><h2>📝 Qeydlər və izahlar</h2>
     <?php if (trim((string)$task['aciqlama']) !== ''): ?><div class="note"><small>Sifariş qeydi</small><?= axca_h(trim((string)$task['aciqlama'])) ?></div><?php endif; ?>
@@ -210,6 +239,76 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
   <?php else: ?><button class="btn" id="finish" type="button"><i class="bi bi-check2-circle"></i> Yığım tamamlandı</button><?php endif; ?>
 </div>
 <div id="lb"><img src="" alt=""></div><div id="toast"></div>
+<?php if ($pages): ?>
+<div id="pv" role="dialog" aria-label="Yığım təlimatı">
+  <div class="bar2"><div id="pvBar"></div></div>
+  <div class="st" id="pvSt"><img id="pvImg" alt=""><div class="nv l">‹</div><div class="nv r">›</div></div>
+  <div class="bt"><button type="button" id="pvClose" title="Bağla (Esc)">✕<span class="lbl"> Bağla</span></button><button type="button" id="pvFs" title="Tam ekran (F)">⛶</button>
+    <button type="button" id="pvPrev" title="Əvvəlki (←)">‹<span class="lbl"> Əvvəlki</span></button><span class="pn"><span id="pvN">1</span> / <?= count($pages) ?><small id="pvHint">səhifə</small></span>
+    <button type="button" class="g" id="pvNext" title="Növbəti (→)"><span class="lbl">Növbəti </span>›</button></div>
+</div>
+<script>
+/* Yığım təlimatı: siçan, toxunuş, sürüşdürmə, klaviatura və pult (PageDown/PageUp, oxlar, boşluq) ilə vərəqləmə */
+(function(){
+var PG=<?= json_encode(array_map(fn($p) => (int)$p['id'], $pages)) ?>, BASE=<?= json_encode($imgBase) ?>, KEY='ygp_<?= $tid ?>_'+PG.join('.').length+'_'+PG[0];
+var pv=document.getElementById('pv'),st=document.getElementById('pvSt'),im=document.getElementById('pvImg'),i=0,z=null,pre={},wheelT=0;
+try{i=Math.max(0,Math.min(PG.length-1,+localStorage.getItem(KEY)||0));}catch(e){}
+function src(k){return BASE+PG[k];}
+function preload(k){if(k>=0&&k<PG.length&&!pre[k]){pre[k]=new Image();pre[k].src=src(k);}}
+function show(k){
+  i=Math.max(0,Math.min(PG.length-1,k));unzoom();im.src=src(i);
+  document.getElementById('pvN').textContent=i+1;document.getElementById('pvBar').style.width=Math.round((i+1)/PG.length*100)+'%';
+  document.getElementById('pvPrev').disabled=i===0;var nx=document.getElementById('pvNext');nx.disabled=i===PG.length-1;
+  document.getElementById('pvHint').textContent=i===PG.length-1?'son səhifə':'səhifə';
+  preload(i+1);preload(i+2);preload(i-1);try{localStorage.setItem(KEY,i)}catch(e){}
+}
+function go(d){if(z)unzoom();show(i+d);}
+function open(k){pv.classList.add('on');document.body.style.overflow='hidden';show(k===undefined?i:k);}
+function close(){pv.classList.remove('on');document.body.style.overflow='';if(document.fullscreenElement)document.exitFullscreen().catch(function(){});}
+window.ygPages={open:open,close:close,go:go,cur:function(){return i},zoomed:function(){return !!z}};
+/* böyütmə: iki toxunuş / iki klik — 2.2× toxunduğun yerdən; böyüdülmüşkən çəkib sürüşdür */
+function unzoom(){z=null;st.classList.remove('zm');im.style.width='';im.style.height='';im.style.left='';im.style.top='';im.style.transform='';}
+function zoomAt(cx,cy){
+  var r=im.getBoundingClientRect(),s=st.getBoundingClientRect(),k=2.2,W=r.width*k,H=r.height*k;
+  var fx=(cx-r.left)/r.width,fy=(cy-r.top)/r.height;
+  z={W:W,H:H,x:(cx-s.left)-fx*W,y:(cy-s.top)-fy*H};st.classList.add('zm');
+  im.style.width=W+'px';im.style.height=H+'px';im.style.transform='none';place();
+}
+function place(){var s=st.getBoundingClientRect();z.x=Math.min(0,Math.max(s.width-z.W,z.x));z.y=Math.min(0,Math.max(s.height-z.H,z.y));if(z.W<s.width)z.x=(s.width-z.W)/2;if(z.H<s.height)z.y=(s.height-z.H)/2;im.style.left=z.x+'px';im.style.top=z.y+'px';}
+var down=null,lastTap={t:0,x:0,y:0},tapT=null;
+st.addEventListener('pointerdown',function(e){if(e.button>0)return;down={x:e.clientX,y:e.clientY,zx:z?z.x:0,zy:z?z.y:0,moved:false};try{st.setPointerCapture(e.pointerId)}catch(x){}});
+st.addEventListener('pointermove',function(e){if(!down)return;var dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.abs(dx)+Math.abs(dy)>8)down.moved=true;if(z&&down.moved){z.x=down.zx+dx;z.y=down.zy+dy;place();}});
+st.addEventListener('pointerup',function(e){
+  if(!down)return;var d=down;down=null;var dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(d.moved){if(!z&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)){clearTimeout(tapT);go(dx<0?1:-1);}return;}
+  var now=Date.now();
+  if(now-lastTap.t<320&&Math.abs(e.clientX-lastTap.x)<30&&Math.abs(e.clientY-lastTap.y)<30){clearTimeout(tapT);lastTap.t=0;if(z)unzoom();else zoomAt(e.clientX,e.clientY);return;}
+  lastTap={t:now,x:e.clientX,y:e.clientY};
+  if(z)return;
+  var s=st.getBoundingClientRect(),left=e.clientX<s.left+s.width/3;
+  clearTimeout(tapT);tapT=setTimeout(function(){go(left?-1:1);},330);
+});
+st.addEventListener('pointercancel',function(){down=null;});
+st.addEventListener('wheel',function(e){if(z){z.x-=e.deltaX;z.y-=e.deltaY;place();e.preventDefault();return;}var t=Date.now();if(t-wheelT<350||Math.abs(e.deltaY)<20)return;wheelT=t;go(e.deltaY>0?1:-1);e.preventDefault();},{passive:false});
+document.addEventListener('keydown',function(e){
+  if(!pv.classList.contains('on')||e.ctrlKey||e.metaKey||e.altKey)return;
+  var k=e.key,h=true;
+  if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k===' '||k==='Enter'||k==='n'||k==='N')go(1);
+  else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp'||k==='Backspace'||k==='p'||k==='P')go(-1);
+  else if(k==='Home')show(0);else if(k==='End')show(PG.length-1);
+  else if(k==='Escape'){if(z)unzoom();else close();}
+  else if(k==='f'||k==='F'||k==='F5')fs();
+  else h=false;
+  if(h)e.preventDefault();
+});
+function fs(){if(document.fullscreenElement)document.exitFullscreen().catch(function(){});else if(pv.requestFullscreen)pv.requestFullscreen().catch(function(){});}
+document.getElementById('pvPrev').onclick=function(){go(-1)};document.getElementById('pvNext').onclick=function(){go(1)};
+document.getElementById('pvClose').onclick=close;document.getElementById('pvFs').onclick=fs;
+document.getElementById('pvOpen').onclick=function(){open()};document.getElementById('asmThumb').onclick=function(){open(0)};
+window.addEventListener('resize',function(){if(z)place();});
+})();
+</script>
+<?php endif; ?>
 <script>
 (function(){
 var PARTS=<?= json_encode($parts, JSON_UNESCAPED_UNICODE) ?>, KEY='yg_<?= $tid ?>', filter='';

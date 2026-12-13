@@ -109,4 +109,13 @@ if ($a === 'file' && $method === 'POST') {
     sk_out(['ok' => $ok, 'msg' => $msg, 'file_id' => $fid], $ok ? 200 : 400);
 }
 
+if ($a === 'page' && $method === 'POST') {
+    // yığım təlimatının bir səhifəsi (JPEG); dəst tam gələndə köhnəsini əvəz edir
+    $id = (int)($_POST['id'] ?? 0);
+    if (!sk_order_row($conn, $id)) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
+    if (empty($_FILES['file'])) sk_out(['ok' => false, 'msg' => 'Səhifə yoxdur (serverin yükləmə həddi aşılıb ola bilər)'], 400);
+    [$ok, $msg, $full] = sk_save_page($conn, $id, (string)($_POST['dest'] ?? ''), (int)($_POST['no'] ?? 0), (int)($_POST['cem'] ?? 0), $_FILES['file']);
+    sk_out(['ok' => $ok, 'msg' => $msg, 'full' => $full], $ok ? 200 : 400);
+}
+
 sk_out(['ok' => false, 'msg' => 'Naməlum əməliyyat'], 400);

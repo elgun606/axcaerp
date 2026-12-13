@@ -44,7 +44,20 @@ function sk_ensure(mysqli $c): bool {
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_order (sifaris_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    return $ok = ($a && $b);
+    // yığım təlimatının səhifələri (hər səhifə bir JPEG): usta ekranda səhifə-səhifə vərəqləyir
+    $p = $c->query("CREATE TABLE IF NOT EXISTS skaf_sehifeler (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        sifaris_id INT NOT NULL,
+        dest VARCHAR(32) NOT NULL,
+        no INT NOT NULL,
+        cem INT NOT NULL,
+        fayl VARCHAR(190) NOT NULL,
+        olcu INT NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_page (sifaris_id, dest, no),
+        KEY idx_order (sifaris_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    return $ok = ($a && $b && $p);
 }
 
 /** Konfiqurasiyadan dəyər (config.local.php). */
@@ -186,6 +199,57 @@ function sk_save_file(mysqli $c, int $id, string $kind, array $file): array {
     $old = d_rows($c, "SELECT id, fayl FROM skaf_fayllar WHERE sifaris_id=$id AND novu='" . $c->real_escape_string($kind) . "' ORDER BY id DESC LIMIT 100 OFFSET 3");
     foreach ($old as $o) { @unlink(sk_dir() . basename((string)$o['fayl'])); $c->query('DELETE FROM skaf_fayllar WHERE id=' . (int)$o['id']); }
     return [true, 'Yükləndi', $fid];
+}
+
+/* ---------- yığım təlimatı: səhifə-səhifə (JPEG) ----------
+   Tətbiq hər səhifəni ayrıca göndərir (dest — bu göndərişin adı, no/cem — neçənci / cəmi). Dəst tam gələndə
+   həmin sifarişin köhnə dəstləri silinir; yarımçıq dəst göstərilmir (köhnəsi qalır). */
+const SK_MAX_PAGE = 4000000;     // bir səhifə ən çox ~4 MB
+const SK_MAX_PAGES = 300;
+/** Qaytarır [ok, mesaj, tam?]. */
+function sk_save_page(mysqli $c, int $id, string $dest, int $no, int $cem, array $file): array {
+    if (!sk_ensure($c)) return [false, 'Cədvəl yaradılmadı', false];
+    if (!preg_match('/^[a-z0-9]{8,32}$/', $dest)) return [false, 'Göndəriş adı səhvdir', false];
+    if ($cem < 1 || $cem > SK_MAX_PAGES || $no < 1 || $no > $cem) return [false, 'Səhifə nömrəsi səhvdir', false];
+    if (($file['error'] ?? 1) !== UPLOAD_ERR_OK) return [false, 'Səhifə yüklənmədi (ölçü həddi?)', false];
+    $size = (int)($file['size'] ?? 0);
+    if ($size <= 0 || $size > SK_MAX_PAGE) return [false, 'Səhifə çox böyükdür', false];
+    $tmp = (string)($file['tmp_name'] ?? '');
+    if (@file_get_contents($tmp, false, null, 0, 3) !== "\xFF\xD8\xFF") return [false, 'Yalnız JPEG şəkil qəbul olunur', false];
+    // eyni dəstdə başqa «cəmi» ola bilməz
+    $dq = $c->real_escape_string($dest);
+    $other = d_one($c, "SELECT cem FROM skaf_sehifeler WHERE sifaris_id=$id AND dest='$dq' LIMIT 1");
+    if ($other && (int)$other['cem'] !== $cem) return [false, 'Səhifə sayı uyğun gəlmir', false];
+    $name = $id . '_p_' . $dest . '_' . $no . '_' . bin2hex(random_bytes(3)) . '.jpg';
+    $dst = sk_dir() . $name;
+    $moved = is_uploaded_file($tmp) ? move_uploaded_file($tmp, $dst) : @rename($tmp, $dst);
+    if (!$moved) return [false, 'Səhifə serverdə yazılmadı', false];
+    $old = d_one($c, "SELECT id, fayl FROM skaf_sehifeler WHERE sifaris_id=$id AND dest='$dq' AND no=$no LIMIT 1");
+    if ($old) { @unlink(sk_dir() . basename((string)$old['fayl'])); $c->query('DELETE FROM skaf_sehifeler WHERE id=' . (int)$old['id']); }
+    $st = $c->prepare('INSERT INTO skaf_sehifeler (sifaris_id, dest, no, cem, fayl, olcu) VALUES (?,?,?,?,?,?)');
+    $st->bind_param('isiisi', $id, $dest, $no, $cem, $name, $size); $st->execute(); $st->close();
+    $n = (int)(d_one($c, "SELECT COUNT(*) AS n FROM skaf_sehifeler WHERE sifaris_id=$id AND dest='$dq'")['n'] ?? 0);
+    $full = $n === $cem;
+    // tam dəst gəldi → köhnə dəstlər; yarımçıq qalmış köhnə göndərişlər (1 gündən köhnə) da silinir
+    if ($full) $del = d_rows($c, "SELECT id, fayl FROM skaf_sehifeler WHERE sifaris_id=$id AND dest<>'$dq'");
+    else $del = d_rows($c, "SELECT id, fayl FROM skaf_sehifeler WHERE sifaris_id=$id AND dest<>'$dq' AND created_at < NOW() - INTERVAL 1 DAY AND dest NOT IN (SELECT dest FROM (SELECT dest FROM skaf_sehifeler WHERE sifaris_id=$id GROUP BY dest HAVING COUNT(*)=MAX(cem)) z)");
+    foreach ($del as $o) { @unlink(sk_dir() . basename((string)$o['fayl'])); $c->query('DELETE FROM skaf_sehifeler WHERE id=' . (int)$o['id']); }
+    return [true, $full ? 'Bütün səhifələr yükləndi' : 'Səhifə yükləndi', $full];
+}
+/** Sifarişin son TAM dəstinin səhifələri (no sırası ilə). */
+function sk_pages(mysqli $c, int $id): array {
+    if (!sk_ensure($c)) return [];
+    $d = d_one($c, "SELECT dest FROM skaf_sehifeler WHERE sifaris_id=$id GROUP BY dest HAVING COUNT(*)=MAX(cem) ORDER BY MAX(id) DESC LIMIT 1");
+    if (!$d) return [];
+    return d_rows($c, "SELECT id, no, cem, olcu, created_at FROM skaf_sehifeler WHERE sifaris_id=$id AND dest='" . $c->real_escape_string((string)$d['dest']) . "' ORDER BY no ASC");
+}
+/** Bir səhifəni göndərir (yoxlama çağıran tərəfdədir: sifariş uyğun gəlməlidir). */
+function sk_page_out(mysqli $c, int $id, int $pid): void {
+    $r = sk_ensure($c) ? d_one($c, "SELECT fayl FROM skaf_sehifeler WHERE id=$pid AND sifaris_id=$id LIMIT 1") : [];
+    $path = $r ? sk_dir() . basename((string)$r['fayl']) : '';
+    if (!$r || !is_file($path)) { http_response_code(404); echo 'Səhifə tapılmadı'; exit; }
+    header('Content-Type: image/jpeg'); header('Content-Length: ' . filesize($path)); header('Cache-Control: private, max-age=86400');
+    readfile($path); exit;
 }
 
 /* ---------- Kəsim hesabatı: tətbiqdən hesabat.php ilə eyni formatda ---------- */
