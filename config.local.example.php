@@ -19,6 +19,9 @@ return [
     // 'AI_MODEL' => 'claude-haiku-5-5',
     // Şkaf Cızım AI render: Claude 3D şəklə baxıb foto-real render üçün prompt yazır (eyni AI_API_KEY)
     // 'AI_RENDER_MODEL' => 'claude-opus-5-5',
+    // Foto-real şəkli çəkən xidmətin açarı (tətbiqdə «Açar: ERP serverində» seçiləndə; telefonlara yazmaq lazım olmur)
+    // 'OPENAI_API_KEY' => 'sk-proj-...',
+    // 'STABILITY_API_KEY' => 'sk-...',
     // Telegram bot (yalnız bir admin söhbəti): BotFather tokeni, webhook gizli sözü, admin chat ID-si, bağlı users.id
     'TG_BOT_TOKEN' => '',
     'TG_WEBHOOK_SECRET' => '',
