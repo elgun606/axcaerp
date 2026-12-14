@@ -12,6 +12,8 @@ declare(strict_types=1);
  *   GET  ?a=variants&id=             -> eskiz variantları + müştərinin baxış linki
  *   GET  ?a=variant&id=&no=          -> bir variantın eskizi (tətbiqdə açmaq üçün)
  *   POST ?a=variant (JSON)           -> {id, project, settings?, ad?} yeni variant | {id, do:'del'|'rename', no, ad?}
+ *   GET  ?a=cats                     -> sifariş kateqoriyaları (yeni sifariş üçün)
+ *   POST ?a=create (JSON)            -> {musteri, telefon, unvan?, title?, qiymet?, kat?:[id], project?} ERP-də olmayan layihədən yeni sifariş
  */
 require_once __DIR__ . '/inc/skaf_lib.php';
 
@@ -122,6 +124,68 @@ if ($a === 'page' && $method === 'POST') {
 }
 
 // eskiz variantları: siyahı / saxla / aç / ad dəyiş / sil
+if ($a === 'cats') {
+    require_once __DIR__ . '/inc/cat_lib.php';
+    $L = array_values(array_filter(cat_all($conn, true), fn($c) => !isset($c['aktiv']) || (int)$c['aktiv'] === 1));
+    sk_out(['ok' => true, 'cats' => array_map(fn($c) => ['id' => (int)$c['id'], 'ad' => (string)$c['ad']], $L)]);
+}
+
+// tətbiqdə ERP-siz çəkilmiş layihə: ERP-də «xüsusi istehsal» sifarişi açılır, eskiz ona yazılır (sifaris_yeni.php ilə eyni başlanğıc)
+if ($a === 'create' && $method === 'POST') {
+    $raw = file_get_contents('php://input', false, null, 0, SK_MAX_PROJECT + 200000);
+    $in = json_decode((string)$raw, true);
+    if (!is_array($in)) sk_out(['ok' => false, 'msg' => 'JSON oxunmadı'], 400);
+    $musteri = mb_substr(trim((string)($in['musteri'] ?? '')), 0, 120);
+    $telefon = mb_substr(trim((string)($in['telefon'] ?? '')), 0, 40);
+    $unvan = mb_substr(trim((string)($in['unvan'] ?? '')), 0, 250);
+    $title = mb_substr(trim((string)($in['title'] ?? '')), 0, 200) ?: 'Mebel (Şkaf Cızım eskizi)';
+    $qiymet = max(0, round((float)($in['qiymet'] ?? 0), 2));
+    if ($musteri === '') sk_out(['ok' => false, 'msg' => 'Müştərinin adını yazın'], 400);
+    if (strlen(preg_replace('/\D/', '', $telefon)) < 7) sk_out(['ok' => false, 'msg' => 'Müştərinin telefonunu yazın'], 400);
+    $pj = null;
+    if (isset($in['project'])) {
+        if (!is_array($in['project'])) sk_out(['ok' => false, 'msg' => 'Layihə səhvdir'], 400);
+        $pj = json_encode($in['project'], JSON_UNESCAPED_UNICODE);
+        if ($pj === false || strlen($pj) > SK_MAX_PROJECT) sk_out(['ok' => false, 'msg' => 'Layihə çox böyükdür'], 413);
+    }
+    require_once __DIR__ . '/inc/cat_lib.php';
+    $valid = array_map(fn($c) => (int)$c['id'], cat_all($conn));
+    $ids = [];
+    foreach ((array)($in['kat'] ?? []) as $k) { $k = (int)$k; if ($k > 0 && in_array($k, $valid, true) && !in_array($k, $ids, true)) $ids[] = $k; }
+    $katStr = implode(',', $ids); $scopes = $ids ? cat_scopes_for($conn, $ids) : [];
+    $code = o_gen_code($conn, $telefon); $tarix = date('Y-m-d'); $qty = 1; $status = 0; $avans = 0.0; $zero = 0.0; $emp = '';
+    $aciqlama = 'Şkaf Cızım tətbiqindən (ölçü və eskiz tətbiqdə çəkilib)';
+    // yalnız bazada olan sütunlar (köhnə quraşdırmalarda bəziləri olmaya bilər)
+    $vals = ['sifaris_id' => ['s', $code], 'musteri_adi' => ['s', $musteri], 'telefon' => ['s', $telefon], 'unvan' => ['s', $unvan], 'tarix' => ['s', $tarix],
+             'custom_product_name' => ['s', $title], 'kateqoriya_id' => ['s', $katStr], 'miqdar' => ['i', $qty], 'qiymet' => ['d', $qiymet], 'satis' => ['d', $avans],
+             'aciqlama' => ['s', $aciqlama], 'status' => ['i', $status], 'order_type' => ['s', 'custom'], 'en' => ['d', $zero], 'derinlik' => ['d', $zero], 'hundurluk' => ['d', $zero],
+             'metal_rengi' => ['s', $emp], 'laminant_rengi' => ['s', $emp]];
+    $vals = array_filter($vals, fn($k) => d_col($conn, 'sifarisler', $k), ARRAY_FILTER_USE_KEY);
+    if (!isset($vals['musteri_adi'], $vals['telefon'])) sk_out(['ok' => false, 'msg' => 'ERP-də sifariş cədvəli tanınmadı'], 500);
+    $st = $conn->prepare('INSERT INTO sifarisler (' . implode(', ', array_keys($vals)) . ') VALUES (' . implode(',', array_fill(0, count($vals), '?')) . ')');
+    if (!$st) sk_out(['ok' => false, 'msg' => 'Sifariş yaradılmadı'], 500);
+    $bv = array_map(fn($v) => $v[1], array_values($vals));
+    $st->bind_param(implode('', array_map(fn($v) => $v[0], $vals)), ...$bv);
+    if (!$st->execute()) sk_out(['ok' => false, 'msg' => 'Sifariş yaradılmadı'], 500);
+    $id = (int)$st->insert_id; $st->close();
+    foreach ([fn() => wf_init_order_statuses($conn, $id, $scopes),
+              function () use ($conn, $id, $scopes) { require_once __DIR__ . '/inc/status_lib.php'; ss_init_order($conn, $id, $scopes); },
+              function () use ($conn, $id) { require_once __DIR__ . '/inc/kenar_lib.php'; kn_ensure_bolme($conn); kn_link_order($conn, $id); },
+              function () use ($conn, $id, $ids) { require_once __DIR__ . '/inc/tasks_lib.php'; tk_create_for_order($conn, $id, $ids, []); },
+              function () use ($conn, $id) { require_once __DIR__ . '/inc/muqavile_lib.php'; mq_create($conn, $id, 'Şkaf Cızım'); }] as $step) {
+        try { $step(); } catch (Throwable $e) { /* əsas sifariş yaradılıb — köməkçi addım sonra ERP-də düzəldilə bilər */ }
+    }
+    if (d_table($conn, 'admin_notifications')) {
+        $nt = $conn->prepare("INSERT INTO admin_notifications (type, title, body, link, to_user_id) VALUES ('order_new', ?, ?, ?, 0)");
+        if ($nt) { $ttl = 'Yeni sifariş (Şkaf Cızım): ' . $code; $body = "Müştəri: $musteri\nTelefon: $telefon\nAd: $title"; $lnk = 'sifaris_bax.php?id=' . $id; $nt->bind_param('sss', $ttl, $body, $lnk); $nt->execute(); $nt->close(); }
+    }
+    $f = ['olcu_status' => 'hazir', 'olcu_tarix' => date('Y-m-d H:i:s')];
+    if ($pj !== null) $f['project'] = $pj;
+    if ($qiymet > 0) $f['qiymet'] = $qiymet;
+    $rev = sk_set($conn, $id, $f, 'Şkaf Cızım · tətbiqdən yeni sifariş');
+    sk_out(['ok' => true, 'id' => $id, 'code' => $code, 'rev' => $rev]);
+}
+
 if ($a === 'variants') {
     $id = (int)($_GET['id'] ?? 0); $o = sk_order_row($conn, $id);
     if (!$o) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
