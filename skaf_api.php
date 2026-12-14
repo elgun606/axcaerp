@@ -14,6 +14,7 @@ declare(strict_types=1);
  *   POST ?a=variant (JSON)           -> {id, project, settings?, ad?} yeni variant | {id, do:'del'|'rename', no, ad?}
  *   GET  ?a=cats                     -> sifariş kateqoriyaları (yeni sifariş üçün)
  *   POST ?a=create (JSON)            -> {musteri, telefon, unvan?, title?, qiymet?, kat?:[id], project?} ERP-də olmayan layihədən yeni sifariş
+ *   POST ?a=aiprompt (JSON)          -> {image: base64 JPEG, ctx, extra?, prov?} Claude 3D şəklə baxıb AI render üçün prompt yazır (açar serverdə: AI_API_KEY)
  */
 require_once __DIR__ . '/inc/skaf_lib.php';
 
@@ -213,6 +214,14 @@ if ($a === 'variant' && $method === 'POST') {
     [$ok, $msg, $vno] = sk_var_add($conn, $id, $pj, $sj ?: null, (string)($in['ad'] ?? ''), 'Şkaf Cızım' . (!empty($in['by']) ? ' · ' . mb_substr((string)$in['by'], 0, 40) : ''));
     if (!$ok) sk_out(['ok' => false, 'msg' => $msg], 400);
     sk_out(['ok' => true, 'msg' => $msg, 'no' => $vno, 'variants' => sk_var_list($conn, $id), 'link' => sk_view_url($id, $o['code'], $vno)]);
+}
+
+if ($a === 'aiprompt' && $method === 'POST') {
+    require_once __DIR__ . '/inc/ai_render_lib.php';
+    $in = json_decode((string)file_get_contents('php://input', false, null, 0, 6000000), true);
+    if (!is_array($in)) sk_out(['ok' => false, 'msg' => 'JSON oxunmadı'], 400);
+    $r = ar_prompt((string)($in['image'] ?? ''), (string)($in['ctx'] ?? ''), (string)($in['extra'] ?? ''), (string)($in['prov'] ?? ''));
+    sk_out($r, $r['ok'] ? 200 : 502);
 }
 
 sk_out(['ok' => false, 'msg' => 'Naməlum əməliyyat'], 400);

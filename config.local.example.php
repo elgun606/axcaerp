@@ -17,6 +17,8 @@ return [
     // Çat-bot (AI cavabları): Anthropic API açarı. Ayarlar: mesajlar.php
     // 'AI_API_KEY' => 'sk-ant-...',
     // 'AI_MODEL' => 'claude-haiku-5-5',
+    // Şkaf Cızım AI render: Claude 3D şəklə baxıb foto-real render üçün prompt yazır (eyni AI_API_KEY)
+    // 'AI_RENDER_MODEL' => 'claude-opus-5-5',
     // Telegram bot (yalnız bir admin söhbəti): BotFather tokeni, webhook gizli sözü, admin chat ID-si, bağlı users.id
     'TG_BOT_TOKEN' => '',
     'TG_WEBHOOK_SECRET' => '',
