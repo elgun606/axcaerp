@@ -9,6 +9,9 @@ declare(strict_types=1);
  *   POST ?a=file   (multipart)       -> id, kind=shop|asm|offer, file=PDF
  *   GET  ?a=deal&id=                  -> qiymət, ödəniş, müqavilə, izləmə linki
  *   POST ?a=deal&id= (JSON)           -> {total, endirim, avans, method, eta} müqavilə hazırlanır | {do:'sign', ad, png} yerində imza
+ *   GET  ?a=variants&id=             -> eskiz variantları + müştərinin baxış linki
+ *   GET  ?a=variant&id=&no=          -> bir variantın eskizi (tətbiqdə açmaq üçün)
+ *   POST ?a=variant (JSON)           -> {id, project, settings?, ad?} yeni variant | {id, do:'del'|'rename', no, ad?}
  */
 require_once __DIR__ . '/inc/skaf_lib.php';
 
@@ -116,6 +119,36 @@ if ($a === 'page' && $method === 'POST') {
     if (empty($_FILES['file'])) sk_out(['ok' => false, 'msg' => 'Səhifə yoxdur (serverin yükləmə həddi aşılıb ola bilər)'], 400);
     [$ok, $msg, $full] = sk_save_page($conn, $id, (string)($_POST['dest'] ?? ''), (int)($_POST['no'] ?? 0), (int)($_POST['cem'] ?? 0), $_FILES['file']);
     sk_out(['ok' => $ok, 'msg' => $msg, 'full' => $full], $ok ? 200 : 400);
+}
+
+// eskiz variantları: siyahı / saxla / aç / ad dəyiş / sil
+if ($a === 'variants') {
+    $id = (int)($_GET['id'] ?? 0); $o = sk_order_row($conn, $id);
+    if (!$o) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
+    sk_out(['ok' => true, 'variants' => sk_var_list($conn, $id), 'link' => sk_view_url($id, $o['code']), 'token' => sk_view_token($id, $o['code'])]);
+}
+if ($a === 'variant' && $method === 'GET') {
+    $id = (int)($_GET['id'] ?? 0); $no = (int)($_GET['no'] ?? 0);
+    if (!sk_order_row($conn, $id)) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
+    $v = sk_var_get($conn, $id, $no); if (!$v) sk_out(['ok' => false, 'msg' => 'Variant tapılmadı'], 404);
+    sk_out(['ok' => true, 'no' => (int)$v['no'], 'ad' => (string)$v['ad'], 'at' => (string)$v['created_at'], 'project' => json_decode((string)$v['project'], true)]);
+}
+if ($a === 'variant' && $method === 'POST') {
+    $raw = file_get_contents('php://input', false, null, 0, 2 * SK_MAX_PROJECT + 200000);
+    $in = json_decode((string)$raw, true);
+    if (!is_array($in)) sk_out(['ok' => false, 'msg' => 'JSON oxunmadı'], 400);
+    $id = (int)($in['id'] ?? 0); $o = sk_order_row($conn, $id);
+    if (!$o) sk_out(['ok' => false, 'msg' => 'Sifariş tapılmadı'], 404);
+    $do = (string)($in['do'] ?? 'add'); $no = (int)($in['no'] ?? 0);
+    if ($do === 'del') { sk_var_del($conn, $id, $no); sk_out(['ok' => true, 'variants' => sk_var_list($conn, $id)]); }
+    if ($do === 'rename') { sk_var_rename($conn, $id, $no, (string)($in['ad'] ?? '')); sk_out(['ok' => true, 'variants' => sk_var_list($conn, $id)]); }
+    if (!isset($in['project']) || !is_array($in['project'])) sk_out(['ok' => false, 'msg' => 'Eskiz yoxdur'], 400);
+    $pj = json_encode($in['project'], JSON_UNESCAPED_UNICODE);
+    $sj = isset($in['settings']) && is_array($in['settings']) ? json_encode($in['settings'], JSON_UNESCAPED_UNICODE) : null;
+    if ($pj === false) sk_out(['ok' => false, 'msg' => 'Eskiz səhvdir'], 400);
+    [$ok, $msg, $vno] = sk_var_add($conn, $id, $pj, $sj ?: null, (string)($in['ad'] ?? ''), 'Şkaf Cızım' . (!empty($in['by']) ? ' · ' . mb_substr((string)$in['by'], 0, 40) : ''));
+    if (!$ok) sk_out(['ok' => false, 'msg' => $msg], 400);
+    sk_out(['ok' => true, 'msg' => $msg, 'no' => $vno, 'variants' => sk_var_list($conn, $id), 'link' => sk_view_url($id, $o['code'], $vno)]);
 }
 
 sk_out(['ok' => false, 'msg' => 'Naməlum əməliyyat'], 400);

@@ -135,6 +135,9 @@ if ($o) {
     $cats = [];
     $kids = array_filter(array_map('intval', explode(',', (string)($o['kateqoriya_id'] ?? ''))));
     if ($kids && d_table($conn, 'kateqoriyalar')) $cats = array_column(d_rows($conn, 'SELECT ad FROM kateqoriyalar WHERE id IN (' . implode(',', $kids) . ')'), 'ad');
+    // eskiz variantları (Şkaf Cızım): müştəri 3D-də yalnız baxır
+    $izVars = []; $izCode = (string)($o['sifaris_id'] ?? $oid);
+    if (is_file(__DIR__ . '/inc/skaf_var_lib.php')) { require_once __DIR__ . '/inc/skaf_var_lib.php'; $izVars = sk_var_list($conn, $oid); }
     $imgs = d_table($conn, 'sifaris_sekiller') ? array_column(d_rows($conn, "SELECT sekil FROM sifaris_sekiller WHERE sifaris_id=$oid ORDER BY id ASC LIMIT 12"), 'sekil') : [];
     $acc = [];
     if (d_table($conn, 'sifaris_aksesuar') && d_table($conn, 'materiallar')) {
@@ -289,6 +292,11 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <div class="kv"><span>Qəbul tarixi</span><b><?= ih(date('d.m.Y', strtotime((string)($o['tarix'] ?? 'now')) ?: time())) ?></b></div>
     <?php if (trim((string)($o['aciqlama'] ?? '')) !== ''): ?><div class="notes"><?= ih($o['aciqlama']) ?></div><?php endif; ?>
   </div>
+
+  <?php if ($izVars): ?><div class="c" id="eskiz"><h2>📐 Mebelinizin eskizi (3D)</h2>
+    <p style="margin:0 0 10px;color:#6b7280;font-size:14px">Eskizi barmağınızla fırladıb, sürüşdürüb, yaxınlaşdıraraq baxa bilərsiniz.<?= count($izVars) > 1 ? ' Bir neçə variant hazırlanıb — hər birinə baxın.' : '' ?></p>
+    <div class="tags" style="gap:8px"><?php foreach ($izVars as $v): ?><a href="<?= ih(sk_view_url($oid, $izCode, (int)$v['no'])) ?>" target="_blank" rel="noopener" style="display:inline-block;padding:10px 14px;border-radius:10px;background:#111;color:#fff;text-decoration:none;font-weight:600"><?= ih($v['ad']) ?></a><?php endforeach; ?></div>
+  </div><?php endif; ?>
 
   <?php if ($imgs): ?><div class="c"><h2>Şəkillər</h2><div class="gal">
     <?php foreach ($imgs as $im): $u = 'uploads/orders/' . rawurlencode($im); ?><a href="<?= ih($u) ?>" target="_blank" rel="noopener"><img src="<?= ih($u) ?>" alt="" loading="lazy"></a><?php endforeach; ?>

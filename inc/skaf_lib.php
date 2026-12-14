@@ -61,13 +61,7 @@ function sk_ensure(mysqli $c): bool {
 }
 
 /** Konfiqurasiyadan dəyər (config.local.php). */
-function sk_cfg(string $k, string $def = ''): string {
-    static $cfg = null;
-    if ($cfg === null) { $f = __DIR__ . '/../config.local.php'; $t = is_file($f) ? include $f : []; $cfg = is_array($t) ? $t : []; }
-    $v = $cfg[$k] ?? getenv('AXCA_' . $k);
-    return is_string($v) ? $v : $def;
-}
-function sk_app_url(): string { return rtrim(sk_cfg('SKAF_APP_URL', 'https://skaf-sex.web.app'), '/'); }
+require_once __DIR__ . '/skaf_var_lib.php';   // sk_cfg, sk_app_url, eskiz variantları
 
 function sk_status_title(string $s): string { return SK_STATUSES[$s][0] ?? $s; }
 function sk_pill(string $s): string {
