@@ -463,12 +463,26 @@ function as_history(mysqli $c, int $uid, int $n = 14): array {
 }
 
 /** Bir istifadəçi mesajını emal et. Qaytarır ['ok','reply','actions'=>[[id,summary]]]. */
-function as_chat(mysqli $c, int $uid, string $text): array {
+/* Rejimlər: istifadəçi çatın yuxarısında sahə seçir; AI həmin sahəyə fokuslanır. ro = yalnız baxış (yazma alətləri verilmir). */
+const AS_MODES = [
+    'eskiz' => 'ESKİZ (ölçü, çizim, 3D): eskizler və eskiz_bax alətlərini üstün tut; cavabda 3D keçidlərini ver.',
+    'sex' => 'SEX (istehsal): sifarişlərin mərhələləri, işçilərin iş yükü, kim işdədir, gecikmələr, usta reytinqi; işçi çağırmaq, təyin etmək, mərhələ başlatmaq/bitirmək.',
+    'maliyye' => 'MALİYYƏ: gəlir, xərc, müştəri borcları, nisyə borcları, maaş qalıqları, maya dəyəri; xərc və ödəniş yazmaq. Məbləğləri dəqiq ver, cəmini de.',
+    'musteri' => 'MÜŞTƏRİ: müştəri məlumatı, cavab gözləyən mesajlar, şikayətlər, borclar; hər müştəriyə kart keçidi ver.',
+    'anbar' => 'ANBAR: material qalıqları, limit altına düşənlər, nə almaq lazımdır, anbara giriş.',
+    'catdirilma' => 'ÇATDIRILMA: çatdırılmalı sifarişlər, sürücü reysləri, sürücü balansı və haqqı, təhvil təsdiqi.',
+];
+function as_chat(mysqli $c, int $uid, string $text, string $mode = '', bool $ro = false): array {
     as_ensure($c); $text = mb_substr(trim($text), 0, 1500);
     if ($text === '') return ['ok' => false, 'reply' => 'Mesaj boşdur.', 'actions' => []];
     if (!ai_ready()) return ['ok' => false, 'reply' => 'AI açarı qurulmayıb: serverdə config.local.php-yə AI_API_KEY əlavə edin.', 'actions' => []];
     $msgs = as_history($c, $uid); $msgs[] = ['role' => 'user', 'content' => $text];
     $sys = as_system($c); $tools = as_tools(); $actions = []; $final = '';
+    if (isset(AS_MODES[$mode])) $sys .= "\nCARİ REJİM — " . AS_MODES[$mode] . ' Sual başqa sahədəndirsə, yenə cavab ver.';
+    if ($ro) {
+        $tools = array_values(array_filter($tools, fn($t) => strncmp((string)$t['description'], 'YAZMA', 5) !== 0));
+        $sys .= "\nYALNIZ BAXIŞ REJİMİ: heç nə yazmırsan və dəyişmirsən. Yazma istəsələr, de ki «🔒 Yalnız bax» söndürülməlidir.";
+    }
     for ($i = 0; $i < 6; $i++) {
         $j = as_api($sys, $msgs, $tools);
         if (!$j) { $final = $final !== '' ? $final : 'AI-yə qoşulmaq alınmadı, bir az sonra yenidən yazın.'; if ($i === 0) return ['ok' => false, 'reply' => $final, 'actions' => []]; break; }
@@ -479,7 +493,8 @@ function as_chat(mysqli $c, int $uid, string $text): array {
         unset($bk);
         $msgs[] = ['role' => 'assistant', 'content' => $blocks]; $res = [];
         foreach ($uses as $u) {
-            [$out, $act] = as_exec($c, (string)$u['name'], (array)($u['input'] ?? []), $uid);
+            $allowed = array_column($tools, 'name');
+            [$out, $act] = in_array((string)$u['name'], $allowed, true) ? as_exec($c, (string)$u['name'], (array)($u['input'] ?? []), $uid) : ['Bu alət bu rejimdə bağlıdır (yalnız baxış).', null];
             if ($act) {
                 $a = json_encode($u['input'] ?? [], JSON_UNESCAPED_UNICODE); $u2 = json_encode($act['undo'], JSON_UNESCAPED_UNICODE); $sm = mb_substr((string)$act['summary'], 0, 400);
                 $st = $c->prepare('INSERT INTO asist_log (user_id, tool, args, summary, geri, created_at) VALUES (?,?,?,?,?,NOW())'); $tn = (string)$u['name']; $st->bind_param('issss', $uid, $tn, $a, $sm, $u2); $st->execute(); $lid = (int)$st->insert_id; $st->close();

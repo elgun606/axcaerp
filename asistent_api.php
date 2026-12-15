@@ -14,4 +14,4 @@ $act = (string)($in['act'] ?? 'send');
 if ($act === 'undo') { [$ok, $m] = as_undo($conn, (int)($in['id'] ?? 0), $uid); echo json_encode(['ok' => $ok, 'reply' => $m], JSON_UNESCAPED_UNICODE); exit; }
 if ($act === 'find') { echo json_encode(as_find($conn, (string)($in['q'] ?? '')), JSON_UNESCAPED_UNICODE); exit; }
 if ($act === 'clear') { $conn->query("DELETE FROM asist_msg WHERE user_id=$uid"); echo json_encode(['ok' => true, 'reply' => 'Söhbət təmizləndi.']); exit; }
-echo json_encode(as_chat($conn, $uid, (string)($in['text'] ?? '')), JSON_UNESCAPED_UNICODE);
+echo json_encode(as_chat($conn, $uid, (string)($in['text'] ?? ''), (string)($in['mode'] ?? ''), !empty($in['ro'])), JSON_UNESCAPED_UNICODE);

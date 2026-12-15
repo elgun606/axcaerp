@@ -52,7 +52,11 @@ textarea:focus{border-color:#2563eb;background:#fff}
 .rb{flex:none;width:46px;height:46px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;font-size:20px;color:#fff}
 #mic{background:#475569}#mic.on{background:#dc2626;animation:p 1.1s infinite}#send{background:#2563eb}#send:disabled{opacity:.45}
 @keyframes p{0%{box-shadow:0 0 0 0 rgba(220,38,38,.5)}100%{box-shadow:0 0 0 16px rgba(220,38,38,0)}}
-.opt{display:flex;align-items:center;gap:6px;font-size:12px;color:#64748b;padding:0 14px 6px;flex:none}
+.opt{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:#64748b;padding:0 14px 6px;flex:none}.opt label{display:flex;align-items:center;gap:5px}
+#modes{display:flex;gap:6px;overflow-x:auto;padding:8px 12px 2px;flex:none;scrollbar-width:none;border-top:1px solid #e2e8f0;background:#f8fafc}#modes::-webkit-scrollbar{display:none}
+#modes button{flex:none;border:0;background:none;color:#475569;border-radius:10px;padding:6px 10px;font-size:13.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+#modes button[aria-selected=true]{background:#0f172a;color:#fff}
+body.ro #send{background:#0f766e}body.ro textarea{border-color:#5eead4}
 .sug{flex:none;max-height:42vh;overflow-y:auto;background:#fff;border-top:1px solid #e2e8f0;display:none}
 .sug a,.sug button.ai{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:10px 14px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;color:#0f172a;text-decoration:none;font:inherit;cursor:pointer}
 .sug a:active,.sug a:hover,.sug button.ai:hover{background:#eff6ff}.sug .ic{flex:none;font-size:18px}.sug .tt{flex:1;min-width:0}.sug b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -70,8 +74,9 @@ textarea:focus{border-color:#2563eb;background:#fff}
 <?php if (!$ready): ?><div class="warn">AI açarı qurulmayıb. Serverdə <b>config.local.php</b> faylına <b>AI_API_KEY</b> əlavə edin.</div><?php endif; ?>
 <div id="msgs"></div>
 <div class="sug" id="sug"></div>
+<div id="modes" role="tablist" aria-label="Rejimlər"></div>
 <div id="chips"></div>
-<label class="opt"><input type="checkbox" id="auto" checked> Danışıb bitirəndə avtomatik göndər</label>
+<div class="opt"><label><input type="checkbox" id="auto" checked> Danışanda avtomatik göndər</label><label title="Asistent heç nə yazmır və dəyişmir, yalnız göstərir"><input type="checkbox" id="ro"> 🔒 Yalnız bax</label><label title="Cavabları səslə oxuyur"><input type="checkbox" id="tts"> 🔊 Cavabı oxu</label></div>
 <form id="f" autocomplete="off">
   <textarea id="t" rows="1" placeholder="Sifariş, 3333, maaş… və ya sual yazın / 🎤" enterkeyhint="send"></textarea>
   <button type="button" class="rb" id="mic" aria-label="Səslə yaz">🎤</button>
@@ -89,12 +94,33 @@ function actCard(a){const d=document.createElement('div');d.className='act'+(a.u
   box.appendChild(d);scroll()}
 async function api(p){try{const r=await fetch('asistent_api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({csrf:CSRF},p)),credentials:'same-origin'});
   if(r.status===401){location.href='login.php';return{ok:false,reply:'Sessiya bitib.'}}return await r.json()}catch(e){return{ok:false,reply:'Şəbəkə xətası. İnterneti yoxlayın.'}}}
-function hello(){if(box.children.length)return;const d=document.createElement('div');d.className='hello';d.id='hello';d.innerHTML='<b>Nə lazımdır?</b>Məsələn:<br>«İbrahim 3311 kodlu sifarişə yönəlt»<br>«Ismixana 30 AZN maaşdan verdim»<br>«Ismixanın maaşı nə qədər qalır?»';box.appendChild(d)}
+/* rejimlər: hər birinin öz sual düymələri, nümunələri və AI fokusu (serverdə AS_MODES) */
+const MODES={
+  umumi:{ic:'🏠',ad:'Ümumi',ph:'Sifariş, 3333, maaş… və ya sual yazın / 🎤',ex:['İbrahim 3311 kodlu sifarişə yönəlt','Ismixana 30 AZN maaşdan verdim','Ismixanın maaşı nə qədər qalır?'],
+    q:['Gündəlik xülasə ver','Bugün çatdırılmalı sifarişlər hansılardır?','Gecikən sifarişlər hansılardır?','📐 Eskizlər: hansı yarımçıq, hansı tamam?','Borclu müştərilər kimlərdir?','Kənardan nə almaq lazımdır?','Bu gün kim işdədir?']},
+  eskiz:{ic:'📐',ad:'Eskiz',ph:'Sifariş kodu və ya müştəri — eskizi göstər…',ex:['3311 eskizini 3D göstər','Leylanın eskizi hazırdır?','Hansı eskizlər yarımçıq qalıb?'],
+    q:['📐 Eskizlər: hansı yarımçıq, hansı tamam?','🧊 Son eskizi 3D göstər','Ölçüyə gediləcək sifarişlər hansılardır?','Müştəri təsdiqi gözləyən eskizlər hansılardır?','Bu həftə hansı eskizlər hazır oldu?','Eskizi hazır, amma kəsimə başlanmayan sifarişlər']},
+  sex:{ic:'🏭',ad:'Sex',ph:'İşçi, mərhələ, sifariş…',ex:['Ismixanı Yığım masasına çağır','3311-in kəsim mərhələsini başlat','Ibrahim nə ilə məşğuldur?'],
+    q:['Bu gün kim işdədir?','Hansı mərhələlər icradadır?','Gecikən sifarişlər hansılardır?','İşçilərin iş yükü necədir?','Bu ayın ustası kimdir?','Bu gün hansı mərhələlər bitib?']},
+  maliyye:{ic:'💰',ad:'Maliyyə',ph:'Xərc, ödəniş, borc…',ex:['Material aldım 120 AZN','3311-ə 200 AZN nağd ödəniş gəldi','Bu ay nə qədər xərc etmişik?'],
+    q:['Bu ayın gəlir və xərci nə qədərdir?','Borclu müştərilər kimlərdir?','Nisyə borclarımız nə qədərdir?','Bu ayın maya dəyəri nə qədərdir?','İşçilərin maaş qalıqları','Bu gün hansı ödənişlər gəlib?']},
+  musteri:{ic:'👥',ad:'Müştəri',ph:'Müştərinin adı və ya telefonu…',ex:['Leyla Həsənova haqqında məlumat','0501234567 kimdir?','Rauf nə qədər borcludur?'],
+    q:['Cavab gözləyən müştərilər kimlərdir?','Açıq şikayətlər hansılardır?','Ən çox sifariş verən müştərilər','Borclu müştərilər kimlərdir?','Bu həftə yeni müştərilər']},
+  anbar:{ic:'📦',ad:'Anbar',ph:'Material adı…',ex:['LDSP Ağ qalığı nə qədərdir?','Anbara 20 ədəd petlə gəldi','Nə almaq lazımdır?'],
+    q:['Kənardan nə almaq lazımdır?','Limit altına düşən materiallar','Bu həftə anbara nə girib?','Ən çox işlənən materiallar']},
+  catdirilma:{ic:'🚚',ad:'Çatdırılma',ph:'Sürücü, sifariş, tarix…',ex:['Bu gün nə çatdırılmalıdır?','Elşən 3311-i çatdırdı, 150 AZN aldı','Sürücülərə nə qədər borcluyuq?'],
+    q:['Bugün çatdırılmalı sifarişlər hansılardır?','Sabah çatdırılmalı sifarişlər hansılardır?','Sürücülərin balansı necədir?','Bu ayın sürücü haqqı','Təsdiq gözləyən çatdırılmalar']}
+};
+let MODE=localStorage.getItem('as_mode')||'umumi';if(!MODES[MODE])MODE='umumi';
+function speak(t){if(!$('#tts')?.checked||!('speechSynthesis' in window))return;speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(String(t).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[*•#]/g,' ').slice(0,600));
+  const vs=speechSynthesis.getVoices(),v=vs.find(x=>/^az/i.test(x.lang))||vs.find(x=>/^tr/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}else u.lang='az-AZ';speechSynthesis.speak(u)}
+function hello(){if(box.children.length)return;const m=MODES[MODE]||MODES.umumi,d=document.createElement('div');d.className='hello';d.id='hello';d.innerHTML='<b>'+esc(m.ad)+' rejimi</b>Məsələn:<br>'+m.ex.map(x=>'«'+esc(x)+'»').join('<br>');box.appendChild(d)}
 HIST.forEach(m=>{bubble(m.role==='user'?'user':'a',m.metn);(m.actions||[]).forEach(actCard)});hello();scroll();
 let busy=false;
 async function send(text){text=(text||'').trim();if(!text||busy)return;hideSug();busy=true;sendBtn.disabled=true;$('#hello')?.remove();inp.value='';fit();
   bubble('user',text);const dots=document.createElement('div');dots.className='dots';dots.innerHTML='<i></i><i></i><i></i>';box.appendChild(dots);scroll();
-  const r=await api({act:'send',text});dots.remove();bubble('a',r.reply||'Cavab yoxdur',!r.ok);(r.actions||[]).forEach(actCard);busy=false;sendBtn.disabled=false;if(!matchMedia('(pointer:coarse)').matches)inp.focus()}
+  const r=await api({act:'send',text,mode:MODE==='umumi'?'':MODE,ro:$('#ro').checked});dots.remove();bubble('a',r.reply||'Cavab yoxdur',!r.ok);if(r.ok)speak(r.reply);(r.actions||[]).forEach(actCard);busy=false;sendBtn.disabled=false;if(!matchMedia('(pointer:coarse)').matches)inp.focus()}
 /* qısayol axtarış: səhifə / sifariş kodu / müştəri (AI-sız, ani) */
 const sug=$('#sug');let stm=null,sq=0;const IC={order:'📦',page:'📄',user:'👤',cust:'👥'};
 async function findQ(t){return await api({act:'find',q:t})}
@@ -113,15 +139,26 @@ $('#f').onsubmit=e=>{e.preventDefault();smart(inp.value)};
 inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();smart(inp.value)}});
 function fit(){inp.style.height='auto';inp.style.height=Math.min(120,inp.scrollHeight)+'px'}inp.addEventListener('input',fit);
 /* daimi sual düymələri: sistemin hazır sualları + istifadəçinin öz saxladıqları (＋) */
-const CHIPS=['📐 Eskizlər: hansı yarımçıq, hansı tamam?','🧊 Son eskizi 3D göstər','Gündəlik xülasə ver','Bugün çatdırılmalı sifarişlər hansılardır?','Ölçüyə gediləcək sifarişlər hansılardır?','Gecikən sifarişlər hansılardır?','Borclu müştərilər kimlərdir?','Cavab gözləyən müştərilər kimlərdir?','Kənardan nə almaq lazımdır?','Bu gün kim işdədir?','Sürücülərin balansı necədir?','Nisyə borclarımız nə qədərdir?','Bu ayın ustası kimdir?','Bu ayın maya dəyəri nə qədərdir?'];
-const myChips=()=>{try{return JSON.parse(localStorage.getItem('as_chips')||'[]')}catch(e){return[]}};
-function renderChips(){const my=myChips(),el=$('#chips');
-  el.innerHTML=my.map((q,i)=>'<button type="button" class="my" data-q="'+esc(q)+'">'+esc(q)+'<span class="x" data-del="'+i+'" title="Sil">×</span></button>').join('')+CHIPS.map(q=>'<button type="button" data-q="'+esc(q)+'">'+esc(q)+'</button>').join('')+'<button type="button" class="add" data-add="1" title="Yazdığınız sualı düymə kimi saxlayın">＋ Sualımı saxla</button>'}
-$('#chips').onclick=e=>{const d=e.target.closest('[data-del]');if(d){e.stopPropagation();const my=myChips();my.splice(+d.dataset.del,1);localStorage.setItem('as_chips',JSON.stringify(my));renderChips();return}
+const myKey=()=>'as_chips_'+MODE;
+const myChips=()=>{try{return JSON.parse(localStorage.getItem(myKey())||'[]')}catch(e){return[]}};
+function renderChips(){const my=myChips(),el=$('#chips'),m=MODES[MODE]||MODES.umumi;
+  el.innerHTML=my.map((q,i)=>'<button type="button" class="my" data-q="'+esc(q)+'">'+esc(q)+'<span class="x" data-del="'+i+'" title="Sil">×</span></button>').join('')+m.q.map(q=>'<button type="button" data-q="'+esc(q)+'">'+esc(q)+'</button>').join('')+'<button type="button" class="add" data-add="1" title="Yazdığınız sualı bu rejimdə düymə kimi saxlayın">＋ Sualımı saxla</button>';el.scrollLeft=0}
+function renderModes(){$('#modes').innerHTML=Object.entries(MODES).map(([k,m])=>'<button type="button" role="tab" data-mode="'+k+'" aria-selected="'+(k===MODE)+'">'+m.ic+' '+esc(m.ad)+'</button>').join('');
+  inp.placeholder=(MODES[MODE]||MODES.umumi).ph;const h=$('#hello');if(h){h.remove();hello()}}
+function setMode(k){if(!MODES[k])k='umumi';MODE=k;localStorage.setItem('as_mode',k);renderModes();renderChips();$('#modes [aria-selected=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})}
+$('#modes').onclick=e=>{const b=e.target.closest('[data-mode]');if(b)setMode(b.dataset.mode)};
+$('#chips').onclick=e=>{const d=e.target.closest('[data-del]');if(d){e.stopPropagation();const my=myChips();my.splice(+d.dataset.del,1);localStorage.setItem(myKey(),JSON.stringify(my));renderChips();return}
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.add){const q=(inp.value.trim()||prompt('Hansı sual həmişə burada qalsın?')||'').trim().slice(0,120);if(!q)return;const my=myChips().filter(x=>x!==q);my.unshift(q);localStorage.setItem('as_chips',JSON.stringify(my.slice(0,20)));renderChips();return}
+  if(b.dataset.add){const q=(inp.value.trim()||prompt('Hansı sual həmişə burada qalsın?')||'').trim().slice(0,120);if(!q)return;const my=myChips().filter(x=>x!==q);my.unshift(q);localStorage.setItem(myKey(),JSON.stringify(my.slice(0,20)));renderChips();return}
   send(b.dataset.q.replace(/^[📐🧊]\s*/u,''))};
-renderChips();
+/* köhnə (rejimsiz) saxlanmış suallar «Ümumi» rejiminə keçir */
+try{const old=localStorage.getItem('as_chips');if(old){if(!localStorage.getItem('as_chips_umumi'))localStorage.setItem('as_chips_umumi',old);localStorage.removeItem('as_chips')}}catch(e){}
+setMode(MODE);
+/* 🔒 yalnız bax, 🔊 cavabı oxu */
+const roEl=$('#ro'),ttsEl=$('#tts');roEl.checked=localStorage.getItem('as_ro')==='1';document.body.classList.toggle('ro',roEl.checked);
+roEl.onchange=()=>{localStorage.setItem('as_ro',roEl.checked?'1':'0');document.body.classList.toggle('ro',roEl.checked)};
+if(!('speechSynthesis' in window))ttsEl.parentElement.style.display='none';
+ttsEl.checked=localStorage.getItem('as_tts')==='1';ttsEl.onchange=()=>{localStorage.setItem('as_tts',ttsEl.checked?'1':'0');if(!ttsEl.checked)speechSynthesis.cancel()};
 /* 3D eskiz: çatın içində açılır (Şkaf Cızım baxış rejimi), istəsə tam ekran */
 box.addEventListener('click',e=>{const a=e.target.closest('a[data-v3d]');if(!a)return;e.preventDefault();const u=a.dataset.v3d,host=a.closest('.b');
   const old=host.nextElementSibling;if(old&&old.classList.contains('v3dbox')&&old.dataset.u===u){old.remove();return}
