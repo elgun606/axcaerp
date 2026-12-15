@@ -108,6 +108,7 @@ function as_system(mysqli $c): string {
         . "ÜMUMİ AXTARIŞ: sual hazır alətlərə uyğun deyilsə, əvvəl cedvel_sxemi (cədvəl siyahısı, sonra lazımi cədvəlin sütunları), sonra sql_oxu ilə cavabı bazadan tap. Sütun adı uydurma. Tapdığın nəticəni sadə dillə de, uyğun səhifəyə keçid ver.\n"
         . "SƏHİFƏLƏR (keçid yazmaq üçün [mətn](fayl.php) formatı): sifarisler.php sifarişlər; sifaris_bax.php?id=N sifariş detalı; satislar.php satış və ödənişlər; xercler.php xərclər və nisyə; maas.php maaşlar; davamiyyet.php giriş-çıxış; tapshiriqlar.php tapşırıqlar; anbar.php anbar; alinmalilar.php alınmalılar; hazir_mehsullar.php hazır məhsullar; kesim.php kəsim; kenar_isler.php kənar işlər (CNC, şüşə); surucu.php və surucular.php çatdırılma; musteriler.php müştərilər (musteri.php?k=TEL9 müştəri kartı, musteriler.php?o=borc borclular); mesajlar.php müştəri mesajları (mesajlar.php?k=TEL9); stansiyalar.php stansiyalar; sikayetler.php şikayətlər.\n"
         . "ƏSAS CƏDVƏLLƏR: sifarisler (sifariş: sifaris_id kod, musteri_adi, qiymet, miqdar, satis=avans, status_slug), sifaris_tapshiriq (hər sifarişin mərhələləri), users (işçilər: login, rol), isci_maas / isci_odenisleri / isci_giris_cixis (maaş, ödəniş, giriş-çıxış), satis_odenisleri (satış ödənişləri), gunluk_xercler (xərclər), materiallar / anbar_alis (anbar), catdirilma_reys / catdirilma_setir (çatdırılma), kenar_is (kənar iş), sifaris_eta (hazır olma tarixi).\n"
+        . "ESKİZ: eskiz/ölçü/çizim sualında eskizler (yarımçıq/tamam siyahısı) və ya eskiz_bax (bir sifariş) çağır; «3D göstər» deyəndə alətin verdiyi [🧊 3D](eskiz_bax.php?id=N) keçidini dəyişmədən ver — çatda 3D baxış açılır.\n"
         . "Bacarmadığın şey (məs. xərc/satış yazmaq) üçün səmimi de ki, hələ bunu bacarmırsan və hansı səhifədən edilə biləcəyini göstər.\n"
         . 'İŞÇİLƏR: ' . implode(', ', $w) . "\nSTANSİYALAR: " . ($st ? implode(', ', $st) : '—');
 }
@@ -141,6 +142,8 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'material_giris': return as_t_mat_in($c, $a, $uid);
             case 'maya_ozet': return [as_t_maya($c, $a), null];
             case 'surucu_haqq': return [as_t_drv_haqq($c, $a), null];
+            case 'eskizler': return [as_t_eskizler($c, $a), null];
+            case 'eskiz_bax': return [as_t_eskiz($c, $a), null];
             case 'nisye_borclari': return [as_t_nisye($c), null];
             case 'merhale_basla': return as_t_stage($c, $a, $uid, 'start');
             case 'merhale_bitir': return as_t_stage($c, $a, $uid, 'finish');
@@ -600,6 +603,8 @@ function as_tools_x(): array {
         ['name' => 'merhale_bitir', 'description' => 'YAZMA: sifarişin mərhələsini bitirir və növbəti mərhələ açılır. sifaris_kodu: sifariş kodu; merhale: adın bir hissəsi (boş = icra olunan mərhələ). Geri alınmır, ehtiyatla istifadə edin.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
         ['name' => 'teslim_tesdiq', 'description' => 'YAZMA: sürücünün çatdırdığı sifarişi təsdiqləyir. sifaris_kodu: sifariş kodu; yigilan: sürücünün müştəridən aldığı pul (AZN, 0 ola bilər); haqq: sürücü haqqı (boşdursa sürücünün tarifinə görə). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'yigilan' => $n('Müştəridən yığılan pul, AZN'), 'haqq' => $n('Sürücü haqqı, AZN (istəyə görə)')], ['sifaris_kodu'])],
         ['name' => 'nisye_borclari', 'description' => 'Mağazalara (təchizatçılara) nisyə ilə alınmış, hələ ödənilməmiş borclar: hər mağaza üzrə cəmi qalıq və ən yaxın ödəniş tarixi.', 'input_schema' => $obj([])],
+        ['name' => 'eskizler', 'description' => 'Şkaf Cızım eskizləri (ölçü/çizim) vəziyyəti: hansı eskiz yarımçıqdır (ölçülür, çəkilir), hansı tamamdır (hazır, müştəri təsdiqlədi), hansına hələ ölçüyə gedilməyib. Hər sətirdə sifariş keçidi və 3D baxış keçidi var. filtr: yarimciq | tamam | gozleyir | hamisi (standart). axtar: müştəri adı, telefon və ya sifariş kodu (istəyə görə).', 'input_schema' => $obj(['filtr' => ['type' => 'string', 'enum' => ['hamisi', 'yarimciq', 'tamam', 'gozleyir']], 'axtar' => $s('Müştəri, telefon və ya kod (istəyə görə)')])],
+        ['name' => 'eskiz_bax', 'description' => 'Bir sifarişin eskizi: ölçü vəziyyəti, usta, tarix, qeyd, şkafların siyahısı (ölçülərlə), detal sayı, saxlanmış variantlar və hər birinin 3D baxış keçidi.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu')], ['sifaris_kodu'])],
         ['name' => 'maya_ozet', 'description' => 'Maya dəyəri xərc hovuzları: bu ayın maaşları, sabit xərclər, faktiki xərclər və cəmi. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
     ];
 }
@@ -730,4 +735,69 @@ function as_t_nisye(mysqli $c): string {
     $out = []; $tot = 0.0;
     foreach ($by as $k => $v) { $tot += $v['qal']; $out[] = "$k: " . as_money($v['qal']) . ' AZN (' . $v['n'] . ' alış)' . ($v['due'] ? ', ən yaxın ödəniş ' . $v['due'] : ''); }
     return implode("\n", $out) . "\nCəmi: " . as_money($tot) . ' AZN';
+}
+
+/* ---------- Eskizlər (Şkaf Cızım): yarımçıq / tamam, 3D baxış ---------- */
+const AS_SK_GROUP = ['gozleyir' => 'Ölçüyə gediləcək', 'olculur' => 'Yarımçıq (ölçülür / çəkilir)', 'hazir' => 'Tamam — eskiz hazırdır', 'tesdiq' => 'Tamam — müştəri təsdiqlədi'];
+function as_sk_line(array $r): string {
+    $sm = $r['summary'] ? json_decode((string)$r['summary'], true) : null; $bits = [];
+    if (is_array($sm)) {
+        if (!empty($sm['cabinets'])) $bits[] = (int)$sm['cabinets'] . ' şkaf';
+        if (!empty($sm['parts'])) $bits[] = (int)$sm['parts'] . ' detal';
+    }
+    if ($r['k_tarix']) $bits[] = 'ölçü ' . date('d.m', strtotime((string)$r['k_tarix']));
+    if ($r['upd']) $bits[] = 'yeniləndi ' . date('d.m H:i', strtotime((string)$r['upd']));
+    if ((int)$r['nv'] > 0) $bits[] = (int)$r['nv'] . ' variant';
+    $id = (int)$r['id']; $has = (int)$r['has_p'] || (int)$r['nv'] > 0;
+    return '• ' . ($r['code'] ?: $id) . ' ' . trim((string)$r['musteri']) . ($bits ? ' — ' . implode(', ', $bits) : '')
+        . " · [Sifariş](sifaris_bax.php?id=$id)" . ($has ? " · [🧊 3D](eskiz_bax.php?id=$id)" : ' · eskiz hələ çəkilməyib');
+}
+// skaf_lib.php burada yüklənmir: sikayet_lib.php-də eyni adlı sk_ensure() var — cədvəllər birbaşa oxunur
+function as_sk_nv_sql(mysqli $c): string { return d_table($c, 'skaf_variantlar') ? '(SELECT COUNT(*) FROM skaf_variantlar v WHERE v.sifaris_id=s.id)' : '0'; }
+function as_t_eskizler(mysqli $c, array $a): string {
+    if (!d_table($c, 'skaf_olcu')) return 'Hələ heç bir eskiz yoxdur (Şkaf Cızım tətbiqi ERP-yə eskiz göndərməyib).';
+    $f = (string)($a['filtr'] ?? 'hamisi'); $q = trim((string)($a['axtar'] ?? ''));
+    $st = ['yarimciq' => ['olculur'], 'tamam' => ['hazir', 'tesdiq'], 'gozleyir' => ['gozleyir']][$f] ?? ['gozleyir', 'olculur', 'hazir', 'tesdiq'];
+    $w = "COALESCE(k.olcu_status,'gozleyir') IN ('" . implode("','", $st) . "')";
+    if (d_col($c, 'sifarisler', 'deleted_at')) $w .= ' AND s.deleted_at IS NULL';
+    if (d_col($c, 'sifarisler', 'arxiv')) $w .= ' AND COALESCE(s.arxiv,0)=0';
+    if ($q !== '') { $e = $c->real_escape_string($q); $w .= " AND (s.sifaris_id LIKE '%$e%' OR s.musteri_adi LIKE '%$e%' OR s.telefon LIKE '%$e%')"; }
+    $rows = d_rows($c, "SELECT s.id, s.sifaris_id AS code, s.musteri_adi AS musteri, COALESCE(k.olcu_status,'gozleyir') AS st, k.olcu_tarix AS k_tarix, k.updated_at AS upd, k.summary,
+            (k.project IS NOT NULL AND k.project<>'') AS has_p, " . as_sk_nv_sql($c) . " AS nv
+        FROM skaf_olcu k JOIN sifarisler s ON s.id=k.sifaris_id WHERE $w ORDER BY k.updated_at DESC, s.id DESC LIMIT 60");
+    // eskiz başlanıb, amma status «ölçüyə gediləcək» qalıbsa — faktiki yarımçıqdır
+    foreach ($rows as &$r) if ($r['st'] === 'gozleyir' && ((int)$r['has_p'] || (int)$r['nv'] > 0)) $r['st'] = 'olculur';
+    unset($r);
+    if ($f === 'gozleyir') $rows = array_values(array_filter($rows, fn($r) => $r['st'] === 'gozleyir'));
+    if (!$rows) return $q !== '' ? "«$q» üzrə eskiz tapılmadı." : 'Bu filtrə uyğun eskiz yoxdur.';
+    $g = []; foreach ($rows as $r) $g[$r['st']][] = $r;
+    $out = [];
+    foreach (['olculur', 'hazir', 'tesdiq', 'gozleyir'] as $k) {
+        if (empty($g[$k])) continue;
+        $out[] = '**' . AS_SK_GROUP[$k] . ' (' . count($g[$k]) . ')**';
+        foreach (array_slice($g[$k], 0, 20) as $r) $out[] = as_sk_line($r);
+        if (count($g[$k]) > 20) $out[] = '… və daha ' . (count($g[$k]) - 20);
+    }
+    return implode("\n", $out) . "\n(Keçidləri cavabda olduğu kimi saxla: [🧊 3D](eskiz_bax.php?id=N) eskizi 3D-də açır.)";
+}
+function as_t_eskiz(mysqli $c, array $a): string {
+    [$o, $err] = as_find_order($c, (string)($a['sifaris_kodu'] ?? ''), true);
+    if (!$o) return $err ?: 'Sifariş tapılmadı.';
+    $id = (int)$o['id'];
+    $k = d_table($c, 'skaf_olcu') ? d_one($c, "SELECT olcu_status, olcu_tarix, olcu_usta, qeyd, summary, updated_at, updated_by, (project IS NOT NULL AND project<>'') AS has_p FROM skaf_olcu WHERE sifaris_id=$id") : [];
+    $vs = d_table($c, 'skaf_variantlar') ? d_rows($c, "SELECT no, ad, created_at FROM skaf_variantlar WHERE sifaris_id=$id ORDER BY no") : [];
+    $st = (string)($k['olcu_status'] ?? 'gozleyir'); $has = !empty($k['has_p']);
+    if ($st === 'gozleyir' && ($has || $vs)) $st = 'olculur';
+    $L = ['Sifariş ' . ($o['sifaris_id'] ?? $id) . ' — ' . trim((string)($o['musteri_adi'] ?? '')), 'Vəziyyət: ' . (AS_SK_GROUP[$st] ?? ($st === 'lazim_deyil' ? 'Ölçü lazım deyil' : $st))];
+    if (!empty($k['olcu_tarix'])) $L[] = 'Ölçü tarixi: ' . date('d.m.Y H:i', strtotime((string)$k['olcu_tarix'])) . (!empty($k['olcu_usta']) ? ', usta: ' . $k['olcu_usta'] : '');
+    if (!empty($k['qeyd'])) $L[] = 'Qeyd: ' . $k['qeyd'];
+    if (!empty($k['updated_at'])) $L[] = 'Son dəyişiklik: ' . date('d.m.Y H:i', strtotime((string)$k['updated_at'])) . (!empty($k['updated_by']) ? ' (' . $k['updated_by'] . ')' : '');
+    $sm = !empty($k['summary']) ? json_decode((string)$k['summary'], true) : null; $sm = is_array($sm) ? $sm : [];
+    if (!empty($sm['cabinets'])) $L[] = 'Şkaf: ' . (int)$sm['cabinets'] . (!empty($sm['parts']) ? ', detal: ' . (int)$sm['parts'] : '') . (!empty($sm['sheets']) ? ', list: ' . (int)$sm['sheets'] : '');
+    foreach (array_slice((array)($sm['list'] ?? []), 0, 25) as $x) $L[] = '• ' . (string)$x;
+    if ($has) $L[] = "Cari eskiz: [🧊 3D](eskiz_bax.php?id=$id)";
+    foreach ($vs as $v) $L[] = '• ' . ((string)$v['ad'] !== '' ? $v['ad'] : 'Variant ' . (int)$v['no']) . ' (' . date('d.m H:i', strtotime((string)$v['created_at'])) . ") [🧊 3D](eskiz_bax.php?id=$id&v=" . (int)$v['no'] . ')';
+    if (!$has && !$vs) $L[] = 'Eskiz hələ çəkilməyib.';
+    $L[] = "[Sifariş](sifaris_bax.php?id=$id)";
+    return implode("\n", $L);
 }

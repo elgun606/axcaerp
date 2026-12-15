@@ -5,6 +5,7 @@ declare(strict_types=1);
  * Şkaf Cızım tətbiqi linklə «baxış rejimində» açılır və eskizi buradan götürür:
  *   GET ?i=ID&k=TOKEN        -> variantların siyahısı (nömrə, ad, tarix)
  *   GET ?i=ID&k=TOKEN&v=NO   -> bir variantın eskizi (qiymətsiz) və görünüş ayarları
+ *   İşçi açarı (sk_view_token draft=true, eskiz_bax.php verir) ilə v=0 ustanın cari (yarımçıq) eskizidir.
  * TOKEN izləmə linkinin (izle.php) açarı ilə eynidir. Sifariş silinəndə link işləmir.
  */
 require_once __DIR__ . '/inc/skaf_lib.php';
@@ -22,11 +23,25 @@ require_once __DIR__ . '/inc/orders_lib.php';
 
 $id = (int)($_GET['i'] ?? 0); $k = (string)($_GET['k'] ?? ''); $no = (int)($_GET['v'] ?? 0);
 $o = $id > 0 ? sk_order_row($conn, $id) : [];
-if (!$o || $k === '' || !hash_equals(sk_view_token($id, $o['code']), $k)) { usleep(400000); cb_out(['ok' => false, 'msg' => 'Link etibarsızdır və ya sifariş artıq yoxdur'], 404); }
+$staff = $o && $k !== '' && hash_equals(sk_view_token($id, $o['code'], true), $k);   // işçi linki: cari eskiz də görünür
+if (!$o || $k === '' || (!$staff && !hash_equals(sk_view_token($id, $o['code']), $k))) { usleep(400000); cb_out(['ok' => false, 'msg' => 'Link etibarsızdır və ya sifariş artıq yoxdur'], 404); }
 
 $list = sk_var_list($conn, $id);
 $pub = array_map(fn($v) => ['no' => $v['no'], 'ad' => $v['ad'], 'at' => $v['at']], $list);
-if ($no <= 0) cb_out(['ok' => true, 'code' => $o['code'], 'musteri' => $o['musteri'], 'variants' => $pub]);
+$draft = null;
+if ($staff) {
+    $k0 = sk_get($conn, $id, true);
+    $p0 = !empty($k0['project']) ? sk_var_public_project((string)$k0['project']) : null;
+    if ($p0) { $draft = ['p' => $p0, 'at' => (string)($k0['updated_at'] ?? '')]; $pub[] = ['no' => 0, 'ad' => 'Cari eskiz', 'at' => $draft['at']]; }
+}
+if ($no <= 0) {
+    if ($draft) {
+        // cari eskizin öz görünüş ayarı saxlanmır: son variantınkı götürülür (dekor rəngləri düz çıxsın)
+        $lv = $list ? sk_var_get($conn, $id, (int)end($list)['no']) : null; $ls = $lv && $lv['settings'] ? json_decode((string)$lv['settings'], true) : null;
+        cb_out(['ok' => true, 'code' => $o['code'], 'musteri' => $o['musteri'], 'variants' => $pub, 'no' => 0, 'ad' => 'Cari eskiz', 'at' => $draft['at'], 'project' => $draft['p'], 'settings' => sk_var_public_settings(is_array($ls) ? $ls : null)]);
+    }
+    cb_out(['ok' => true, 'code' => $o['code'], 'musteri' => $o['musteri'], 'variants' => $pub]);
+}
 
 $v = sk_var_get($conn, $id, $no);
 if (!$v) cb_out(['ok' => false, 'msg' => 'Bu variant artıq yoxdur', 'variants' => $pub], 404);

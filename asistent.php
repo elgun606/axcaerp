@@ -39,6 +39,13 @@ header a:hover,header button:hover{background:#1e293b}
 .hello{margin:auto;text-align:center;color:#64748b;padding:20px;max-width:340px}.hello b{display:block;color:#0f172a;font-size:18px;margin-bottom:6px}
 #chips{display:flex;gap:8px;overflow-x:auto;padding:4px 12px 8px;flex:none;scrollbar-width:none}#chips::-webkit-scrollbar{display:none}
 #chips button{flex:none;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:7px 13px;font-size:14px;cursor:pointer;white-space:nowrap}
+#chips button.my{border-color:#93c5fd;background:#eff6ff;color:#1e40af}#chips button .x{margin-left:6px;color:#94a3b8;font-weight:700}
+#chips button.add{border-style:dashed;color:#2563eb}
+.b a.v3d{display:inline-block;background:#0f172a;color:#fff!important;border-radius:9px;padding:3px 10px;margin:2px 0;text-decoration:none}
+.v3dbox{align-self:stretch;background:#0f172a;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;flex:none}
+.v3dbox .h{display:flex;align-items:center;gap:8px;padding:6px 10px;color:#cbd5e1;font-size:13px}.v3dbox .h span{flex:1}
+.v3dbox .h a,.v3dbox .h button{color:#fff;background:#1e293b;border:0;border-radius:8px;padding:5px 10px;font-size:13px;text-decoration:none;cursor:pointer}
+.v3dbox iframe{border:0;width:100%;height:min(62vh,560px);background:#e5e7eb}
 form{flex:none;display:flex;gap:8px;align-items:flex-end;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e2e8f0}
 textarea{flex:1;resize:none;border:1px solid #cbd5e1;border-radius:20px;padding:10px 14px;font:inherit;max-height:120px;min-height:44px;outline:none;background:#f8fafc}
 textarea:focus{border-color:#2563eb;background:#fff}
@@ -63,14 +70,7 @@ textarea:focus{border-color:#2563eb;background:#fff}
 <?php if (!$ready): ?><div class="warn">AI açarı qurulmayıb. Serverdə <b>config.local.php</b> faylına <b>AI_API_KEY</b> əlavə edin.</div><?php endif; ?>
 <div id="msgs"></div>
 <div class="sug" id="sug"></div>
-<div id="chips">
-  <button>Gündəlik xülasə ver</button>
-  <button>Bugün çatdırılmalı sifarişlər hansılardır?</button>
-  <button>Borclu müştərilər kimlərdir?</button>
-  <button>Cavab gözləyən müştərilər kimlərdir?</button>
-  <button>Kənardan nə almaq lazımdır?</button>
-  <button>Bu gün kim işdədir?</button>
-</div>
+<div id="chips"></div>
 <label class="opt"><input type="checkbox" id="auto" checked> Danışıb bitirəndə avtomatik göndər</label>
 <form id="f" autocomplete="off">
   <textarea id="t" rows="1" placeholder="Sifariş, 3333, maaş… və ya sual yazın / 🎤" enterkeyhint="send"></textarea>
@@ -81,7 +81,7 @@ textarea:focus{border-color:#2563eb;background:#fff}
 const CSRF=<?= json_encode($csrf) ?>, HIST=<?= json_encode($hist, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
 const $=s=>document.querySelector(s), box=$('#msgs'), inp=$('#t'), sendBtn=$('#send'), micBtn=$('#mic');
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\[([^\]]{1,80})\]\(([a-z_]+\.php(?:\?[A-Za-z0-9=&_%.-]*)?)\)/g,'<a href="$2" style="color:#2563eb;font-weight:600">$1 ↗</a>');
+const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\[([^\]]{1,80})\]\(([a-z_]+\.php(?:\?[A-Za-z0-9=&_%.;-]*)?)\)/g,(m,t,u)=>/^eskiz_bax\.php/.test(u)?'<a href="'+u+'" class="v3d" data-v3d="'+u+'">'+t+'</a>':'<a href="'+u+'" style="color:#2563eb;font-weight:600">'+t+' ↗</a>');
 function scroll(){box.scrollTop=box.scrollHeight}
 function bubble(role,text,err){const d=document.createElement('div');d.className='b '+(role==='user'?'u':'a')+(err?' err':'');d.innerHTML=fmt(text);box.appendChild(d);scroll();return d}
 function actCard(a){const d=document.createElement('div');d.className='act'+(a.undone?' off':'');d.innerHTML='<span>✅</span><span class="t">'+esc(a.summary)+(a.undone?' — geri alındı':'')+'</span><button type="button">↩ Geri al</button>';
@@ -92,7 +92,7 @@ async function api(p){try{const r=await fetch('asistent_api.php',{method:'POST',
 function hello(){if(box.children.length)return;const d=document.createElement('div');d.className='hello';d.id='hello';d.innerHTML='<b>Nə lazımdır?</b>Məsələn:<br>«İbrahim 3311 kodlu sifarişə yönəlt»<br>«Ismixana 30 AZN maaşdan verdim»<br>«Ismixanın maaşı nə qədər qalır?»';box.appendChild(d)}
 HIST.forEach(m=>{bubble(m.role==='user'?'user':'a',m.metn);(m.actions||[]).forEach(actCard)});hello();scroll();
 let busy=false;
-async function send(text){text=(text||'').trim();if(!text||busy)return;hideSug();busy=true;sendBtn.disabled=true;$('#hello')?.remove();inp.value='';fit();$('#chips').style.display='none';
+async function send(text){text=(text||'').trim();if(!text||busy)return;hideSug();busy=true;sendBtn.disabled=true;$('#hello')?.remove();inp.value='';fit();
   bubble('user',text);const dots=document.createElement('div');dots.className='dots';dots.innerHTML='<i></i><i></i><i></i>';box.appendChild(dots);scroll();
   const r=await api({act:'send',text});dots.remove();bubble('a',r.reply||'Cavab yoxdur',!r.ok);(r.actions||[]).forEach(actCard);busy=false;sendBtn.disabled=false;if(!matchMedia('(pointer:coarse)').matches)inp.focus()}
 /* qısayol axtarış: səhifə / sifariş kodu / müştəri (AI-sız, ani) */
@@ -112,8 +112,23 @@ async function smart(text){text=(text||'').trim();if(!text||busy)return;const r=
 $('#f').onsubmit=e=>{e.preventDefault();smart(inp.value)};
 inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();smart(inp.value)}});
 function fit(){inp.style.height='auto';inp.style.height=Math.min(120,inp.scrollHeight)+'px'}inp.addEventListener('input',fit);
-document.querySelectorAll('#chips button').forEach(b=>b.onclick=()=>send(b.textContent));
-$('#clr').onclick=async()=>{if(!confirm('Söhbət təmizlənsin? (Əməliyyatların geri al qeydləri qalır)'))return;await api({act:'clear'});box.innerHTML='';$('#chips').style.display='';hello()};
+/* daimi sual düymələri: sistemin hazır sualları + istifadəçinin öz saxladıqları (＋) */
+const CHIPS=['📐 Eskizlər: hansı yarımçıq, hansı tamam?','🧊 Son eskizi 3D göstər','Gündəlik xülasə ver','Bugün çatdırılmalı sifarişlər hansılardır?','Ölçüyə gediləcək sifarişlər hansılardır?','Gecikən sifarişlər hansılardır?','Borclu müştərilər kimlərdir?','Cavab gözləyən müştərilər kimlərdir?','Kənardan nə almaq lazımdır?','Bu gün kim işdədir?','Sürücülərin balansı necədir?','Nisyə borclarımız nə qədərdir?','Bu ayın ustası kimdir?','Bu ayın maya dəyəri nə qədərdir?'];
+const myChips=()=>{try{return JSON.parse(localStorage.getItem('as_chips')||'[]')}catch(e){return[]}};
+function renderChips(){const my=myChips(),el=$('#chips');
+  el.innerHTML=my.map((q,i)=>'<button type="button" class="my" data-q="'+esc(q)+'">'+esc(q)+'<span class="x" data-del="'+i+'" title="Sil">×</span></button>').join('')+CHIPS.map(q=>'<button type="button" data-q="'+esc(q)+'">'+esc(q)+'</button>').join('')+'<button type="button" class="add" data-add="1" title="Yazdığınız sualı düymə kimi saxlayın">＋ Sualımı saxla</button>'}
+$('#chips').onclick=e=>{const d=e.target.closest('[data-del]');if(d){e.stopPropagation();const my=myChips();my.splice(+d.dataset.del,1);localStorage.setItem('as_chips',JSON.stringify(my));renderChips();return}
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.add){const q=(inp.value.trim()||prompt('Hansı sual həmişə burada qalsın?')||'').trim().slice(0,120);if(!q)return;const my=myChips().filter(x=>x!==q);my.unshift(q);localStorage.setItem('as_chips',JSON.stringify(my.slice(0,20)));renderChips();return}
+  send(b.dataset.q.replace(/^[📐🧊]\s*/u,''))};
+renderChips();
+/* 3D eskiz: çatın içində açılır (Şkaf Cızım baxış rejimi), istəsə tam ekran */
+box.addEventListener('click',e=>{const a=e.target.closest('a[data-v3d]');if(!a)return;e.preventDefault();const u=a.dataset.v3d,host=a.closest('.b');
+  const old=host.nextElementSibling;if(old&&old.classList.contains('v3dbox')&&old.dataset.u===u){old.remove();return}
+  document.querySelectorAll('.v3dbox').forEach(x=>x.remove());
+  const d=document.createElement('div');d.className='v3dbox';d.dataset.u=u;d.innerHTML='<div class="h"><span>🧊 3D eskiz — barmaqla fırladın, iki barmaqla yaxınlaşdırın</span><a href="'+esc(u)+'" target="_blank" rel="noopener">⤢ Tam ekran</a><button type="button">✕</button></div><iframe src="'+esc(u)+'" allow="fullscreen" loading="lazy"></iframe>';
+  d.querySelector('button').onclick=()=>d.remove();host.after(d);d.scrollIntoView({behavior:'smooth',block:'nearest'})});
+$('#clr').onclick=async()=>{if(!confirm('Söhbət təmizlənsin? (Əməliyyatların geri al qeydləri qalır)'))return;await api({act:'clear'});box.innerHTML='';hello()};
 const auto=$('#auto');auto.checked=localStorage.getItem('as_auto')!=='0';auto.onchange=()=>localStorage.setItem('as_auto',auto.checked?'1':'0');
 /* səs tanıma (telefonun öz mühərriki) */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,listening=false,finalTxt='';

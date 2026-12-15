@@ -86,15 +86,16 @@ function sk_var_public_settings(?array $s): ?array {
     return $s;
 }
 /** Eskiz linkinin öz açarı: izləmə səhifəsinin (izle.php) açarından fərqlidir — müştəri 3D linki kiməsə göndərsə, ünvan/telefon görünmür. */
-function sk_view_token(int $oid, string $code): string {
-    return substr(hash_hmac('sha256', 'eskiz|' . $oid . '|' . $code, o_track_secret()), 0, 16);
+function sk_view_token(int $oid, string $code, bool $draft = false): string {
+    return substr(hash_hmac('sha256', ($draft ? 'eskizd|' : 'eskiz|') . $oid . '|' . $code, o_track_secret()), 0, 16);
 }
 /** Müştərinin 3D baxış linki (Şkaf Cızım tətbiqi yalnız baxış rejimində): ERP-nin ünvanı linkin # hissəsindədir. */
-function sk_view_url(int $oid, string $code, int $no = 0): string {
+/** $draft: işçi linki — saxlanmış variantlardan əlavə ustanın cari (yarımçıq) eskizini də göstərir; müştəriyə verilmir. */
+function sk_view_url(int $oid, string $code, int $no = 0, bool $draft = false): string {
     $host = (string)($_SERVER['HTTP_HOST'] ?? 'axcaerp.com');
     if (!preg_match('/^[A-Za-z0-9.\-:]+$/', $host)) $host = 'axcaerp.com';
     $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
     $erp = 'https://' . $host . ($dir === '' || $dir === '.' ? '' : $dir);
     $e = rtrim(strtr(base64_encode($erp), '+/', '-_'), '=');
-    return sk_app_url() . '/?bax=' . $oid . '&k=' . sk_view_token($oid, $code) . ($no > 0 ? '&v=' . $no : '') . '#e=' . $e;
+    return sk_app_url() . '/?bax=' . $oid . '&k=' . sk_view_token($oid, $code, $draft) . ($no > 0 ? '&v=' . $no : '') . '#e=' . $e;
 }
