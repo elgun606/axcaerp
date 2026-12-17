@@ -106,8 +106,8 @@ const MODES={
     q:['Bu ayın gəlir və xərci nə qədərdir?','Borclu müştərilər kimlərdir?','Nisyə borclarımız nə qədərdir?','Bu ayın maya dəyəri nə qədərdir?','İşçilərin maaş qalıqları','Bu gün hansı ödənişlər gəlib?']},
   musteri:{ic:'👥',ad:'Müştəri',ph:'Müştərinin adı və ya telefonu…',ex:['Leyla Həsənova haqqında məlumat','0501234567 kimdir?','Rauf nə qədər borcludur?'],
     q:['Cavab gözləyən müştərilər kimlərdir?','Açıq şikayətlər hansılardır?','Ən çox sifariş verən müştərilər','Borclu müştərilər kimlərdir?','Bu həftə yeni müştərilər']},
-  anbar:{ic:'📦',ad:'Anbar',ph:'Material adı…',ex:['LDSP Ağ qalığı nə qədərdir?','Anbara 20 ədəd petlə gəldi','Nə almaq lazımdır?'],
-    q:['Kənardan nə almaq lazımdır?','Limit altına düşən materiallar','Bu həftə anbara nə girib?','Ən çox işlənən materiallar']},
+  anbar:{ic:'📦',ad:'Anbar',ph:'Material, detal, ölçü…',ex:['Ağ mat Embawood hansı ölçüdə detal var?','600×300 qalıq varmı?','Anbara 20 ədəd petlə gəldi'],
+    q:['Ağ mat Embawood hansı ölçüdə detal var?','Anbarda hansı hazır detallar var?','Lövhə qalıqları (hansı material, neçə m²)','Kənardan nə almaq lazımdır?','Limit altına düşən materiallar']},
   catdirilma:{ic:'🚚',ad:'Çatdırılma',ph:'Sürücü, sifariş, tarix…',ex:['Bu gün nə çatdırılmalıdır?','Elşən 3311-i çatdırdı, 150 AZN aldı','Sürücülərə nə qədər borcluyuq?'],
     q:['Bugün çatdırılmalı sifarişlər hansılardır?','Sabah çatdırılmalı sifarişlər hansılardır?','Sürücülərin balansı necədir?','Bu ayın sürücü haqqı','Təsdiq gözləyən çatdırılmalar']}
 };

@@ -18,6 +18,8 @@ declare(strict_types=1);
  *   POST ?a=airender (JSON)          -> {prov: openai|stability, image: base64 JPEG, prompt, model?, strength?} foto-real şəkil (açar serverdə: OPENAI_API_KEY / STABILITY_API_KEY)
  *   GET  ?a=cloud&since=             -> layihələr serverdə: bu andan (seq) sonra dəyişən sənədlər (0 — hamısı)
  *   POST ?a=cloud (JSON)             -> {docs:[{id:'settings'|'p_<id>', updated, deleted?, data?}], dev?} yalnız daha yeni olanlar yazılır
+ *   GET  ?a=stok                     -> detal və qalıq anbarı (detal_anbar): hamısı + son 120 gündə istifadə olunanlar
+ *   POST ?a=stok (JSON)              -> {items:[{id:'Q-0012', kind, matName, mat, t, L, W, qty?, src, pid, pos, used?, del?, upd}]} daha yeni «upd» yazılır
  *   POST ?a=aiprompt (JSON)          -> {image: base64 JPEG, ctx, extra?, prov?} Claude 3D şəklə baxıb AI render üçün prompt yazır (açar serverdə: AI_API_KEY)
  */
 require_once __DIR__ . '/inc/skaf_lib.php';
@@ -252,6 +254,18 @@ if ($a === 'cloud') {
     $since = max(0, (int)($_GET['since'] ?? 0));
     $now = skc_seq();
     sk_out(['ok' => true, 'docs' => skc_list($conn, $since), 'seq' => $now]);
+}
+
+if ($a === 'stok') {
+    require_once __DIR__ . '/inc/detal_lib.php';
+    $res = null;
+    if ($method === 'POST') {
+        $in = json_decode((string)file_get_contents('php://input', false, null, 0, 2000000), true);
+        if (!is_array($in) || !isset($in['items']) || !is_array($in['items'])) sk_out(['ok' => false, 'msg' => 'JSON oxunmadı'], 400);
+        if (count($in['items']) > 2000) sk_out(['ok' => false, 'msg' => 'Bir dəfəyə çox sətir'], 413);
+        $res = da_api_put($conn, $in['items']);
+    }
+    sk_out(['ok' => true, 'items' => da_api_all($conn), 'saved' => $res ? $res[0] : 0, 'skipped' => $res ? $res[1] : 0]);
 }
 
 sk_out(['ok' => false, 'msg' => 'Naməlum əməliyyat'], 400);

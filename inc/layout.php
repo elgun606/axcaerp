@@ -36,6 +36,7 @@ function axca_menu(): array {
         ],
         'Anbar & Material' => [
             ['anbar',      'anbar.php', 'Anbar',  'bi-box-seam'],
+            ['detal',      'detal_anbar.php', 'Detal və qalıq anbarı', 'bi-grid-3x3-gap'],
             ['alinmali',   'alinmalilar.php', 'Alınmalılar', 'bi-cart-plus'],
             ['products',   'hazir_mehsullar.php', 'Hazır Məhsullar',   'bi-handbag'],
             ['transfer',   null, 'Köçürmələr',        'bi-arrow-left-right'],

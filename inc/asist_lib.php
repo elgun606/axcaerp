@@ -19,6 +19,7 @@ require_once __DIR__ . '/sex_lib.php';
 require_once __DIR__ . '/reytinq_lib.php';
 require_once __DIR__ . '/surucu_lib.php';
 require_once __DIR__ . '/maya_lib.php';
+require_once __DIR__ . '/detal_lib.php';
 
 function as_ensure(mysqli $c): void {
     static $d = false; if ($d) return; $d = true;
@@ -106,8 +107,9 @@ function as_system(mysqli $c): string {
         . "MÜŞTƏRİ: müştəri haqqında sual → musteri_melumat; mesaj/şikayət gözləyənlər → musteri_gozleyenler; cavabda kartına [Ad](musteri.php?k=TEL9) keçidi ver. Müştəriyə mesaj GÖNDƏRƏ bilmirsən, bunu istəsələr səhifəni göstər.\n"
         . "GÜNDƏLİK: «nə var», «xülasə», «bu gün nə edək» kimi sorğuda gunluk_xulase çağır; borc üçün borclu_musteriler; «filan nə ilə məşğuldur» üçün isci_is_yuku. Xərc yazanda tip mövcud tiplərdən olmalıdır (xerc_yaz uyğunsuzluqda siyahı verir); müştəri ödənişi satis_odenisi_yaz, işçiyə pul verildi avans_yaz (qarışdırma).\n"
         . "ÜMUMİ AXTARIŞ: sual hazır alətlərə uyğun deyilsə, əvvəl cedvel_sxemi (cədvəl siyahısı, sonra lazımi cədvəlin sütunları), sonra sql_oxu ilə cavabı bazadan tap. Sütun adı uydurma. Tapdığın nəticəni sadə dillə de, uyğun səhifəyə keçid ver.\n"
-        . "SƏHİFƏLƏR (keçid yazmaq üçün [mətn](fayl.php) formatı): sifarisler.php sifarişlər; sifaris_bax.php?id=N sifariş detalı; satislar.php satış və ödənişlər; xercler.php xərclər və nisyə; maas.php maaşlar; davamiyyet.php giriş-çıxış; tapshiriqlar.php tapşırıqlar; anbar.php anbar; alinmalilar.php alınmalılar; hazir_mehsullar.php hazır məhsullar; kesim.php kəsim; kenar_isler.php kənar işlər (CNC, şüşə); surucu.php və surucular.php çatdırılma; musteriler.php müştərilər (musteri.php?k=TEL9 müştəri kartı, musteriler.php?o=borc borclular); mesajlar.php müştəri mesajları (mesajlar.php?k=TEL9); stansiyalar.php stansiyalar; sikayetler.php şikayətlər.\n"
+        . "SƏHİFƏLƏR (keçid yazmaq üçün [mətn](fayl.php) formatı): sifarisler.php sifarişlər; sifaris_bax.php?id=N sifariş detalı; satislar.php satış və ödənişlər; xercler.php xərclər və nisyə; maas.php maaşlar; davamiyyet.php giriş-çıxış; tapshiriqlar.php tapşırıqlar; anbar.php anbar; detal_anbar.php detal və qalıq anbarı (hazır detallar, lövhə qalıqları); alinmalilar.php alınmalılar; hazir_mehsullar.php hazır məhsullar; kesim.php kəsim; kenar_isler.php kənar işlər (CNC, şüşə); surucu.php və surucular.php çatdırılma; musteriler.php müştərilər (musteri.php?k=TEL9 müştəri kartı, musteriler.php?o=borc borclular); mesajlar.php müştəri mesajları (mesajlar.php?k=TEL9); stansiyalar.php stansiyalar; sikayetler.php şikayətlər.\n"
         . "ƏSAS CƏDVƏLLƏR: sifarisler (sifariş: sifaris_id kod, musteri_adi, qiymet, miqdar, satis=avans, status_slug), sifaris_tapshiriq (hər sifarişin mərhələləri), users (işçilər: login, rol), isci_maas / isci_odenisleri / isci_giris_cixis (maaş, ödəniş, giriş-çıxış), satis_odenisleri (satış ödənişləri), gunluk_xercler (xərclər), materiallar / anbar_alis (anbar), catdirilma_reys / catdirilma_setir (çatdırılma), kenar_is (kənar iş), sifaris_eta (hazır olma tarixi).\n"
+        . "DETAL ANBARI: hazır detal, qalıq, «hansı ölçüdə detal var», rəng/material + detal sualında detal_axtar çağır (material_qaliq yox). Kateqoriyaları ayrıca başlıqla, hər detalı ölçü və sayı ilə ver.\n"
         . "ESKİZ: eskiz/ölçü/çizim sualında eskizler (yarımçıq/tamam siyahısı) və ya eskiz_bax (bir sifariş) çağır; «3D göstər» deyəndə alətin verdiyi [🧊 3D](eskiz_bax.php?id=N) keçidini dəyişmədən ver — çatda 3D baxış açılır.\n"
         . "Bacarmadığın şey (məs. xərc/satış yazmaq) üçün səmimi de ki, hələ bunu bacarmırsan və hansı səhifədən edilə biləcəyini göstər.\n"
         . 'İŞÇİLƏR: ' . implode(', ', $w) . "\nSTANSİYALAR: " . ($st ? implode(', ', $st) : '—');
@@ -139,6 +141,7 @@ function as_exec(mysqli $c, string $tool, array $a, int $uid): array {
             case 'surucu_balans': return [as_t_drv_bal($c, $a), null];
             case 'surucu_odenis_yaz': return as_t_drv_pay($c, $a, $uid);
             case 'material_qaliq': return [as_t_mat_q($c, $a), null];
+            case 'detal_axtar': return [da_text($c, (string)($a['axtar'] ?? ''), in_array($a['tip'] ?? '', ['detal', 'qaliq'], true) ? (string)$a['tip'] : ''), null];
             case 'material_giris': return as_t_mat_in($c, $a, $uid);
             case 'maya_ozet': return [as_t_maya($c, $a), null];
             case 'surucu_haqq': return [as_t_drv_haqq($c, $a), null];
@@ -469,7 +472,7 @@ const AS_MODES = [
     'sex' => 'SEX (istehsal): sifarişlərin mərhələləri, işçilərin iş yükü, kim işdədir, gecikmələr, usta reytinqi; işçi çağırmaq, təyin etmək, mərhələ başlatmaq/bitirmək.',
     'maliyye' => 'MALİYYƏ: gəlir, xərc, müştəri borcları, nisyə borcları, maaş qalıqları, maya dəyəri; xərc və ödəniş yazmaq. Məbləğləri dəqiq ver, cəmini de.',
     'musteri' => 'MÜŞTƏRİ: müştəri məlumatı, cavab gözləyən mesajlar, şikayətlər, borclar; hər müştəriyə kart keçidi ver.',
-    'anbar' => 'ANBAR: material qalıqları, limit altına düşənlər, nə almaq lazımdır, anbara giriş.',
+    'anbar' => 'ANBAR: material qalıqları, limit altına düşənlər, nə almaq lazımdır, anbara giriş; hazır detallar və lövhə qalıqları (detal_axtar).',
     'catdirilma' => 'ÇATDIRILMA: çatdırılmalı sifarişlər, sürücü reysləri, sürücü balansı və haqqı, təhvil təsdiqi.',
 ];
 function as_chat(mysqli $c, int $uid, string $text, string $mode = '', bool $ro = false): array {
@@ -531,7 +534,7 @@ function as_pages(): array {
         ['İşçi maaşları', 'maas.php', 'maas maaslar avans'], ['Giriş-Çıxış', 'davamiyyet.php', 'giris cixis davamiyyet'],
         ['Tapşırıqlarım', 'tapshiriqlar.php', 'tapshiriq tapshiriqlar tapsiriq usta'], ['İş masaları', 'stansiyalar.php', 'stansiya masa masalar'],
         ['Çatdırılma masası', 'catdirilma.php', 'catdirilma catdir catdirilmalar'], ['Sürücülər', 'surucular.php', 'surucu surucular'],
-        ['Anbar', 'anbar.php', 'anbar material stok'], ['Alınmalılar', 'alinmalilar.php', 'alinmali alinmalilar almaq'],
+        ['Anbar', 'anbar.php', 'anbar material stok'], ['Detal və qalıq anbarı', 'detal_anbar.php', 'detal detallar qaliq qaliqlar polka hazir detal'], ['Alınmalılar', 'alinmalilar.php', 'alinmali alinmalilar almaq'],
         ['Hazır məhsullar', 'hazir_mehsullar.php', 'hazir mehsul mehsullar'], ['Kənar sifarişlər', 'kenar_isler.php', 'kenar kenarisler cnc'],
         ['Kəsim', 'kesim.php', 'kesim kesimler'], ['Müştərilər', 'musteriler.php', 'musteri musteriler'], ['Borclu müştərilər', 'musteriler.php?o=borc', 'borclu borc borclar qaliq'], ['Səviyyələr və ballar', 'musteri_seviyyeler.php', 'seviyye ball ballar sadiq hediyye endirim'],
         ['Müştəri mesajları', 'mesajlar.php', 'mesaj mesajlar'], ['Müştəri problemləri', 'sikayetler.php', 'sikayet sikayetler problem'],
@@ -612,6 +615,7 @@ function as_tools_x(): array {
         ['name' => 'surucu_balans', 'description' => 'Sürücülərin hesab qalığı: kim bizə borcludur, kimə biz borcluyuq. surucu verilsə yalnız o sürücü.', 'input_schema' => $obj(['surucu' => $s('Sürücünün adı (boş = hamısı)')])],
         ['name' => 'surucu_odenis_yaz', 'description' => 'YAZMA: sürücüyə verilən pulu (ödənişi) hesaba yazır. Qalıqdan çıxılır. Geri alına bilər.', 'input_schema' => $obj(['surucu' => $s('Sürücünün adı'), 'mebleg' => $n('Məbləğ AZN, müsbət'), 'tip' => $s('odenis = borcumuz olan haqqı ödədim (standart); avans = borcumuz yoxdur, pul verdim'), 'qeyd' => $s('Qeyd (istəyə görə)')], ['surucu', 'mebleg'])],
         ['name' => 'material_qaliq', 'description' => 'Materialın anbar qalığı və limiti. ad: materialın adının bir hissəsi.', 'input_schema' => $obj(['ad' => $s('Materialın adı və ya onun bir hissəsi')], ['ad'])],
+        ['name' => 'detal_axtar', 'description' => 'Detal və qalıq anbarı: hazır kəsilmiş detallar (kateqoriya üzrə, məs. «41678 · Hazır rəf» → Polka 760×280, 12 əd.) və lövhə qalıqları (Q-0012 600×400). «Ağ mat Embawood hansı ölçüdə detal var?», «polka varmı?», «600×300 qalıq var?» kimi suallarda çağır. axtar: material/rəng, detal adı, kateqoriya/məhsul kodu və ya ölçü (600×300 — bu ölçüdə və ya böyük). Boş axtar = hamısı. Cavabı kateqoriyalar üzrə qısa siyahı ilə ver.', 'input_schema' => $obj(['axtar' => $s('Material, ad, kod və ya ölçü (məs. «ağ mat embawood», «polka 41678», «600×300»)'), 'tip' => ['type' => 'string', 'enum' => ['', 'detal', 'qaliq'], 'description' => 'detal = yalnız hazır detallar, qaliq = yalnız qalıqlar, boş = hamısı']])],
         ['name' => 'material_giris', 'description' => 'YAZMA: anbara material girişi (alınıb gəldi). Qalıq artır. Geri alına bilər.', 'input_schema' => $obj(['ad' => $s('Materialın adı'), 'miqdar' => $n('Miqdar, tam ədəd, müsbət'), 'qeyd' => $s('Qeyd (istəyə görə)')], ['ad', 'miqdar'])],
         ['name' => 'surucu_haqq', 'description' => 'Sürücü haqq hesabatı (ay üzrə): hər sürücünün çatdırılma sayı, hesablanan haqq, ödənilən, avans və ay sonu qalığı. ay: YYYY-MM (boş = cari ay).', 'input_schema' => $obj(['ay' => $s('YYYY-MM, boşdursa cari ay')])],
         ['name' => 'merhale_basla', 'description' => 'YAZMA: sifarişin açıq mərhələsini (tapşırığını) başladır. sifaris_kodu: sifariş kodu; merhale: mərhələnin adının bir hissəsi (boş = cari aktiv mərhələ). Geri alına bilər.', 'input_schema' => $obj(['sifaris_kodu' => $s('Sifariş kodu'), 'merhale' => $s('Mərhələnin adı (istəyə görə)')], ['sifaris_kodu'])],
