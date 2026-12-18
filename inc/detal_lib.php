@@ -22,6 +22,7 @@ function da_ensure(mysqli $c): void {
         qalinliq DECIMAL(5,1) NOT NULL DEFAULT 18,
         uzun INT NOT NULL DEFAULT 0,
         en INT NOT NULL DEFAULT 0,
+        tekstura VARCHAR(1) NOT NULL DEFAULT '',
         say INT NOT NULL DEFAULT 1,
         yer VARCHAR(80) NOT NULL DEFAULT '',
         menbe VARCHAR(190) NOT NULL DEFAULT '',
@@ -37,9 +38,19 @@ function da_ensure(mysqli $c): void {
         UNIQUE KEY kod (kod), KEY tip (tip, status), KEY mat (material)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     if (!d_col($c, 'detal_anbar', 'used_pid')) $c->query("ALTER TABLE detal_anbar ADD COLUMN used_pid VARCHAR(64) NOT NULL DEFAULT ''");
+    if (!d_col($c, 'detal_anbar', 'tekstura')) $c->query("ALTER TABLE detal_anbar ADD COLUMN tekstura VARCHAR(1) NOT NULL DEFAULT '' AFTER en");
     $c->query("CREATE TABLE IF NOT EXISTS detal_anbar_hist (id INT AUTO_INCREMENT PRIMARY KEY, detal_id INT NOT NULL, tarix DATETIME NOT NULL, miqdar INT NOT NULL, qeyd VARCHAR(190) NOT NULL DEFAULT '', user_id INT NULL, KEY d (detal_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
+/** Tekstura (damar) istiqaməti: L — uzun tərəf boyunca, W — qısa tərəf (en) boyunca, '' — teksturasız. */
+const DA_TEX = ['' => 'Teksturasız', 'L' => '↔ uzun tərəf boyunca', 'W' => '↕ qısa tərəf (en) boyunca'];
+/** «1»/«2» (yazılan 1-ci/2-ci ölçü boyunca) və ya L/W → L/W/'' */
+function da_tex(string $g, float $a = 0, float $b = 0): string {
+    $g = strtoupper(trim($g));
+    if ($g === '1' || $g === '2') { if ($a <= 0 || $b <= 0) return ''; $along = $g === '1' ? $a : $b; $other = $g === '1' ? $b : $a; return $along >= $other ? 'L' : 'W'; }
+    return in_array($g, ['L', 'W'], true) ? $g : '';
+}
+function da_tex_sign(array $r): string { $g = (string)($r['tekstura'] ?? ''); return $g === 'L' ? '↔' : ($g === 'W' ? '↕' : ''); }
 const DA_TIP = ['detal' => 'Hazır detal', 'qaliq' => 'Qalıq (lövhə parçası)'];
 const DA_ADLAR = ['Polka', 'Alt-üst', 'Yan', 'Arxa', 'Qapaq', 'Siyirmə üzü', 'Siyirmə yanı', 'Siyirmə dibi', 'Dəzgah', 'Plintus', 'Fasad', 'Rəf dayağı'];
 
@@ -108,6 +119,7 @@ function da_add(mysqli $c, array $f, int $uid): array {
     $tip = ($f['tip'] ?? '') === 'qaliq' ? 'qaliq' : 'detal';
     $L = (int)round((float)($f['uzun'] ?? 0)); $W = (int)round((float)($f['en'] ?? 0));
     if ($L <= 0 || $W <= 0) return [false, 'Ölçünü (uzunluq × en) yazın.', 0];
+    $g = da_tex((string)($f['tekstura'] ?? ''), $L, $W);   // «1»/«2» yazılan ölçüyə görə — dəyişdirmədən əvvəl
     if ($W > $L) [$L, $W] = [$W, $L];
     $mat = mb_substr(trim((string)($f['material'] ?? '')), 0, 120); if ($mat === '') return [false, 'Materialı (rəngi) yazın.', 0];
     $kat = mb_substr(trim((string)($f['kateqoriya'] ?? '')), 0, 120); $ad = mb_substr(trim((string)($f['ad'] ?? '')), 0, 120);
@@ -121,8 +133,8 @@ function da_add(mysqli $c, array $f, int $uid): array {
     $pidp = 0; if ($kat !== '') { $cl = da_cat_list($c); $pidp = (int)($cl[$kat] ?? 0); }
     // eyni hazır detal (kateqoriya, ad, material, ölçü) artıq varsa — yeni sətir yox, sayı artır
     if ($tip === 'detal' && trim((string)($f['kod'] ?? '')) === '') {
-        $st = $c->prepare("SELECT id, kod FROM detal_anbar WHERE tip='detal' AND kateqoriya=? AND ad=? AND material=? AND uzun=? AND en=? AND ABS(qalinliq-?)<0.05 ORDER BY status='var' DESC, id LIMIT 1");
-        $st->bind_param('sssiid', $kat, $ad, $mat, $L, $W, $t); $st->execute(); $ex = $st->get_result()->fetch_assoc(); $st->close();
+        $st = $c->prepare("SELECT id, kod FROM detal_anbar WHERE tip='detal' AND kateqoriya=? AND ad=? AND material=? AND uzun=? AND en=? AND tekstura=? AND ABS(qalinliq-?)<0.05 ORDER BY status='var' DESC, id LIMIT 1");
+        $st->bind_param('sssiisd', $kat, $ad, $mat, $L, $W, $g, $t); $st->execute(); $ex = $st->get_result()->fetch_assoc(); $st->close();
         if ($ex) { $r = da_move($c, (int)$ex['id'], $say, 'Giriş' . ($f['qeyd'] ?? '' ? ': ' . $f['qeyd'] : ''), $uid); return [$r[0], $ex['kod'] . ' (+' . $say . ') anbara yazıldı.', (int)$ex['id']]; }
     }
     $kod = strtoupper(trim((string)($f['kod'] ?? '')));
@@ -131,9 +143,9 @@ function da_add(mysqli $c, array $f, int $uid): array {
     $yer = mb_substr(trim((string)($f['yer'] ?? '')), 0, 80); $qeyd = mb_substr(trim((string)($f['qeyd'] ?? '')), 0, 255);
     $menbe = mb_substr(trim((string)($f['menbe'] ?? '')), 0, 190); $pid = mb_substr((string)($f['pid'] ?? ''), 0, 64); $pos = mb_substr((string)($f['pos'] ?? ''), 0, 120);
     $now = da_ms(); $pp = $pidp > 0 ? $pidp : null;
-    $st = $c->prepare("INSERT INTO detal_anbar (kod, tip, kateqoriya, product_id, ad, material, mat_id, qalinliq, uzun, en, say, yer, menbe, pid, pos, qeyd, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'var',NOW(),?)");
+    $st = $c->prepare("INSERT INTO detal_anbar (kod, tip, kateqoriya, product_id, ad, material, mat_id, qalinliq, uzun, en, tekstura, say, yer, menbe, pid, pos, qeyd, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'var',NOW(),?)");
     if (!$st) return [false, 'Saxlanmadı: ' . $c->error, 0];
-    $st->bind_param('sssisssdiiisssssi', $kod, $tip, $kat, $pp, $ad, $mat, $mid, $t, $L, $W, $say, $yer, $menbe, $pid, $pos, $qeyd, $now);
+    $st->bind_param('sssisssdiisisssssi', $kod, $tip, $kat, $pp, $ad, $mat, $mid, $t, $L, $W, $g, $say, $yer, $menbe, $pid, $pos, $qeyd, $now);
     $ok = $st->execute(); $id = (int)$st->insert_id; $st->close();
     if (!$ok) return [false, 'Saxlanmadı.', 0];
     da_hist($c, $id, $say, 'Anbara yazıldı' . ($menbe !== '' ? ': ' . $menbe : ''), $uid);
@@ -178,6 +190,7 @@ function da_set(mysqli $c, int $id, string $f, string $v): array {
         $t = isset($m[3]) && $m[3] !== '' ? (float)str_replace(',', '.', $m[3]) : null; $now = da_ms();
         $c->query("UPDATE detal_anbar SET uzun=$L, en=$W" . ($t ? ', qalinliq=' . $t : '') . ", updated_at=$now WHERE id=$id"); return [true, 'OK'];
     }
+    if ($f === 'tekstura') { $g = da_tex($v); $now = da_ms(); $st = $c->prepare('UPDATE detal_anbar SET tekstura=?, updated_at=? WHERE id=?'); $st->bind_param('sii', $g, $now, $id); $st->execute(); $st->close(); return [true, 'OK']; }
     if ($f === 'say') { $r = d_one($c, "SELECT say, status FROM detal_anbar WHERE id=$id AND tip='detal'"); if (!$r) return [false, 'Tapılmadı.']; $cur = $r['status'] === 'var' ? (int)$r['say'] : 0; $n = (int)$v; if ($n < 0) return [false, 'Say mənfi ola bilməz.']; return $n === $cur ? [true, 'OK'] : da_move($c, $id, $n - $cur, 'Sayım', 0); }
     return [false, 'Tanınmadı.'];
 }
@@ -234,6 +247,8 @@ function da_groups(array $rows): array {
 }
 
 function da_size(array $r): string { return $r['uzun'] . '×' . $r['en'] . '×' . rtrim(rtrim(number_format((float)$r['qalinliq'], 1, '.', ''), '0'), '.'); }
+/** «tekstura 600 boyunca ↔» */
+function da_tex_text(array $r): string { $g = (string)($r['tekstura'] ?? ''); return $g === '' ? '' : 'tekstura ' . ($g === 'L' ? $r['uzun'] : $r['en']) . ' boyunca ' . da_tex_sign($r); }
 
 /** Asistent üçün mətn: material/ölçü/ad üzrə axtarış, kateqoriyalara bölünmüş. */
 function da_text(mysqli $c, string $q, string $tip = ''): string {
@@ -249,7 +264,7 @@ function da_text(mysqli $c, string $q, string $tip = ''): string {
         foreach ($g['rows'] as $r) {
             if ($lim-- <= 0) break 2;
             $tot++;
-            $out[] = '• ' . ($r['tip'] === 'qaliq' ? $r['kod'] . ' ' : $r['ad'] . ' — ') . da_size($r) . ' mm, ' . $r['material'] . ($r['tip'] === 'detal' ? ' — ' . $r['say'] . ' əd.' : '') . ($r['yer'] !== '' ? ' (yer: ' . $r['yer'] . ')' : '') . ($r['tip'] === 'qaliq' && $r['menbe'] !== '' ? ' — ' . $r['menbe'] : '');
+            $out[] = '• ' . ($r['tip'] === 'qaliq' ? $r['kod'] . ' ' : $r['ad'] . ' — ') . da_size($r) . ' mm' . (($tx = da_tex_text($r)) !== '' ? ' (' . $tx . ')' : '') . ', ' . $r['material'] . ($r['tip'] === 'detal' ? ' — ' . $r['say'] . ' əd.' : '') . ($r['yer'] !== '' ? ' (yer: ' . $r['yer'] . ')' : '') . ($r['tip'] === 'qaliq' && $r['menbe'] !== '' ? ' — ' . $r['menbe'] : '');
         }
     }
     if ($lim <= 0) $out[] = '… siyahı uzundur, qalanı [Detal anbarı](detal_anbar.php?q=' . rawurlencode($q) . ') səhifəsində.';
@@ -261,7 +276,7 @@ function da_text(mysqli $c, string $q, string $tip = ''): string {
 /** Tətbiq üçün sətir. */
 function da_api_row(array $r): array {
     return ['id' => (string)$r['kod'], 'kind' => (string)$r['tip'], 'cat' => (string)$r['kateqoriya'], 'name' => (string)$r['ad'], 'matName' => (string)$r['material'], 'mat' => (string)$r['mat_id'],
-        't' => (float)$r['qalinliq'], 'L' => (int)$r['uzun'], 'W' => (int)$r['en'], 'qty' => (int)$r['say'], 'yer' => (string)$r['yer'], 'src' => (string)$r['menbe'], 'pid' => (string)$r['pid'], 'pos' => (string)$r['pos'],
+        't' => (float)$r['qalinliq'], 'L' => (int)$r['uzun'], 'W' => (int)$r['en'], 'g' => (string)($r['tekstura'] ?? ''), 'qty' => (int)$r['say'], 'yer' => (string)$r['yer'], 'src' => (string)$r['menbe'], 'pid' => (string)$r['pid'], 'pos' => (string)$r['pos'],
         'date' => substr((string)$r['created_at'], 0, 10), 'used' => $r['status'] === 'var' ? '' : (substr((string)($r['used_at'] ?? ''), 0, 10) ?: date('Y-m-d')), 'usedBy' => $r['status'] === 'var' ? '' : (string)($r['used_pid'] ?? ''), 'upd' => (int)$r['updated_at']];
 }
 /** Bütün anbar (istifadə olunanlar son 120 gün). */
@@ -284,13 +299,14 @@ function da_api_put(mysqli $c, array $items, int $uid = 0): array {
         if (!empty($it['del'])) { if ($cur) { da_delete($c, (int)$cur['id']); $ok++; } continue; }
         if (!$cur) {
             [$w] = da_add($c, ['kod' => $kod, 'tip' => ($it['kind'] ?? '') === 'detal' ? 'detal' : 'qaliq', 'kateqoriya' => (string)($it['cat'] ?? ''), 'ad' => (string)($it['name'] ?? ''), 'material' => (string)($it['matName'] ?? ''), 'mat_id' => (string)($it['mat'] ?? ''),
-                'qalinliq' => $it['t'] ?? 18, 'uzun' => $it['L'] ?? 0, 'en' => $it['W'] ?? 0, 'say' => $it['qty'] ?? 1, 'menbe' => (string)($it['src'] ?? ''), 'pid' => (string)($it['pid'] ?? ''), 'pos' => (string)($it['pos'] ?? '')], $uid);
+                'qalinliq' => $it['t'] ?? 18, 'uzun' => $it['L'] ?? 0, 'en' => $it['W'] ?? 0, 'tekstura' => da_tex((string)($it['g'] ?? '')), 'say' => $it['qty'] ?? 1, 'menbe' => (string)($it['src'] ?? ''), 'pid' => (string)($it['pid'] ?? ''), 'pos' => (string)($it['pos'] ?? '')], $uid);
             if (!$w) { $skip++; continue; }
             $cur = d_one($c, "SELECT * FROM detal_anbar WHERE kod='$e'");
         }
         $id = (int)$cur['id']; $used = trim((string)($it['used'] ?? '')) !== '';
         if ($cur['tip'] === 'qaliq' && $used !== ($cur['status'] !== 'var')) da_move($c, $id, $used ? -1 : 1, $used ? 'İstifadə olundu (Şkaf Cızım)' : 'Qaytarıldı (Şkaf Cızım)', $uid);
         $ub = $used ? mb_substr((string)($it['usedBy'] ?? ''), 0, 64) : ''; $st = $c->prepare('UPDATE detal_anbar SET used_pid=? WHERE id=?'); $st->bind_param('si', $ub, $id); $st->execute(); $st->close();
+        if (array_key_exists('g', $it)) { $g = da_tex((string)$it['g']); if ($g !== (string)$cur['tekstura']) { $st = $c->prepare('UPDATE detal_anbar SET tekstura=? WHERE id=?'); $st->bind_param('si', $g, $id); $st->execute(); $st->close(); } }
         if ($cur['tip'] === 'detal' && isset($it['qty'])) { $n = max(0, (int)$it['qty']); $have = $cur['status'] === 'var' ? (int)$cur['say'] : 0; if ($n !== $have) da_move($c, $id, $n - $have, 'Şkaf Cızım', $uid); }
         $c->query("UPDATE detal_anbar SET updated_at=$upd WHERE id=$id"); $ok++;
     }

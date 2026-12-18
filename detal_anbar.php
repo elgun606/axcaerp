@@ -22,7 +22,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $r = da_set($conn, $id, (string)($_POST['f'] ?? ''), (string)($_POST['v'] ?? ''));
         echo json_encode(['ok' => (bool)$r[0], 'msg' => (string)$r[1]], JSON_UNESCAPED_UNICODE); exit;
     } elseif ($a === 'add') {
-        $f = ['tip' => (string)($_POST['tip'] ?? 'detal'), 'kateqoriya' => (string)($_POST['kateqoriya'] ?? ''), 'ad' => (string)($_POST['ad'] ?? ''), 'material' => (string)($_POST['material'] ?? ''), 'qalinliq' => str_replace(',', '.', (string)($_POST['qalinliq'] ?? '18')), 'yer' => (string)($_POST['yer'] ?? ''), 'qeyd' => (string)($_POST['qeyd'] ?? ''), 'menbe' => 'əl ilə (ERP)'];
+        $f = ['tip' => (string)($_POST['tip'] ?? 'detal'), 'kateqoriya' => (string)($_POST['kateqoriya'] ?? ''), 'ad' => (string)($_POST['ad'] ?? ''), 'material' => (string)($_POST['material'] ?? ''), 'qalinliq' => str_replace(',', '.', (string)($_POST['qalinliq'] ?? '18')), 'yer' => (string)($_POST['yer'] ?? ''), 'qeyd' => (string)($_POST['qeyd'] ?? ''), 'tekstura' => (string)($_POST['tekstura'] ?? ''), 'menbe' => 'əl ilə (ERP)'];
         // bir neçə ölçü: «760×280×12, 560×280×4» (sonuncu rəqəm — say)
         $lines = array_values(array_filter(array_map('trim', preg_split('/[\n;,]+/', (string)($_POST['olculer'] ?? '')))));
         if (!$lines && ($_POST['uzun'] ?? '') !== '') $lines = [(string)$_POST['uzun'] . '×' . (string)($_POST['en'] ?? '') . '×' . max(1, (int)($_POST['say'] ?? 1))];
@@ -34,7 +34,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         if (!$lines) $err[] = 'Ölçünü yazın (məs. 760×280×12 — uzunluq × en × say).';
         $_SESSION['da_flash'] = [$ok > 0, ($ok ? $ok . ' sətir anbara yazıldı: ' . implode(', ', array_slice($kods, 0, 6)) . (count($kods) > 6 ? '…' : '') . '. ' : '') . implode('; ', array_slice($err, 0, 4))];
-        $_SESSION['da_last'] = ['tip' => $f['tip'], 'kateqoriya' => $f['kateqoriya'], 'material' => $f['material'], 'qalinliq' => $f['qalinliq'], 'ad' => $f['ad'], 'yer' => $f['yer']];
+        $_SESSION['da_last'] = ['tip' => $f['tip'], 'kateqoriya' => $f['kateqoriya'], 'material' => $f['material'], 'qalinliq' => $f['qalinliq'], 'ad' => $f['ad'], 'yer' => $f['yer'], 'tekstura' => $f['tekstura']];
     } elseif ($a === 'move') {
         $d = (int)($_POST['d'] ?? 0); if ($d === 0) $d = -1;
         $_SESSION['da_flash'] = da_move($conn, $id, $d, trim((string)($_POST['qeyd'] ?? '')), $uid);
@@ -64,6 +64,7 @@ axca_layout_start('Detal və qalıq anbarı', 'detal');
 .da-g{margin-top:12px;padding:0;overflow:hidden}.da-gh{display:flex;gap:10px;align-items:center;padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e5e7eb}.da-gh h3{margin:0;font-size:16px}.da-gh .cnt{margin-left:auto;color:#64748b;font-size:13px}
 .da-q .da-gh{background:#ecfdf5}.da-kod{font-family:ui-monospace,Menlo,monospace;font-weight:700}.da-used td{opacity:.55}
 td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}td.ed input{width:100%;min-width:90px;box-sizing:border-box}
+.da-tx{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:0 6px;font-size:12px;cursor:pointer;color:#6b7280}.da-tx.on{background:#fef3c7;border-color:#f59e0b;color:#92400e;font-weight:600}
 .da-act{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}.da-act form{margin:0}.da-act .btn{padding:5px 9px;font-size:13px}
 .fgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#555}.fgrid .inp,.fgrid select,.fgrid textarea{width:100%;box-sizing:border-box}
 </style>
@@ -106,7 +107,7 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
   <?php if (!$isQ): ?><td class="ed" data-l="Detal" data-f="ad" data-i="<?= $rid ?>" data-v="<?= axca_h($r['ad']) ?>"><b><?= axca_h($r['ad']) ?></b></td>
   <td class="ed" data-l="Kateqoriya" data-f="kateqoriya" data-i="<?= $rid ?>" data-v="<?= axca_h($r['kateqoriya']) ?>" data-list="daCats"><?= axca_h($r['kateqoriya']) ?: '<span class="muted">—</span>' ?></td><?php endif; ?>
   <td class="ed" data-l="Material" data-f="material" data-i="<?= $rid ?>" data-v="<?= axca_h($r['material']) ?>" data-list="daMats"><?= axca_h($r['material']) ?></td>
-  <td class="ed" data-l="Ölçü" data-f="olcu" data-i="<?= $rid ?>" data-v="<?= axca_h(da_size($r)) ?>"><b><?= axca_h(da_size($r)) ?></b></td>
+  <td class="ed" data-l="Ölçü" data-f="olcu" data-i="<?= $rid ?>" data-v="<?= axca_h(da_size($r)) ?>"><b><?= axca_h(da_size($r)) ?></b> <button type="button" class="da-tx<?= $r['tekstura'] !== '' ? ' on' : '' ?>" data-i="<?= $rid ?>" data-g="<?= axca_h($r['tekstura']) ?>" title="<?= axca_h($r['tekstura'] !== '' ? ucfirst(da_tex_text($r)) . ' — dəyişmək üçün basın' : 'Teksturasız — tekstura istiqaməti qeyd etmək üçün basın') ?>"><?= $r['tekstura'] !== '' ? da_tex_sign($r) . ' ' . ($r['tekstura'] === 'L' ? (int)$r['uzun'] : (int)$r['en']) : '≡' ?></button></td>
   <?php if (!$isQ): ?><td class="n ed" data-l="Say" data-f="say" data-i="<?= $rid ?>" data-v="<?= $live ? (int)$r['say'] : 0 ?>"><b><?= $live ? (int)$r['say'] : 0 ?></b></td><?php endif; ?>
   <td class="ed" data-l="Yer" data-f="yer" data-i="<?= $rid ?>" data-v="<?= axca_h($r['yer']) ?>"><?= axca_h($r['yer']) ?: '<span class="muted">—</span>' ?></td>
   <td <?= $isQ ? '' : 'class="ed" data-f="qeyd" data-i="' . $rid . '" data-v="' . axca_h($r['qeyd']) . '"' ?> data-l="<?= $isQ ? 'Mənbə' : 'Qeyd' ?>"><small><?= axca_h($isQ ? $r['menbe'] : $r['qeyd']) ?></small><?= $isQ ? '<br><small class="muted">' . axca_h(substr((string)$r['created_at'], 0, 10)) . '</small>' : '' ?></td>
@@ -137,15 +138,19 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
     <label>Material / rəng<input class="inp" name="material" list="daMats" required value="<?= axca_h($last['material'] ?? '') ?>" placeholder="məs. Ağ mat Embawood"></label>
     <label>Qalınlıq, mm<input class="inp" name="qalinliq" inputmode="decimal" value="<?= axca_h($last['qalinliq'] ?? '18') ?>"></label>
     <label style="grid-column:span 2">Ölçülər: uzunluq × en × say (hər sətirdə biri)<textarea class="inp" name="olculer" rows="3" placeholder="760×280×12&#10;560×280×4" required></textarea></label>
+    <label>Tekstura (damar) istiqaməti<select class="inp" name="tekstura"><?php $lg = (string)($last['tekstura'] ?? ''); foreach (['' => 'Teksturasız (düz rəng)', '1' => '↔ 1-ci ölçü (uzunluq) boyunca', '2' => '↕ 2-ci ölçü (en) boyunca'] as $k => $lab): ?><option value="<?= $k ?>" <?= $lg === (string)$k ? 'selected' : '' ?>><?= $lab ?></option><?php endforeach; ?></select></label>
     <label>Yer (rəf, bölmə)<input class="inp" name="yer" value="<?= axca_h($last['yer'] ?? '') ?>" placeholder="məs. Sex, A-rəfi"></label>
     <label>Qeyd<input class="inp" name="qeyd"></label>
     <button class="btn" type="submit">Anbara yaz</button></form>
-  <p class="muted" style="margin:8px 0 0;font-size:13px">Kateqoriya — hazır məhsulun kodu və adı (siyahıdan seçin) və ya sərbəst ad (məs. «Ucuz rəf», «Kitab rəfi 0133»). Qalıq üçün kateqoriya və ad lazım deyil: hər sətir ayrıca Q-nömrə alır.</p></section>
+  <p class="muted" style="margin:8px 0 0;font-size:13px">Kateqoriya — hazır məhsulun kodu və adı (siyahıdan seçin) və ya sərbəst ad (məs. «Ucuz rəf», «Kitab rəfi 0133»). Qalıq üçün kateqoriya və ad lazım deyil: hər sətir ayrıca Q-nömrə alır. Teksturalı laminatda (məs. ceviz) damarın hansı ölçü boyunca getdiyini seçin: «500×600» yazıb «1-ci ölçü boyunca» seçsəniz, damar 500 mm tərəf boyuncadır. Cədvəldə ölçünün yanındakı düymə ilə dəyişmək olar (≡ → ↔ → ↕).</p></section>
 <script>
 (function(){
   const tip=document.getElementById('daTip'), sh=()=>document.querySelectorAll('.da-d').forEach(e=>e.style.display=tip.value==='qaliq'?'none':'');
   tip.addEventListener('change',sh); sh();
-  document.addEventListener('click',function(e){
+  document.addEventListener('click',async function(e){
+    const gb=e.target.closest('.da-tx');
+    if(gb){ e.stopPropagation(); const nx={'':'L','L':'W','W':''}[gb.dataset.g||'']; const fd=new FormData(); fd.append('csrf',<?= json_encode($csrf) ?>); fd.append('act','inline'); fd.append('id',gb.dataset.i); fd.append('f','tekstura'); fd.append('v',nx);
+      try{ const r=await (await fetch('detal_anbar.php',{method:'POST',body:fd,credentials:'same-origin'})).json(); if(!r.ok) alert(r.msg||'Xəta'); }catch(x){ alert('Şəbəkə xətası'); } location.reload(); return; }
     const td=e.target.closest('td.ed'); if(!td||td.querySelector('input')) return;
     const old=td.dataset.v, inp=document.createElement('input'); inp.className='inp'; inp.value=old; if(td.dataset.list) inp.setAttribute('list',td.dataset.list); if(td.dataset.f==='say') inp.inputMode='numeric';
     td.innerHTML=''; td.appendChild(inp); inp.focus(); inp.select(); let done=false;
