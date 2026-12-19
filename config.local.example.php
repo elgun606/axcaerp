@@ -30,6 +30,10 @@ return [
     // Şkaf Cızım (ölçü/eskiz tətbiqi) ilə əlaqə: uzun gizli açar (ən azı 16 simvol). Eyni açar tətbiqin Ayarlar → ERP bölməsinə yazılır.
     'SKAF_API_KEY' => '',
     // 'SKAF_APP_URL' => 'https://skaf-sex.web.app',
+    // axca.az satış saytı: eyni SKAF_API_KEY ilə sifariş göndərir (skaf_api.php?a=weborder). Telegram mesajındakı ERP linki üçün ERP-nin ünvanı:
+    // 'ERP_URL' => 'https://axcaerp.online',
+    // Sayt sifarişləri başqa Telegram söhbətinə getsin (boşdursa TG_ADMIN_CHAT_ID):
+    // 'WEB_TG_CHAT_ID' => '',
     // Fabrikin koordinatı (xəritə və məsafə üçün): Google Maps-dan sağ klik ilə götürün
     'FABRIK_LAT' => '',
     'FABRIK_LNG' => '',
