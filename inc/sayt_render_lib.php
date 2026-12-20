@@ -60,6 +60,7 @@ function sr_scene(string $g): array {
         'storage'   => ['a cosy modern living room', 'books of different sizes, decorative vases, small plants, framed photos and storage boxes'],
         'metal'     => ['a modern loft-style living room with a concrete-look wall', 'books, plants in pots, ceramic vases, candles and a few decorative objects'],
         'desk'      => ['a calm home office', 'a closed laptop, a desk lamp, books, folders, a pen holder and a small plant'],
+        'books'     => ['a cosy home library corner with a reading armchair', 'many books of different sizes and colours standing and stacked, a few small plants, ceramic vases, framed photos and bookends'],
         'bedroom'   => ['a cosy modern bedroom', 'a table lamp, a couple of books, a small plant and an alarm clock'],
         'trumo'     => ['an elegant bedroom', 'perfume bottles, a jewellery box, makeup brushes in a cup, cosmetics and a small flower vase'],
         'bath'      => ['a clean modern bathroom with tiles', 'rolled towels, soap dispensers, toiletry bottles, a small plant and woven baskets'],
