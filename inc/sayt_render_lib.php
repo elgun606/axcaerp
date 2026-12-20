@@ -26,8 +26,19 @@ function sr_ensure(mysqli $c): bool {
         yaradildi DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY k_st (k, st)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // rəng variantları (c:ldsp-sonoma) üçün qapi sütunu genişlənir — bir dəfə
+    if ($ok) { $L = d_one($c, "SELECT CHARACTER_MAXIMUM_LENGTH AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sayt_render' AND COLUMN_NAME='qapi'");
+        if ($L && (int)$L['n'] < 40) $c->query("ALTER TABLE sayt_render MODIFY qapi VARCHAR(40) NOT NULL DEFAULT ''"); }
     return $ok;
 }
+
+/** Render variantı: 'bagli' (əsas rəng, qapılar bağlı), 'aciq' (qapılar açıq), 'c:<rəng>' (başqa rəngdə, qapılar bağlı) */
+function sr_variant($v): string {
+    if ($v === true || $v === '1' || $v === 'aciq') return 'aciq';
+    if (is_string($v) && preg_match('/^c:[a-z0-9_-]{1,36}$/', $v)) return $v;
+    return 'bagli';
+}
+function sr_vlabel(string $v): string { return $v === 'aciq' ? 'Qapılar açıq' : ($v === 'bagli' ? 'Qapılar bağlı' : 'Rəng: ' . substr($v, 2)); }
 
 /** Saytın ünvanı (axca.az) */
 function sr_site(): string { return rtrim(ar_cfg('SITE_URL', 'https://axca.az'), '/'); }
@@ -85,29 +96,27 @@ function sr_prompt(array $mod, string $istek): string {
     return $p . ($istek !== '' ? ' Additional wish: ' . mb_substr($istek, 0, 400) : '');
 }
 
-/** Saytdan 3D şəkli götürür (qapılar açıq variantı varsa, onu), PNG base64 qaytarır. */
-function sr_source(string $k, bool $open): array {
-    $tries = $open ? [$k . '__open', $k] : [$k];
-    foreach ($tries as $n) {
-        $ch = curl_init(sr_site() . '/assets/thumbs/' . rawurlencode($n) . '.webp');
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 6]);
-        $r = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        if ($r === false || $code !== 200 || strlen((string)$r) < 1000) continue;
-        $im = @imagecreatefromstring((string)$r);
-        if (!$im) return [null, '', 'Serverdə webp şəkil oxunmadı (PHP GD webp dəstəyi yoxdur).'];
-        ob_start(); imagepng($im); $png = (string)ob_get_clean(); imagedestroy($im);
-        return [base64_encode($png), $n === $k ? 'bagli' : 'aciq', ''];
-    }
-    return [null, '', 'Saytda bu şablonun 3D şəkli tapılmadı.'];
+/** Saytdan variantın 3D şəklini götürür (açıq: __open, rəng: __<rəng>), PNG base64 qaytarır. */
+function sr_source(string $k, string $v): array {
+    $n = $v === 'aciq' ? $k . '__open' : ($v === 'bagli' ? $k : $k . '__' . substr($v, 2));
+    $ch = curl_init(sr_site() . '/assets/thumbs/' . rawurlencode($n) . '.webp');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 6]);
+    $r = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    if ($r === false || $code !== 200 || strlen((string)$r) < 1000) return [null, $v === 'bagli' ? 'Saytda bu şablonun 3D şəkli tapılmadı.' : 'Saytda bu variantın 3D şəkli yoxdur (' . sr_vlabel($v) . ').'];
+    $im = @imagecreatefromstring((string)$r);
+    if (!$im) return [null, 'Serverdə webp şəkil oxunmadı (PHP GD webp dəstəyi yoxdur).'];
+    ob_start(); imagepng($im); $png = (string)ob_get_clean(); imagedestroy($im);
+    return [base64_encode($png), ''];
 }
 
 /** Bir şablonu render edir və «hazır» (təsdiq gözləyir) kimi saxlayır. */
-function sr_render(mysqli $c, string $k, bool $open, string $istek, string $quality, string $model, string $who): array {
+function sr_render(mysqli $c, string $k, $variant, string $istek, string $quality, string $model, string $who): array {
+    $qapi = sr_variant($variant);
     if (!sr_ensure($c)) return ['ok' => false, 'msg' => 'Cədvəl yaradılmadı.'];
     $mod = null; foreach (sr_catalog() as $m) if (($m['k'] ?? '') === $k) { $mod = $m; break; }
     if (!$mod) foreach (sr_catalog(true) as $m) if (($m['k'] ?? '') === $k) { $mod = $m; break; }   // yeni şablon: kataloq yenilənir
     if (!$mod) return ['ok' => false, 'msg' => 'Şablon saytın kataloqunda tapılmadı.'];
-    [$b64, $qapi, $err] = sr_source($k, $open);
+    [$b64, $err] = sr_source($k, $qapi);
     if ($b64 === null) return ['ok' => false, 'msg' => $err];
     $r = ar_image('openai', $b64, sr_prompt($mod, $istek), $model, 0.7, '1024x1024', $quality);
     if (empty($r['ok'])) return ['ok' => false, 'msg' => (string)($r['msg'] ?? 'Render alınmadı.')];
@@ -142,10 +151,14 @@ function sr_set(mysqli $c, int $id, string $do): bool {
     return false;
 }
 
-/** Sayt üçün: aktiv renderlər [k => ['bagli' => yol, 'aciq' => yol]] */
+/** Sayt üçün: aktiv renderlər [k => ['bagli' => yol, 'aciq' => yol, 'c' => [rəng => yol]]] */
 function sr_active(mysqli $c): array {
     if (!sr_ensure($c)) return [];
     $out = [];
-    foreach (d_rows($c, "SELECT id, k, qapi FROM sayt_render WHERE st='aktiv' ORDER BY id") as $r) $out[(string)$r['k']][$r['qapi'] === 'bagli' ? 'bagli' : 'aciq'] = 'sayt_sekil.php?id=' . (int)$r['id'];
+    foreach (d_rows($c, "SELECT id, k, qapi FROM sayt_render WHERE st='aktiv' ORDER BY id") as $r) {
+        $v = (string)$r['qapi']; $u = 'sayt_sekil.php?id=' . (int)$r['id'];
+        if (strncmp($v, 'c:', 2) === 0) $out[(string)$r['k']]['c'][substr($v, 2)] = $u;
+        else $out[(string)$r['k']][$v === 'bagli' ? 'bagli' : 'aciq'] = $u;
+    }
     return $out;
 }

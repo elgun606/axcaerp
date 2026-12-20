@@ -14,7 +14,7 @@ declare(strict_types=1);
  *   POST ?a=variant (JSON)           -> {id, project, settings?, ad?} yeni variant | {id, do:'del'|'rename', no, ad?}
  *   GET  ?a=webcats                  -> axca.az üçün: ana səhifədə gizlədilən kateqoriyalar {gizli: [id...]}
  *   GET  ?a=webrenders               -> axca.az üçün: saytda göstərilən AI render şəkilləri {şablon: yol}
- *   POST ?a=webrender (JSON)         -> {k, open?, quality?, istek?, aktiv?} şablonun AI renderi (OpenAI), istəsə dərhal saytda
+ *   POST ?a=webrender (JSON)         -> {k, v?: bagli|aciq|c:<rəng>, open?, quality?, istek?, aktiv?} şablonun AI renderi (OpenAI), istəsə dərhal saytda
  *   GET  ?a=webcfg                   -> axca.az saytı üçün: tətbiqin qiymət ayarları (bulud «settings»)
  *   POST ?a=weborder (JSON)          -> axca.az saytından sifariş: {musteri, telefon, unvan?, qeyd?, title, qiymet, pay: nagd|kart, project} + Telegram
  *   POST ?a=webpay (JSON)            -> axca.az kart ödənişi təsdiqləndi: {id, amount, txn} ödəniş yazılır + Telegram
@@ -219,7 +219,7 @@ if ($a === 'webrender' && $method === 'POST') {
     $in = json_decode((string)file_get_contents('php://input', false, null, 0, 20000), true);
     $k = preg_replace('/[^A-Za-z0-9_]/', '', (string)(is_array($in) ? ($in['k'] ?? '') : ''));
     if ($k === '') sk_out(['ok' => false, 'msg' => 'Şablon (k) yoxdur'], 400);
-    $r = sr_render($conn, $k, !empty($in['open']), mb_substr(trim((string)($in['istek'] ?? '')), 0, 400), ($in['quality'] ?? 'high') === 'medium' ? 'medium' : 'high', '', 'Sayt (avtomatik)');
+    $r = sr_render($conn, $k, isset($in['v']) ? (string)$in['v'] : !empty($in['open']), mb_substr(trim((string)($in['istek'] ?? '')), 0, 400), ($in['quality'] ?? 'high') === 'medium' ? 'medium' : 'high', '', 'Sayt (avtomatik)');
     if (!empty($r['ok']) && !empty($in['aktiv'])) $r['aktiv'] = sr_set($conn, (int)$r['id'], 'aktiv');
     sk_out($r, !empty($r['ok']) ? 200 : 502);
 }
