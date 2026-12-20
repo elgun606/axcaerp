@@ -31,7 +31,7 @@ return [
     'SKAF_API_KEY' => '',
     // 'SKAF_APP_URL' => 'https://skaf-sex.web.app',
     // axca.az satış saytı: eyni SKAF_API_KEY ilə sifariş göndərir (skaf_api.php?a=weborder). Telegram mesajındakı ERP linki üçün ERP-nin ünvanı:
-    // 'ERP_URL' => 'https://axcaerp.online',
+    // 'ERP_URL' => 'https://axcaerp.com',
     // Sayt sifarişləri başqa Telegram söhbətinə getsin (boşdursa TG_ADMIN_CHAT_ID):
     // 'WEB_TG_CHAT_ID' => '',
     // Fabrikin koordinatı (xəritə və məsafə üçün): Google Maps-dan sağ klik ilə götürün
