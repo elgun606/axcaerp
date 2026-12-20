@@ -123,13 +123,13 @@ function sr_render(mysqli $c, string $k, bool $open, string $istek, string $qual
     return ['ok' => true, 'id' => (int)$c->insert_id];
 }
 
-/** Statusu dəyiş: aktiv (saytda göstər) / redd / sil. Bir şablonun yalnız bir aktiv şəkli olur. */
+/** Statusu dəyiş: aktiv (saytda göstər) / redd / sil. Şablonun hər qapı vəziyyəti üçün bir aktiv şəkli olur. */
 function sr_set(mysqli $c, int $id, string $do): bool {
     if (!sr_ensure($c)) return false;
-    $row = d_one($c, 'SELECT id, k, fayl FROM sayt_render WHERE id=' . $id);
+    $row = d_one($c, 'SELECT id, k, fayl, qapi FROM sayt_render WHERE id=' . $id);
     if (!$row) return false;
-    if ($do === 'aktiv') {
-        $c->query("UPDATE sayt_render SET st='kohne' WHERE st='aktiv' AND k='" . $c->real_escape_string($row['k']) . "'");
+    if ($do === 'aktiv') { // hər şablonda qapılar bağlı və açıq üçün ayrıca bir aktiv şəkil
+        $c->query("UPDATE sayt_render SET st='kohne' WHERE st='aktiv' AND k='" . $c->real_escape_string($row['k']) . "' AND qapi='" . $c->real_escape_string($row['qapi']) . "'");
         return (bool)$c->query("UPDATE sayt_render SET st='aktiv' WHERE id=$id");
     }
     if ($do === 'redd' || $do === 'gotur') return (bool)$c->query("UPDATE sayt_render SET st='" . ($do === 'redd' ? 'redd' : 'kohne') . "' WHERE id=$id");
@@ -140,10 +140,10 @@ function sr_set(mysqli $c, int $id, string $do): bool {
     return false;
 }
 
-/** Sayt üçün: aktiv renderlər [k => yol] */
+/** Sayt üçün: aktiv renderlər [k => ['bagli' => yol, 'aciq' => yol]] */
 function sr_active(mysqli $c): array {
     if (!sr_ensure($c)) return [];
     $out = [];
-    foreach (d_rows($c, "SELECT id, k FROM sayt_render WHERE st='aktiv' ORDER BY id") as $r) $out[(string)$r['k']] = 'sayt_sekil.php?id=' . (int)$r['id'];
+    foreach (d_rows($c, "SELECT id, k, qapi FROM sayt_render WHERE st='aktiv' ORDER BY id") as $r) $out[(string)$r['k']][$r['qapi'] === 'bagli' ? 'bagli' : 'aciq'] = 'sayt_sekil.php?id=' . (int)$r['id'];
     return $out;
 }
