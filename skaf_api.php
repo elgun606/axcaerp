@@ -13,6 +13,7 @@ declare(strict_types=1);
  *   GET  ?a=variant&id=&no=          -> bir variantın eskizi (tətbiqdə açmaq üçün)
  *   POST ?a=variant (JSON)           -> {id, project, settings?, ad?} yeni variant | {id, do:'del'|'rename', no, ad?}
  *   GET  ?a=webrenders               -> axca.az üçün: saytda göstərilən AI render şəkilləri {şablon: yol}
+ *   POST ?a=webrender (JSON)         -> {k, open?, quality?, istek?, aktiv?} şablonun AI renderi (OpenAI), istəsə dərhal saytda
  *   GET  ?a=webcfg                   -> axca.az saytı üçün: tətbiqin qiymət ayarları (bulud «settings»)
  *   POST ?a=weborder (JSON)          -> axca.az saytından sifariş: {musteri, telefon, unvan?, qeyd?, title, qiymet, pay: nagd|kart, project} + Telegram
  *   POST ?a=webpay (JSON)            -> axca.az kart ödənişi təsdiqləndi: {id, amount, txn} ödəniş yazılır + Telegram
@@ -209,6 +210,17 @@ require_once __DIR__ . '/inc/web_lib.php';
 if ($a === 'webcfg') sk_out(web_cfg($conn));
 if ($a === 'weborder' && $method === 'POST') { $r = web_order($conn, (string)file_get_contents('php://input', false, null, 0, SK_MAX_PROJECT + 200000)); sk_out($r, $r['ok'] ? 200 : ($r['http'] ?? 400)); }
 if ($a === 'webrenders') { require_once __DIR__ . '/inc/sayt_render_lib.php'; sk_out(['ok' => true, 'renders' => sr_active($conn)]); }
+// avtomatik render (GitHub «Sayt renderləri» işi): {k, open?, quality?: high|medium, istek?, aktiv?: saytda dərhal göstər}
+if ($a === 'webrender' && $method === 'POST') {
+    require_once __DIR__ . '/inc/sayt_render_lib.php';
+    @set_time_limit(300);
+    $in = json_decode((string)file_get_contents('php://input', false, null, 0, 20000), true);
+    $k = preg_replace('/[^A-Za-z0-9_]/', '', (string)(is_array($in) ? ($in['k'] ?? '') : ''));
+    if ($k === '') sk_out(['ok' => false, 'msg' => 'Şablon (k) yoxdur'], 400);
+    $r = sr_render($conn, $k, !empty($in['open']), mb_substr(trim((string)($in['istek'] ?? '')), 0, 400), ($in['quality'] ?? 'high') === 'medium' ? 'medium' : 'high', '', 'Sayt (avtomatik)');
+    if (!empty($r['ok']) && !empty($in['aktiv'])) $r['aktiv'] = sr_set($conn, (int)$r['id'], 'aktiv');
+    sk_out($r, !empty($r['ok']) ? 200 : 502);
+}
 if ($a === 'webpay' && $method === 'POST') { $r = web_pay($conn, (string)file_get_contents('php://input', false, null, 0, 20000)); sk_out($r, $r['ok'] ? 200 : ($r['http'] ?? 400)); }
 
 if ($a === 'variants') {

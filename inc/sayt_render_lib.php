@@ -105,6 +105,7 @@ function sr_source(string $k, bool $open): array {
 function sr_render(mysqli $c, string $k, bool $open, string $istek, string $quality, string $model, string $who): array {
     if (!sr_ensure($c)) return ['ok' => false, 'msg' => 'Cədvəl yaradılmadı.'];
     $mod = null; foreach (sr_catalog() as $m) if (($m['k'] ?? '') === $k) { $mod = $m; break; }
+    if (!$mod) foreach (sr_catalog(true) as $m) if (($m['k'] ?? '') === $k) { $mod = $m; break; }   // yeni şablon: kataloq yenilənir
     if (!$mod) return ['ok' => false, 'msg' => 'Şablon saytın kataloqunda tapılmadı.'];
     [$b64, $qapi, $err] = sr_source($k, $open);
     if ($b64 === null) return ['ok' => false, 'msg' => $err];
