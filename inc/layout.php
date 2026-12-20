@@ -28,6 +28,7 @@ function axca_menu(): array {
             ['wa',         'wa_ayar.php', 'WhatsApp mesajları', 'bi-whatsapp'],
             ['saytrender', 'sayt_render.php', 'Sayt şəkilləri (AI render)', 'bi-images'],
             ['saytsifaris', 'sayt_sifaris.php', 'Saytdan çatmayan sifarişlər', 'bi-cloud-slash'],
+            ['saytkat', 'sayt_kateqoriya.php', 'Sayt: kateqoriyalar və baxışlar', 'bi-bar-chart'],
         ],
         'İstehsalat (Sex)' => [
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],

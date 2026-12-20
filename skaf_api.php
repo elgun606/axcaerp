@@ -12,6 +12,7 @@ declare(strict_types=1);
  *   GET  ?a=variants&id=             -> eskiz variantları + müştərinin baxış linki
  *   GET  ?a=variant&id=&no=          -> bir variantın eskizi (tətbiqdə açmaq üçün)
  *   POST ?a=variant (JSON)           -> {id, project, settings?, ad?} yeni variant | {id, do:'del'|'rename', no, ad?}
+ *   GET  ?a=webcats                  -> axca.az üçün: ana səhifədə gizlədilən kateqoriyalar {gizli: [id...]}
  *   GET  ?a=webrenders               -> axca.az üçün: saytda göstərilən AI render şəkilləri {şablon: yol}
  *   POST ?a=webrender (JSON)         -> {k, open?, quality?, istek?, aktiv?} şablonun AI renderi (OpenAI), istəsə dərhal saytda
  *   GET  ?a=webcfg                   -> axca.az saytı üçün: tətbiqin qiymət ayarları (bulud «settings»)
@@ -209,6 +210,7 @@ if ($a === 'create' && $method === 'POST') {
 require_once __DIR__ . '/inc/web_lib.php';
 if ($a === 'webcfg') sk_out(web_cfg($conn));
 if ($a === 'weborder' && $method === 'POST') { $r = web_order($conn, (string)file_get_contents('php://input', false, null, 0, SK_MAX_PROJECT + 200000)); sk_out($r, $r['ok'] ? 200 : ($r['http'] ?? 400)); }
+if ($a === 'webcats') { require_once __DIR__ . '/inc/sayt_ayar_lib.php'; sk_out(['ok' => true, 'gizli' => sa_hidden_cats($conn)]); }
 if ($a === 'webrenders') { require_once __DIR__ . '/inc/sayt_render_lib.php'; sk_out(['ok' => true, 'renders' => sr_active($conn)]); }
 // avtomatik render (GitHub «Sayt renderləri» işi): {k, open?, quality?: high|medium, istek?, aktiv?: saytda dərhal göstər}
 if ($a === 'webrender' && $method === 'POST') {
