@@ -11,3 +11,4 @@ logs/*
 !logs/.gitkeep
 *.log
 error_log
+config.ai.php

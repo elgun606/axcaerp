@@ -53,7 +53,11 @@ function ar_prompt(string $b64, string $ctx, string $extra = '', string $prov = 
 /** config.local.php və ya AXCA_* mühit dəyişəni */
 function ar_cfg(string $k, string $def = ''): string {
     static $f = null;
-    if ($f === null) { $p = dirname(__DIR__) . '/config.local.php'; $t = is_file($p) ? include $p : []; $f = is_array($t) ? $t : []; }
+    if ($f === null) {
+        $f = [];
+        // config.ai.php: deploy zamanı GitHub Secrets-dən yazılır (OPENAI_API_KEY və s.); config.local.php-dəki dəyər üstündür
+        foreach (['/config.ai.php', '/config.local.php'] as $n) { $p = dirname(__DIR__) . $n; $t = is_file($p) ? include $p : []; if (is_array($t)) $f = array_merge($f, array_filter($t, fn($v) => is_string($v) && trim($v) !== '')); }
+    }
     $v = $f[$k] ?? getenv('AXCA_' . $k);
     return is_string($v) && trim($v) !== '' ? trim($v) : $def;
 }
@@ -73,7 +77,7 @@ function ar_jpeg(string $b64): array {
 }
 
 /** 3D şəkli + promptu şəkil xidmətinə göndərir, foto-real JPEG (base64) qaytarır. Açar serverdə qalır. */
-function ar_image(string $prov, string $b64, string $prompt, string $model = '', float $strength = 0.7): array {
+function ar_image(string $prov, string $b64, string $prompt, string $model = '', float $strength = 0.7, string $size = '2048x1536', string $quality = 'high'): array {
     $prov = $prov === 'stability' ? 'stability' : 'openai';
     $key = ar_cfg($prov === 'openai' ? 'OPENAI_API_KEY' : 'STABILITY_API_KEY');
     if ($key === '') return ['ok' => false, 'msg' => 'Serverdə ' . ($prov === 'openai' ? 'OPENAI_API_KEY' : 'STABILITY_API_KEY') . ' yoxdur (config.local.php).'];
@@ -83,7 +87,7 @@ function ar_image(string $prov, string $b64, string $prompt, string $model = '',
     @set_time_limit(200);
     if ($prov === 'openai') {
         $model = preg_match('/^[\w.\-]{2,60}$/', $model) ? $model : ar_cfg('OPENAI_IMAGE_MODEL', 'gpt-image-2.6-sunburst');
-        $body = json_encode(['model' => $model, 'prompt' => $prompt, 'images' => [['image_url' => 'data:' . $img[1] . ';base64,' . base64_encode($img[0])]], 'size' => '2048x1536', 'quality' => 'high', 'output_format' => 'jpeg', 'n' => 1], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        $body = json_encode(['model' => $model, 'prompt' => $prompt, 'images' => [['image_url' => 'data:' . $img[1] . ';base64,' . base64_encode($img[0])]], 'size' => preg_match('/^\d{3,4}x\d{3,4}$/', $size) ? $size : '2048x1536', 'quality' => in_array($quality, ['low', 'medium', 'high'], true) ? $quality : 'high', 'output_format' => 'jpeg', 'n' => 1], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         $ch = curl_init(rtrim(ar_cfg('OPENAI_API_BASE', 'https://api.openai.com'), '/') . '/v1/images/edits');
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 190, CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_HTTPHEADER => ['content-type: application/json', 'authorization: Bearer ' . $key]]);

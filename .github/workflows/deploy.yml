@@ -23,6 +23,8 @@ jobs:
       SSH_USER: ${{ secrets.SSH_USER }}
       SSH_KEY: ${{ secrets.SSH_KEY }}
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL || secrets.OPENAI_IMAGE_MODEL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -43,6 +45,17 @@ jobs:
           echo "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: AI açarları (config.ai.php)
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          # Sayt şəkilləri (AI render) üçün OpenAI açarı GitHub Secrets-dən serverə gedir; yoxdursa fayl yazılmır
+          if [ -n "$OPENAI_API_KEY" ]; then
+            php -r '$c = ["OPENAI_API_KEY" => getenv("OPENAI_API_KEY")]; if (getenv("OPENAI_IMAGE_MODEL")) $c["OPENAI_IMAGE_MODEL"] = getenv("OPENAI_IMAGE_MODEL"); file_put_contents("config.ai.php", "<?php\nreturn " . var_export($c, true) . ";\n");'
+            echo "config.ai.php yazıldı (OpenAI açarı var)."
+          else
+            echo "::notice::OPENAI_API_KEY secret yoxdur: Sayt şəkilləri (AI render) serverdəki config.local.php-dəki açarla işləyəcək."
+          fi
 
       - name: Upload files (tar over SSH)
         if: steps.check.outputs.ready == 'true'

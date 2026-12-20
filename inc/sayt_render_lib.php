@@ -1,0 +1,149 @@
+<?php
+declare(strict_types=1);
+/**
+ * inc/sayt_render_lib.php - axca.az satış saytının məhsul şəkilləri üçün AI interyer renderi.
+ * Admin ERP-də şablonları işarələyir -> sayt 3D şəkli (axca.az/assets/thumbs) OpenAI şəkil redaktəsinə gedir ->
+ * nəticə burada saxlanır (uploads/sayt) -> admin təsdiqləyəndə saytda kartın əsas şəkli olur.
+ * Yalnız əl ilə vurulanlar render olunur; müştərinin dəyişiklikləri render olunmur.
+ */
+require_once __DIR__ . '/ai_render_lib.php';
+require_once __DIR__ . '/dash_lib.php';
+
+const SR_DIR = __DIR__ . '/../uploads/sayt';
+
+function sr_ensure(mysqli $c): bool {
+    static $ok = null; if ($ok !== null) return $ok;
+    $ok = (bool)$c->query("CREATE TABLE IF NOT EXISTS sayt_render (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        k VARCHAR(64) NOT NULL,
+        n VARCHAR(160) NOT NULL DEFAULT '',
+        fayl VARCHAR(120) NOT NULL DEFAULT '',
+        st VARCHAR(10) NOT NULL DEFAULT 'hazir',
+        qapi VARCHAR(8) NOT NULL DEFAULT '',
+        istek VARCHAR(400) NOT NULL DEFAULT '',
+        model VARCHAR(64) NOT NULL DEFAULT '',
+        kim VARCHAR(64) NOT NULL DEFAULT '',
+        yaradildi DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY k_st (k, st)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    return $ok;
+}
+
+/** Saytın ünvanı (axca.az) */
+function sr_site(): string { return rtrim(ar_cfg('SITE_URL', 'https://axca.az'), '/'); }
+
+/** Saytdakı şablonlar (axca.az/api/katalog.php, 1 saat keş). */
+function sr_catalog(bool $fresh = false): array {
+    if (!is_dir(SR_DIR)) @mkdir(SR_DIR, 0755, true);
+    $f = SR_DIR . '/.katalog.cache';
+    $c = is_file($f) ? json_decode((string)file_get_contents($f), true) : null;
+    if ($fresh || !is_array($c) || time() - (int)($c['at'] ?? 0) > 3600) {
+        $ch = curl_init(sr_site() . '/api/katalog.php');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 6]);
+        $r = curl_exec($ch); curl_close($ch);
+        $j = json_decode((string)$r, true);
+        if (is_array($j) && !empty($j['models'])) { $c = ['at' => time(), 'models' => $j['models']]; @file_put_contents($f, json_encode($c, JSON_UNESCAPED_UNICODE), LOCK_EX); }
+    }
+    return is_array($c) ? (array)($c['models'] ?? []) : [];
+}
+
+/** Kateqoriyaya görə otaq və rəflərə qoyulacaq əşyalar */
+function sr_scene(string $g): array {
+    $m = [
+        'wardrobe'  => ['a modern bright bedroom', 'neatly folded clothes, shirts and coats on hangers, a few shoe boxes and woven storage baskets'],
+        'wardrobeM' => ['a modern bright bedroom', 'neatly folded clothes, shirts and coats on hangers, a few shoe boxes and woven storage baskets'],
+        'kupeM'     => ['a modern bright bedroom', 'neatly folded clothes, shirts and coats on hangers, a few shoe boxes and woven storage baskets'],
+        'wardroom'  => ['an elegant walk-in closet', 'hanging shirts, jackets and dresses, folded sweaters, handbags, shoes in rows and storage boxes'],
+        'kitchen'   => ['a bright modern kitchen', 'plates, glasses, glass jars with pasta and spices, cookbooks and a small herb plant'],
+        'hall'      => ['a stylish entrance hallway', 'pairs of shoes, a coat and a bag on hooks, an umbrella, a small plant and a decorative tray with keys'],
+        'living'    => ['a cosy modern living room', 'books of different sizes, decorative vases, small plants, framed photos and storage boxes'],
+        'storage'   => ['a cosy modern living room', 'books of different sizes, decorative vases, small plants, framed photos and storage boxes'],
+        'metal'     => ['a modern loft-style living room with a concrete-look wall', 'books, plants in pots, ceramic vases, candles and a few decorative objects'],
+        'desk'      => ['a calm home office', 'a closed laptop, a desk lamp, books, folders, a pen holder and a small plant'],
+        'bedroom'   => ['a cosy modern bedroom', 'a table lamp, a couple of books, a small plant and an alarm clock'],
+        'trumo'     => ['an elegant bedroom', 'perfume bottles, a jewellery box, makeup brushes in a cup, cosmetics and a small flower vase'],
+        'bath'      => ['a clean modern bathroom with tiles', 'rolled towels, soap dispensers, toiletry bottles, a small plant and woven baskets'],
+        'laundry'   => ['a bright laundry room', 'a washing machine and dryer where the cabinet has space for them, detergent bottles, folded towels and laundry baskets'],
+        'shop'      => ['a bright modern retail store', 'neatly displayed products, boxes and goods on the shelves like a real shop'],
+        'balcony'   => ['a tidy enclosed balcony', 'household items, cleaning supplies, storage boxes and a plant'],
+    ];
+    return $m[$g] ?? ['a modern bright home interior', 'books, small plants, vases and decorative storage boxes'];
+}
+
+function sr_prompt(array $mod, string $istek): string {
+    [$room, $acc] = sr_scene((string)($mod['g'] ?? ''));
+    $p = 'Turn this 3D render of a furniture product into a high-end photorealistic interior photograph for a furniture shop catalogue. '
+       . 'Product: ' . mb_substr((string)($mod['n'] ?? ''), 0, 80) . ' (' . mb_substr((string)($mod['d'] ?? ''), 0, 120) . '). '
+       . 'Keep the furniture EXACTLY as in the image: the same shape, proportions, number and position of doors, drawers, shelves, partitions, rods and handles, the same colours and wood decor. Do not add, remove, resize or move any part of the furniture. '
+       . 'Place it naturally in ' . $room . ' with matching walls, floor and skirting, like a real lived-in home. '
+       . 'Style the open shelves and visible compartments with ' . $acc . ', neatly arranged, in realistic scale, not overfilled. '
+       . 'Remove any measurement lines, labels or human silhouette. '
+       . 'Soft natural daylight from a window, realistic soft shadows, true-to-life materials and textures, interior design magazine quality, sharp focus. '
+       . 'Square composition with the whole furniture fully visible and centred.';
+    $istek = trim($istek);
+    return $p . ($istek !== '' ? ' Additional wish: ' . mb_substr($istek, 0, 400) : '');
+}
+
+/** Saytdan 3D şəkli götürür (qapılar açıq variantı varsa, onu), PNG base64 qaytarır. */
+function sr_source(string $k, bool $open): array {
+    $tries = $open ? [$k . '__open', $k] : [$k];
+    foreach ($tries as $n) {
+        $ch = curl_init(sr_site() . '/assets/thumbs/' . rawurlencode($n) . '.webp');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 6]);
+        $r = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        if ($r === false || $code !== 200 || strlen((string)$r) < 1000) continue;
+        $im = @imagecreatefromstring((string)$r);
+        if (!$im) return [null, '', 'Serverdə webp şəkil oxunmadı (PHP GD webp dəstəyi yoxdur).'];
+        ob_start(); imagepng($im); $png = (string)ob_get_clean(); imagedestroy($im);
+        return [base64_encode($png), $n === $k ? 'bagli' : 'aciq', ''];
+    }
+    return [null, '', 'Saytda bu şablonun 3D şəkli tapılmadı.'];
+}
+
+/** Bir şablonu render edir və «hazır» (təsdiq gözləyir) kimi saxlayır. */
+function sr_render(mysqli $c, string $k, bool $open, string $istek, string $quality, string $model, string $who): array {
+    if (!sr_ensure($c)) return ['ok' => false, 'msg' => 'Cədvəl yaradılmadı.'];
+    $mod = null; foreach (sr_catalog() as $m) if (($m['k'] ?? '') === $k) { $mod = $m; break; }
+    if (!$mod) return ['ok' => false, 'msg' => 'Şablon saytın kataloqunda tapılmadı.'];
+    [$b64, $qapi, $err] = sr_source($k, $open);
+    if ($b64 === null) return ['ok' => false, 'msg' => $err];
+    $r = ar_image('openai', $b64, sr_prompt($mod, $istek), $model, 0.7, '1024x1024', $quality);
+    if (empty($r['ok'])) return ['ok' => false, 'msg' => (string)($r['msg'] ?? 'Render alınmadı.')];
+    $raw = base64_decode((string)$r['image'], true);
+    $im = $raw !== false ? @imagecreatefromstring($raw) : false;
+    if (!$im) return ['ok' => false, 'msg' => 'OpenAI-dən gələn şəkil oxunmadı.'];
+    if (!is_dir(SR_DIR)) @mkdir(SR_DIR, 0755, true);
+    $fn = preg_replace('/[^A-Za-z0-9_-]/', '', $k) . '-' . date('ymdHis') . '-' . bin2hex(random_bytes(3)) . '.webp';
+    $ok = function_exists('imagewebp') ? imagewebp($im, SR_DIR . '/' . $fn, 84) : false;
+    if (!$ok) { $fn = substr($fn, 0, -5) . '.jpg'; $ok = imagejpeg($im, SR_DIR . '/' . $fn, 86); }
+    imagedestroy($im);
+    if (!$ok) return ['ok' => false, 'msg' => 'Şəkil serverdə yadda saxlanmadı (uploads/sayt yazıla bilmir).'];
+    $e = fn($s) => $c->real_escape_string((string)$s);
+    $c->query("INSERT INTO sayt_render (k, n, fayl, st, qapi, istek, model, kim) VALUES ('" . $e($k) . "', '" . $e(mb_substr((string)$mod['n'], 0, 160)) . "', '" . $e($fn) . "', 'hazir', '" . $e($qapi) . "', '" . $e(mb_substr($istek, 0, 400)) . "', '" . $e(mb_substr($model !== '' ? $model : ar_cfg('OPENAI_IMAGE_MODEL', 'default'), 0, 64)) . "', '" . $e(mb_substr($who, 0, 64)) . "')");
+    return ['ok' => true, 'id' => (int)$c->insert_id];
+}
+
+/** Statusu dəyiş: aktiv (saytda göstər) / redd / sil. Bir şablonun yalnız bir aktiv şəkli olur. */
+function sr_set(mysqli $c, int $id, string $do): bool {
+    if (!sr_ensure($c)) return false;
+    $row = d_one($c, 'SELECT id, k, fayl FROM sayt_render WHERE id=' . $id);
+    if (!$row) return false;
+    if ($do === 'aktiv') {
+        $c->query("UPDATE sayt_render SET st='kohne' WHERE st='aktiv' AND k='" . $c->real_escape_string($row['k']) . "'");
+        return (bool)$c->query("UPDATE sayt_render SET st='aktiv' WHERE id=$id");
+    }
+    if ($do === 'redd' || $do === 'gotur') return (bool)$c->query("UPDATE sayt_render SET st='" . ($do === 'redd' ? 'redd' : 'kohne') . "' WHERE id=$id");
+    if ($do === 'sil') {
+        $f = SR_DIR . '/' . basename((string)$row['fayl']); if ($row['fayl'] !== '' && is_file($f)) @unlink($f);
+        return (bool)$c->query("DELETE FROM sayt_render WHERE id=$id");
+    }
+    return false;
+}
+
+/** Sayt üçün: aktiv renderlər [k => yol] */
+function sr_active(mysqli $c): array {
+    if (!sr_ensure($c)) return [];
+    $out = [];
+    foreach (d_rows($c, "SELECT id, k FROM sayt_render WHERE st='aktiv' ORDER BY id") as $r) $out[(string)$r['k']] = 'sayt_sekil.php?id=' . (int)$r['id'];
+    return $out;
+}
