@@ -27,6 +27,7 @@ function axca_menu(): array {
             ['muqavile',   'muqavile_sablon.php', 'Müqavilə şablonu', 'bi-file-earmark-text'],
             ['wa',         'wa_ayar.php', 'WhatsApp mesajları', 'bi-whatsapp'],
             ['saytrender', 'sayt_render.php', 'Sayt şəkilləri (AI render)', 'bi-images'],
+            ['saytsifaris', 'sayt_sifaris.php', 'Saytdan çatmayan sifarişlər', 'bi-cloud-slash'],
         ],
         'İstehsalat (Sex)' => [
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
