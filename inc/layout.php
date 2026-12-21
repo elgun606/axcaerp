@@ -21,6 +21,7 @@ function axca_menu(): array {
             ['temizle',    'sistem_temizle.php', 'Başlanğıc təmizliyi', 'bi-eraser'],
             ['iepanel',    'is_emri_panel.php', 'İş əmri paneli', 'bi-speedometer2'],
             ['maya',       'maya.php', 'Maya dəyəri', 'bi-calculator'],
+            ['mayam',      'maya_mehsul.php', 'Məhsulun mayası və marja', 'bi-graph-up'],
             ['musteriler', 'musteriler.php', 'Müştərilər', 'bi-people'],
             ['mesajlar',   'mesajlar.php', 'Müştəri mesajları', 'bi-chat-dots'],
             ['sikayetler', 'sikayetler.php', 'Müştəri problemləri', 'bi-exclamation-triangle'],

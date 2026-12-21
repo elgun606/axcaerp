@@ -36,6 +36,8 @@ function web_cfg(mysqli $c): array {
     if (!skc_ensure($c)) return ['ok' => false, 'msg' => 'Bulud cədvəli yoxdur', 'http' => 500];
     $r = d_one($c, "SELECT data, updated FROM skaf_bulud WHERE doc='settings' AND deleted=0");
     $data = $r && $r['data'] !== null ? json_decode((string)$r['data'], true) : null;
+    // «Saytda qiymət = maya + marja» (Maya: məhsullar səhifəsi): saytın qiymət ayarlarına əlavə olunur
+    if (is_array($data)) { require_once __DIR__ . '/maya_mehsul_lib.php'; $mw = mm_web($c); if ($mw) { $data['web'] = (is_array($data['web'] ?? null) ? $data['web'] : []); $data['web']['maya'] = $mw; } }
     return ['ok' => true, 'settings' => is_array($data) ? $data : null, 'updated' => $r ? (int)$r['updated'] : 0];
 }
 
