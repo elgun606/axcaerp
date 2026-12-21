@@ -22,7 +22,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($do === 'render') {
         @set_time_limit(240); ignore_user_abort(true);
         $k = preg_replace('/[^A-Za-z0-9_-]/', '', (string)($_POST['k'] ?? ''));
-        $r = sr_render($conn, $k, sr_variant((string)($_POST['v'] ?? (($_POST['open'] ?? '1') === '1' ? 'aciq' : 'bagli'))), (string)($_POST['istek'] ?? ''), (string)($_POST['q'] ?? 'high'), trim((string)($_POST['model'] ?? '')), $who);
+        $r = sr_render($conn, $k, sr_variant((string)($_POST['v'] ?? (($_POST['open'] ?? '1') === '1' ? 'aciq' : 'bagli'))), (string)($_POST['istek'] ?? ''), (string)($_POST['q'] ?? 'max'), trim((string)($_POST['model'] ?? '')), $who);
         header('Content-Type: application/json; charset=utf-8'); echo json_encode($r, JSON_UNESCAPED_UNICODE); exit;
     }
     if (in_array($do, ['aktiv', 'redd', 'gotur', 'sil'], true)) sr_set($conn, (int)($_POST['id'] ?? 0), $do);
@@ -149,7 +149,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 <div class="sr-run" id="srRun">
   <b id="srN">0 seçilib</b>
   <label>Şəkillər <select id="srDoor"><option value="yox">Çatışmayanlar (6-ya tamamla)</option><option value="studio">Yalnız təmiz fon (kartın əsas şəkli)</option><option value="hamisi">Hamısı yenidən (6: təmiz fon, bağlı, açıq, 3 rəng)</option><option value="aciq">Yalnız açıq qapı</option><option value="bagli">Yalnız bağlı qapı</option><option value="reng">Yalnız rənglər (3)</option></select></label>
-  <label>Keyfiyyət <select id="srQ"><option value="high">Yüksək</option><option value="medium">Orta</option></select></label>
+  <label>Keyfiyyət <select id="srQ" title="Ən yüksək: mebelin detalları orijinala daha dəqiq və səliqəli çıxır (hər şəkil bir az baha)"><option value="max">Ən yüksək (dəqiq detallar)</option><option value="high">Yüksək</option><option value="medium">Orta</option></select></label>
   <input type="text" id="srIstek" maxlength="400" placeholder="Əlavə istək (məs: tünd parket, boz divar)" style="min-width:220px;flex:1">
   <input type="text" id="srModel" maxlength="60" value="<?= axca_h($defModel) ?>" placeholder="Model (boş: standart)" style="width:170px" title="OpenAI şəkil modeli">
   <button class="btn" type="button" id="srGo" disabled><i class="bi bi-magic"></i> Render et</button>

@@ -134,8 +134,8 @@ function sr_render(mysqli $c, string $k, $variant, string $istek, string $qualit
     if (!$im) return ['ok' => false, 'msg' => 'OpenAI-dən gələn şəkil oxunmadı.'];
     if (!is_dir(SR_DIR)) @mkdir(SR_DIR, 0755, true);
     $fn = preg_replace('/[^A-Za-z0-9_-]/', '', $k) . '-' . date('ymdHis') . '-' . bin2hex(random_bytes(3)) . '.webp';
-    $ok = function_exists('imagewebp') ? imagewebp($im, SR_DIR . '/' . $fn, 84) : false;
-    if (!$ok) { $fn = substr($fn, 0, -5) . '.jpg'; $ok = imagejpeg($im, SR_DIR . '/' . $fn, 86); }
+    $ok = function_exists('imagewebp') ? imagewebp($im, SR_DIR . '/' . $fn, 92) : false;
+    if (!$ok) { $fn = substr($fn, 0, -5) . '.jpg'; $ok = imagejpeg($im, SR_DIR . '/' . $fn, 92); }
     imagedestroy($im);
     if (!$ok) return ['ok' => false, 'msg' => 'Şəkil serverdə yadda saxlanmadı (uploads/sayt yazıla bilmir).'];
     $e = fn($s) => $c->real_escape_string((string)$s);

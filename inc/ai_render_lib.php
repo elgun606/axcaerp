@@ -87,12 +87,22 @@ function ar_image(string $prov, string $b64, string $prompt, string $model = '',
     @set_time_limit(200);
     if ($prov === 'openai') {
         $model = preg_match('/^[\w.\-]{2,60}$/', $model) ? $model : ar_cfg('OPENAI_IMAGE_MODEL', 'gpt-image-2.6-sunburst');
-        $body = json_encode(['model' => $model, 'prompt' => $prompt, 'images' => [['image_url' => 'data:' . $img[1] . ';base64,' . base64_encode($img[0])]], 'size' => preg_match('/^\d{3,4}x\d{3,4}$/', $size) ? $size : '2048x1536', 'quality' => in_array($quality, ['low', 'medium', 'high'], true) ? $quality : 'high', 'output_format' => 'jpeg', 'n' => 1], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-        $ch = curl_init(rtrim(ar_cfg('OPENAI_API_BASE', 'https://api.openai.com'), '/') . '/v1/images/edits');
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 190, CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_HTTPHEADER => ['content-type: application/json', 'authorization: Bearer ' . $key]]);
-        $r = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        $j = json_decode((string)$r, true);
+        // 'max': ən yüksək keyfiyyət + input_fidelity=high (mebelin detalları — qapı, tutacaq, rəf kənarları — orijinala daha dəqiq, kənarlar səliqəli; bir az baha)
+        $fid = $quality === 'max'; $q = $fid ? 'high' : (in_array($quality, ['low', 'medium', 'high'], true) ? $quality : 'high');
+        $req = ['model' => $model, 'prompt' => $prompt, 'images' => [['image_url' => 'data:' . $img[1] . ';base64,' . base64_encode($img[0])]], 'size' => preg_match('/^\d{3,4}x\d{3,4}$/', $size) ? $size : '2048x1536', 'quality' => $q, 'output_format' => 'jpeg', 'output_compression' => 100, 'n' => 1];
+        if ($fid) $req['input_fidelity'] = 'high';
+        $send = function (array $req) use ($key) {
+            $ch = curl_init(rtrim(ar_cfg('OPENAI_API_BASE', 'https://api.openai.com'), '/') . '/v1/images/edits');
+            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($req, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 190, CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_HTTPHEADER => ['content-type: application/json', 'authorization: Bearer ' . $key]]);
+            $r = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+            return [$r, $code, json_decode((string)$r, true)];
+        };
+        [$r, $code, $j] = $send($req);
+        // model bu sahələri tanımırsa (köhnə/başqa model) — onlarsız yenidən
+        if ($code === 400 && is_array($j) && preg_match('/input_fidelity|output_compression/i', (string)($j['error']['message'] ?? '') . ' ' . (string)($j['error']['param'] ?? ''))) {
+            unset($req['input_fidelity'], $req['output_compression']); [$r, $code, $j] = $send($req);
+        }
         if ($r === false || $code < 200 || $code >= 300) return ['ok' => false, 'msg' => 'OpenAI: ' . (is_array($j) && !empty($j['error']['message']) ? mb_substr((string)$j['error']['message'], 0, 200) : 'cavab yoxdur (HTTP ' . $code . ')')];
         $out = (string)($j['data'][0]['b64_json'] ?? '');
         return $out !== '' ? ['ok' => true, 'image' => $out, 'mime' => 'image/jpeg'] : ['ok' => false, 'msg' => 'OpenAI şəkil qaytarmadı.'];
