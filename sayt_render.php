@@ -94,7 +94,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 <?php if (empty($info['openai'])): ?>
 <div class="sr-key no"><b>OpenAI açarı serverdə yoxdur.</b> GitHub-da <b>elgun606/axcaerp</b> → Settings → Secrets and variables → Actions → <b>OPENAI_API_KEY</b> əlavə edin (axca.az-dakı ilə eyni açar), sonra Actions-da «Deploy to hosting» işini yenidən işlədin. Açarı çata yazmayın, yalnız GitHub Secrets-ə daxil edin.</div>
 <?php else: ?>
-<div class="sr-key yes"><i class="bi bi-check-circle"></i> OpenAI açarı serverdədir. Bir render təxminən $0.07 (yüksək keyfiyyət), OpenAI hesabınızdan çıxılır. Hər şablon üçün 5 şəkil: qapılar bağlı, açıq və 3 başqa rəngdə — saytda kartın qalereyasında göstərilir.</div>
+<div class="sr-key yes"><i class="bi bi-check-circle"></i> OpenAI açarı serverdədir. Bir render təxminən $0.07 (yüksək keyfiyyət), OpenAI hesabınızdan çıxılır. Hər şablon üçün 6 şəkil: <b>təmiz fon</b> (yalnız mebel, otaqsız — kursor kartda olmayanda görünən əsas şəkil), qapılar bağlı (kursorla üstünə gələndə), açıq və 3 başqa rəngdə.</div>
 <?php endif; ?>
 <?php if (!$models): ?><div class="sr-key no">Saytın kataloqu oxunmadı (<?= axca_h($site) ?>/api/katalog.php). <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= axca_h($csrf) ?>"><input type="hidden" name="do" value="katalog"><button class="btn ghost" type="submit">Yenidən yoxla</button></form></div><?php endif; ?>
 
@@ -112,9 +112,9 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 <div class="sr-grid">
 <?php foreach ($list as $m): $k = $m['k']; $rs = $by[$k] ?? []; $slot = [];
   // 5 şəkil: qapılar bağlı, açıq və 3 başqa rəng (saytdakı 3D rəng variantlarından)
-  $VAR = ['bagli' => 'Bağlı']; if (!empty($m['open'])) $VAR['aciq'] = 'Açıq';
+  $VAR = ['studio' => 'Təmiz fon', 'bagli' => 'Bağlı']; if (!empty($m['open'])) $VAR['aciq'] = 'Açıq';
   foreach (array_slice((array)($m['cols'] ?? []), 0, 3) as $cl) $VAR['c:' . $cl['id']] = (string)$cl['n'];
-  $vOf = fn($r) => strncmp((string)$r['qapi'], 'c:', 2) === 0 ? (string)$r['qapi'] : ($r['qapi'] === 'bagli' ? 'bagli' : 'aciq');
+  $vOf = fn($r) => strncmp((string)$r['qapi'], 'c:', 2) === 0 ? (string)$r['qapi'] : (in_array($r['qapi'], ['bagli', 'studio'], true) ? (string)$r['qapi'] : 'aciq');
   foreach ($VAR as $qp => $_) { $pick = null; foreach ($rs as $r) if ($vOf($r) === $qp && $r['st'] === 'hazir') { $pick = $r; break; }
     if (!$pick) foreach ($rs as $r) if ($vOf($r) === $qp && $r['st'] === 'aktiv') { $pick = $r; break; }
     $slot[$qp] = $pick; }
@@ -148,7 +148,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 
 <div class="sr-run" id="srRun">
   <b id="srN">0 seçilib</b>
-  <label>Şəkillər <select id="srDoor"><option value="yox">Çatışmayanlar (5-ə tamamla)</option><option value="hamisi">Hamısı yenidən (5: bağlı, açıq, 3 rəng)</option><option value="aciq">Yalnız açıq qapı</option><option value="bagli">Yalnız bağlı qapı</option><option value="reng">Yalnız rənglər (3)</option></select></label>
+  <label>Şəkillər <select id="srDoor"><option value="yox">Çatışmayanlar (6-ya tamamla)</option><option value="studio">Yalnız təmiz fon (kartın əsas şəkli)</option><option value="hamisi">Hamısı yenidən (6: təmiz fon, bağlı, açıq, 3 rəng)</option><option value="aciq">Yalnız açıq qapı</option><option value="bagli">Yalnız bağlı qapı</option><option value="reng">Yalnız rənglər (3)</option></select></label>
   <label>Keyfiyyət <select id="srQ"><option value="high">Yüksək</option><option value="medium">Orta</option></select></label>
   <input type="text" id="srIstek" maxlength="400" placeholder="Əlavə istək (məs: tünd parket, boz divar)" style="min-width:220px;flex:1">
   <input type="text" id="srModel" maxlength="60" value="<?= axca_h($defModel) ?>" placeholder="Model (boş: standart)" style="width:170px" title="OpenAI şəkil modeli">
@@ -168,7 +168,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
     const q = document.getElementById('srQ').value, dr = document.getElementById('srDoor').value;
     const pickV = c => { const card = c.closest('.sr-c'), V = JSON.parse(card.dataset.v || '["bagli"]'), H = JSON.parse(card.dataset.have || '[]');
       return dr === 'yox' ? V.filter(v => !H.includes(v)) : dr === 'hamisi' ? V : dr === 'reng' ? V.filter(v => v.startsWith('c:')) : V.filter(v => v === dr); };
-    const vName = v => v === 'aciq' ? 'qapılar açıq' : v === 'bagli' ? 'qapılar bağlı' : 'rəng ' + v.slice(2);
+    const vName = v => v === 'aciq' ? 'qapılar açıq' : v === 'bagli' ? 'qapılar bağlı' : v === 'studio' ? 'təmiz fon' : 'rəng ' + v.slice(2);
     const jobs = list.flatMap(c => pickV(c).map(v => [c, v]));
     if (!jobs.length) { alert('Seçilən şablonlarda bu növ çatışmayan şəkil yoxdur.'); return; }
     if (!confirm(jobs.length + ' render olunsun? (' + list.length + ' şablon) Bu, OpenAI hesabınızdan ödənişlidir (təxminən $' + (jobs.length * (q === 'high' ? 0.07 : 0.03)).toFixed(2) + ').')) return;
