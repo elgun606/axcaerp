@@ -128,8 +128,18 @@ function run(m, N) {
   try { D = E.cadTplDims(k, S) || { edit: {}, val: {} }; base = make(k, {}); b0 = E.build(base, S); }
   catch (e) { return { k, at: Date.now() / 1000 | 0, n: 1, ms: Date.now() - t0, iss: [{ lvl: 'er', msg: 'Şablon ümumiyyətlə qurulmur: ' + String(e && e.message || e).slice(0, 160), n: 1, ex: 'şablonun öz halı' }] }; }
   const s0 = sizeOf(b0), val = {}; ['W', 'H', 'D'].forEach(a => { val[a] = D.val[a] || s0[a]; });
-  const lim = a => [Math.max(LIM[a][0], Math.round(val[a] * 0.4 / 10) * 10), Math.min(LIM[a][1], Math.max(val[a] * 2, val[a] + 600))];
+  const lim0 = a => [Math.max(LIM[a][0], Math.round(val[a] * 0.4 / 10) * 10), Math.min(LIM[a][1], Math.max(val[a] * 2, val[a] + 600))];
   const ax = ['W', 'H', 'D'].filter(a => D.edit[a]);
+  // saytdakı kimi: sürgü şablonun çata bilmədiyi ölçüyə qədər getmir (shop.js capFit ilə eyni qayda)
+  const LM = {}; ax.forEach(a => { const [mn, mx] = lim0(a), of = Math.abs(s0[a] - val[a]) <= 100 ? s0[a] - val[a] : 0;
+    const real = v => { try { const s = sizeOf(E.build(make(k, { [a]: v - of }), S))[a]; return isFinite(s) ? s : NaN; } catch (e) { return NaN; } };
+    const stuck = (v, w) => { const s = real(v); if (!isFinite(s) || Math.abs(s - v) <= 20) return null; const t = real(w), u = real(v + (w - v) / 3);
+      return isFinite(t) && isFinite(u) && (Math.abs(s - t) < 30 || Math.abs(s - u) < 3) ? s : null; };
+    let a0 = mn, a1 = mx; const hi = stuck(mx, mx - 300), lo = stuck(mn, mn + 300);
+    if (hi != null && hi > mn + 50 && hi < mx) a1 = Math.floor(hi / 10) * 10;
+    if (lo != null && lo < a1 - 50 && lo > mn) a0 = Math.ceil(lo / 10) * 10;
+    LM[a] = [a0 - (a0 !== mn ? of : 0), a1 - (a1 !== mx ? of : 0)]; });
+  const lim = a => LM[a] || lim0(a);
   let opts = []; try { opts = E.tplOpts ? E.tplOpts(base) : []; } catch (e) { opts = []; }
   const optVals = []; opts.forEach(q => { const vs = q.ty === 'seg' ? (q.o || []).map(x => Array.isArray(x) ? x[0] : (x && x.v != null ? x.v : x)) : q.ty === 'tog' ? [0, 1] : q.ty === 'rng' ? [q.min, q.max, Math.round((q.min + q.max) / 2)] : [];
     vs.forEach(v => optVals.push([q.id, v, (q.grp ? q.grp + ' — ' : '') + q.n, String(v)])); });
@@ -138,7 +148,9 @@ function run(m, N) {
   ax.forEach(a => { const [mn, mx] = lim(a); [mn, mx, Math.round((mn + mx) / 20) * 10, val[a]].forEach(v => V.push({ [a]: v })); });
   (m.cols || []).forEach(c => V.push({ col: c.id }));
   optVals.forEach(([id, v, n, vs]) => V.push({ opt: [id, v], optN: n, optV: vs }));
-  while (V.length < N) { const o = {}; ax.forEach(a => { const [mn, mx] = lim(a); if (Math.random() < 0.8) o[a] = rnd(mn, mx, 10); });
+  while (V.length < N) { const o = {};
+    if (ax.length && Math.random() < 0.3) { const a = ax[Math.floor(Math.random() * ax.length)], [mn, mx] = lim(a); o[a] = rnd(mn, mx, 10); V.push(o); continue; }   // tək ölçü: ölçü uyğunluğu üçün
+    ax.forEach(a => { const [mn, mx] = lim(a); if (Math.random() < 0.8) o[a] = rnd(mn, mx, 10); });
     if (m.cols && m.cols.length && Math.random() < 0.5) o.col = m.cols[Math.floor(Math.random() * m.cols.length)].id;
     if (optVals.length && Math.random() < 0.5) { const q = optVals[Math.floor(Math.random() * optVals.length)]; o.opt = [q[0], q[1]]; o.optN = q[2]; o.optV = q[3]; }
     V.push(o); }
@@ -155,7 +167,8 @@ function run(m, N) {
     try { const prj = { cabinets: [t] }, cut = E.cutList(prj, S), cs = E.costing(prj, S, cut, E.nestAll(cut, S)), p = cs ? +cs.final : NaN;
       if (!isFinite(p) || p <= 0) add('er', 'Qiymət hesablanmır (0 və ya boş)', o); else { pmin = Math.min(pmin, p); pmax = Math.max(pmax, p); }
     } catch (e) { add('er', 'Kəsim/qiymət xətası: ' + String(e && e.message || e).slice(0, 140), o); }
-    const sz = sizeOf(b); ['W', 'H', 'D'].forEach(a => { if (D.edit[a]) off[a].push([sz[a] - (o[a] || val[a]), o]); });
+    // yalnız həmin ölçü dəyişdirilən formalar: başqa ölçü dəyişəndə (künc rəfi: dərinlik eni də dəyişir) sayt göstərişi özü yeniləyir
+    const sz = sizeOf(b), dk = ['W', 'H', 'D'].filter(a => o[a]); ['W', 'H', 'D'].forEach(a => { if (D.edit[a] && !o.col && !o.opt && (!dk.length || (dk.length === 1 && dk[0] === a))) off[a].push([sz[a] - (o[a] || val[a]), o]); });
     try { (E.logicIssues(t, b, S) || []).forEach(x => { if (x.lvl === 'err' || x.lvl === 'error') add('wa', 'Mühərrik xəbərdarlığı: ' + String(x.msg).slice(0, 140), o, 'lg:' + String(x.msg).replace(/\\d+(\\.\\d+)?/g, '#').slice(0, 120)); }); } catch (e) { /* yox */ }
   }
   // ekrandakı ölçü ilə 3D-nin uyğunluğu: fərq sabit qalmalıdır (sayt onu nəzərə alır); dəyişirsə, slayder başqa, 3D başqa göstərir
