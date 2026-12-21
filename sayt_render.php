@@ -19,6 +19,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         header('Location: sayt_render.php?m=csrf'); exit;
     }
     $do = (string)($_POST['do'] ?? '');
+    // sayt keşi dərhal yenilənsin (10 dəqiqə gözləmədən)
+    $ping = function () { $ch = curl_init(sr_site() . '/api/renders.php?yenile=1'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4]); curl_exec($ch); curl_close($ch); };
     if ($do === 'render') {
         @set_time_limit(240); ignore_user_abort(true);
         $k = preg_replace('/[^A-Za-z0-9_-]/', '', (string)($_POST['k'] ?? ''));
@@ -34,10 +36,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $o = $cl(json_decode((string)($_POST['o'] ?? '[]'), true)); $h = $cl(json_decode((string)($_POST['h'] ?? '[]'), true));
         $all = (array)sa_get($conn, 'sekil', []);
         if ($k !== '') { if ($o || $h) $all[$k] = ['o' => array_slice($o, 0, 12), 'h' => array_slice($h, 0, 12)]; else unset($all[$k]); }
-        $ok = $k !== '' && sa_set($conn, 'sekil', $all);
+        $ok = $k !== '' && sa_set($conn, 'sekil', $all); if ($ok) $ping();
         header('Content-Type: application/json; charset=utf-8'); echo json_encode(['ok' => $ok, 'msg' => $ok ? '' : 'Yadda saxlanmadı'], JSON_UNESCAPED_UNICODE); exit;
     }
-    if (in_array($do, ['aktiv', 'redd', 'gotur', 'sil'], true)) sr_set($conn, (int)($_POST['id'] ?? 0), $do);
+    if (in_array($do, ['aktiv', 'redd', 'gotur', 'sil'], true)) { sr_set($conn, (int)($_POST['id'] ?? 0), $do); $ping(); }
     if ($do === 'katalog') sr_catalog(true);
     $back = 'sayt_render.php' . (!empty($_POST['back']) && preg_match('/^[\w=&%.\-]*$/', (string)$_POST['back']) ? '?' . $_POST['back'] : '');
     header('Location: ' . $back . (!empty($_POST['k']) ? '#k-' . rawurlencode((string)$_POST['k']) : '')); exit;

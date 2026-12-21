@@ -222,7 +222,7 @@ if ($a === 'webrender' && $method === 'POST') {
     $k = preg_replace('/[^A-Za-z0-9_]/', '', (string)(is_array($in) ? ($in['k'] ?? '') : ''));
     if ($k === '') sk_out(['ok' => false, 'msg' => 'Şablon (k) yoxdur'], 400);
     $r = sr_render($conn, $k, isset($in['v']) ? (string)$in['v'] : !empty($in['open']), mb_substr(trim((string)($in['istek'] ?? '')), 0, 400), ($in['quality'] ?? 'high') === 'medium' ? 'medium' : 'high', '', 'Sayt (avtomatik)');
-    if (!empty($r['ok']) && !empty($in['aktiv'])) $r['aktiv'] = sr_set($conn, (int)$r['id'], 'aktiv');
+    if (!empty($r['ok']) && !empty($in['aktiv'])) { $r['aktiv'] = sr_set($conn, (int)$r['id'], 'aktiv'); $ch = curl_init(sr_site() . '/api/renders.php?yenile=1'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4]); curl_exec($ch); curl_close($ch); }   // sayt keşi dərhal yenilənsin
     sk_out($r, !empty($r['ok']) ? 200 : 502);
 }
 if ($a === 'webpay' && $method === 'POST') { $r = web_pay($conn, (string)file_get_contents('php://input', false, null, 0, 20000)); sk_out($r, $r['ok'] ? 200 : ($r['http'] ?? 400)); }
