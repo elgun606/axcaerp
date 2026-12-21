@@ -59,6 +59,7 @@ axca_layout_start('Sayt: kateqoriyalar və baxışlar', 'saytkat');
 </style>
 <h1 style="margin:0">Sayt: kateqoriyalar və baxışlar</h1>
 <div class="muted" style="margin:6px 0 12px;font-size:14px">axca.az ana səhifəsində hansı kateqoriyaların görünəcəyini seçin (gizlədilən kateqoriyanın öz səhifəsi linklə açılır). Aşağıda məhsul səhifələrinə neçə dəfə girildiyi göstərilir: <b>Giriş</b> — bir nəfər 3 saat ərzində neçə dəfə açsa da 1 sayılır, 3 saatdan sonra yenə açsa +1; <b>Baxış</b> — hər açılış və yeniləmə ayrıca sayılır. Kateqoriya səhifəsində ən çox girilən modellər öndə göstərilir.</div>
+<a class="btn" href="sayt_stat.php" style="margin:0 0 12px"><i class="bi bi-graph-up-arrow"></i> Ziyarətçi statistikası: gəlişlər, mənbələr, cihazlar, istilik xəritəsi</a>
 <?php if ($flash): ?><div class="card" style="margin-bottom:12px"><b class="<?= $flash[0] ? 'msg-ok' : 'msg-err' ?>"><?= axca_h($flash[1]) ?></b></div><?php endif; ?>
 
 <?php if ($list !== null): ?>

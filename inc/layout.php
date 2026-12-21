@@ -30,6 +30,7 @@ function axca_menu(): array {
             ['saytsecim', 'sayt_secim.php', 'Sayt: dizayn seçimləri', 'bi-sliders'],
             ['saytsifaris', 'sayt_sifaris.php', 'Saytdan çatmayan sifarişlər', 'bi-cloud-slash'],
             ['saytkat', 'sayt_kateqoriya.php', 'Sayt: kateqoriyalar və baxışlar', 'bi-bar-chart'],
+            ['saytstat', 'sayt_stat.php', 'Sayt: ziyarətçi statistikası', 'bi-graph-up-arrow'],
         ],
         'İstehsalat (Sex)' => [
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
