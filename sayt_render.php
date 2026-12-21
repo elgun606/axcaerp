@@ -88,6 +88,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 .sr-c .gn{font-size:12px;color:#64748b;margin:-4px 0 8px 28px}
 .sr-pics{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .sr-pics figure.none{flex-direction:column}.sr-pics figure.none img{position:absolute;inset:0}
+.sr-slot{min-width:0;position:relative;container-type:inline-size}.sr-vk{position:absolute;right:6px;top:calc(100cqw - 30px);z-index:3;display:flex;gap:4px;align-items:center;background:rgba(255,255,255,.92);border:1px solid #d6dbe3;border-radius:7px;padding:2px 7px 2px 5px;font-size:11.5px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}.sr-vk input{width:15px;height:15px;margin:0}.sr-vk:has(input:checked){background:#2563eb;border-color:#2563eb;color:#fff}.sr-slot:has(.sr-vk input:checked) figure{outline:3px solid #2563eb;outline-offset:-3px;border-radius:10px}.sr-pics figure.none,.sr-pics figure.none img{cursor:pointer}
 .sr-slot{min-width:0}.sr-slot .sr-act{margin-top:5px;gap:4px}.sr-slot .sr-act .btn{padding:4px 7px;font-size:12px}
 .sr-pics figure{margin:0;position:relative;aspect-ratio:1/1;background:#f1efe9;border-radius:8px;overflow:hidden}
 .sr-pics img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
@@ -157,6 +158,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
       <div class="sr-slot"><figure><img loading="lazy" src="<?= axca_h($site . '/assets/thumbs/' . rawurlencode($k) . '.webp') ?>" alt=""><figcaption>3D (indiki)</figcaption></figure></div>
       <?php foreach ($VAR as $qp => $ql): $show = $slot[$qp]; ?>
       <div class="sr-slot">
+        <label class="sr-vk" title="Bu şəkli render et (yalnız işarələnənlər)"><input type="checkbox" data-v="<?= axca_h($qp) ?>"><span>Render</span></label>
         <?php if ($show): ?>
         <figure><img loading="lazy" src="sayt_sekil.php?id=<?= (int)$show['id'] ?>" alt=""><figcaption class="<?= $show['st'] === 'aktiv' ? 'ok' : 'wait' ?>"><?= $ql ?> · <?= $show['st'] === 'aktiv' ? 'Saytda' : 'Gözləyir' ?></figcaption></figure>
         <div class="sr-act"><?php
@@ -191,6 +193,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 
 <div class="sr-run" id="srRun">
   <b id="srN">0 seçilib</b>
+  <span class="muted" style="font-size:12px" title="Kartda şəklin küncündəki «Render» qutusu ilə yalnız lazım olan şəkilləri seçin — onda aşağıdakı «Şəkillər» seçimi həmin kart üçün nəzərə alınmır">Kartda «Render» ☐ — yalnız seçilən şəkillər</span>
   <label>Şəkillər <select id="srDoor"><option value="yox">Çatışmayanlar (6-ya tamamla)</option><option value="studio">Yalnız təmiz fon (kartın əsas şəkli)</option><option value="hamisi">Hamısı yenidən (6: təmiz fon, bağlı, açıq, 3 rəng)</option><option value="aciq">Yalnız açıq qapı</option><option value="bagli">Yalnız bağlı qapı</option><option value="reng">Yalnız rənglər (3)</option></select></label>
   <label>Keyfiyyət <select id="srQ" title="Yuxarıdakılar daha səliqəli və baha">
     <option value="fast">1 · Sürətli (qaralama)</option>
@@ -210,7 +213,11 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
   const cks = [...document.querySelectorAll('.sr-ck')], go = document.getElementById('srGo'), nEl = document.getElementById('srN');
   const sel = () => cks.filter(c => c.checked);
   const upd = () => { const n = sel().length; nEl.textContent = n + ' seçilib' + (n > MAX ? ' (ən çox ' + MAX + ')' : ''); go.disabled = !n || n > MAX; cks.forEach(c => c.closest('.sr-c').classList.toggle('sel', c.checked)); };
-  cks.forEach(c => c.addEventListener('change', upd));
+  cks.forEach(c => c.addEventListener('change', () => { if (!c.checked) c.closest('.sr-c').querySelectorAll('.sr-vk input').forEach(x => { x.checked = false; }); upd(); }));
+  // kartda ayrı-ayrı şəkillər: işarələnəndə kart özü seçilir və yalnız onlar render olunur; boş şəklə toxunmaq da işarələyir
+  const vkSync = card => { const c = card.querySelector('.sr-ck'), n = card.querySelectorAll('.sr-vk input:checked').length; if (n) c.checked = true; upd(); };
+  document.addEventListener('change', e => { const x = e.target.closest('.sr-vk input'); if (x) vkSync(x.closest('.sr-c')); });
+  document.addEventListener('click', e => { const f = e.target.closest('.sr-pics figure.none'); if (!f) return; const x = f.closest('.sr-slot').querySelector('.sr-vk input'); if (x) { x.checked = !x.checked; vkSync(x.closest('.sr-c')); } });
   // rejimlər: q — OpenAI keyfiyyəti (max = high + input_fidelity), sz — çıxış ölçüsü, hd — 3D mənbə brauzerdə böyük çəkilir (saytın 640 px şəkli əvəzinə)
   const MODES = {
     fast: { n: 'Sürətli', q: 'medium', sz: '1024x1024', usd: 0.03 },
@@ -259,7 +266,8 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
   go.addEventListener('click', async () => {
     const list = sel(); if (!list.length) return;
     const q = document.getElementById('srQ').value, dr = document.getElementById('srDoor').value;
-    const pickV = c => { const card = c.closest('.sr-c'), V = JSON.parse(card.dataset.v || '["bagli"]'), H = JSON.parse(card.dataset.have || '[]');
+    const pickV = c => { const card = c.closest('.sr-c'), V = JSON.parse(card.dataset.v || '["bagli"]'), H = JSON.parse(card.dataset.have || '[]'), P = [...card.querySelectorAll('.sr-vk input:checked')].map(x => x.dataset.v).filter(v => V.includes(v));
+      if (P.length) return P;   // kartda işarələnən şəkillər — aşağıdakı «Şəkillər» seçimindən üstündür
       return dr === 'yox' ? V.filter(v => !H.includes(v)) : dr === 'hamisi' ? V : dr === 'reng' ? V.filter(v => v.startsWith('c:')) : V.filter(v => v === dr); };
     const vName = v => v === 'aciq' ? 'qapılar açıq' : v === 'bagli' ? 'qapılar bağlı' : v === 'studio' ? 'təmiz fon' : 'rəng ' + v.slice(2);
     const jobs = list.flatMap(c => pickV(c).map(v => [c, v]));
@@ -278,7 +286,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
         if (M.hd) { st.textContent = '3D çəkilir (' + M.px + ' px): ' + vName(o) + '…'; fd.append('src', await hdShot(c.value, o, M.px)); st.textContent = 'Render olunur: ' + vName(o) + '… (1–3 dəqiqə)'; }
         const r = await fetch('sayt_render.php', { method: 'POST', body: fd, credentials: 'same-origin' });
         const j = await r.json().catch(() => ({ ok: false, msg: 'Server cavabı oxunmadı (HTTP ' + r.status + ')' }));
-        if (j.ok) { ok++; st.className = 'sr-st'; st.textContent = '✓ Hazırdır'; if (last) c.checked = false; }
+        if (j.ok) { ok++; st.className = 'sr-st'; st.textContent = '✓ Hazırdır'; const vx = card.querySelector('.sr-vk input[data-v="' + o + '"]'); if (vx) vx.checked = false; if (last) c.checked = false; }
         else { bad++; st.className = 'sr-st err'; st.textContent = j.msg || 'Xəta'; }
       } catch (e) { bad++; st.className = 'sr-st err'; st.textContent = 'Bağlantı kəsildi: ' + e.message; }
       upd(); go.disabled = true;
@@ -298,7 +306,7 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
     sv.style.color = j.ok ? '#16a34a' : '#dc2626'; sv.textContent = j.ok ? '✓ Saxlandı' : (j.msg || 'Xəta');
   });
   const z = document.getElementById('srZoom');
-  document.addEventListener('click', e => { const im = e.target.closest('.sr-pics img, .sr-more img'); if (im) { z.querySelector('img').src = im.src; z.style.display = 'flex'; } });
+  document.addEventListener('click', e => { const im = e.target.closest('.sr-pics img, .sr-more img'); if (im && !im.closest('figure.none')) { z.querySelector('img').src = im.src; z.style.display = 'flex'; } });
   z.addEventListener('click', () => z.style.display = 'none');
   upd();
 })();
