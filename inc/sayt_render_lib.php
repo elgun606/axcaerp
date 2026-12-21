@@ -119,15 +119,17 @@ function sr_source(string $k, string $v): array {
 }
 
 /** Bir şablonu render edir və «hazır» (təsdiq gözləyir) kimi saxlayır. */
-function sr_render(mysqli $c, string $k, $variant, string $istek, string $quality, string $model, string $who): array {
+/** $src: brauzerdə çəkilmiş yüksək ölçülü 3D şəkil (data URL, HD rejimlər); boşdursa saytın 640 px kataloq şəkli. $size: AI çıxışının ölçüsü. */
+function sr_render(mysqli $c, string $k, $variant, string $istek, string $quality, string $model, string $who, string $src = '', string $size = '1024x1024'): array {
     $qapi = sr_variant($variant);
     if (!sr_ensure($c)) return ['ok' => false, 'msg' => 'Cədvəl yaradılmadı.'];
     $mod = null; foreach (sr_catalog() as $m) if (($m['k'] ?? '') === $k) { $mod = $m; break; }
     if (!$mod) foreach (sr_catalog(true) as $m) if (($m['k'] ?? '') === $k) { $mod = $m; break; }   // yeni şablon: kataloq yenilənir
     if (!$mod) return ['ok' => false, 'msg' => 'Şablon saytın kataloqunda tapılmadı.'];
-    [$b64, $err] = sr_source($k, $qapi);
-    if ($b64 === null) return ['ok' => false, 'msg' => $err];
-    $r = ar_image('openai', $b64, sr_prompt($mod, $istek, $qapi), $model, 0.7, '1024x1024', $quality);
+    if ($src !== '') { $b64 = preg_replace('/^data:image\/(jpeg|png);base64,/', '', $src) ?? ''; if (strlen($b64) < 2000) return ['ok' => false, 'msg' => 'Yüksək ölçülü 3D şəkil gəlmədi.']; }
+    else { [$b64, $err] = sr_source($k, $qapi); if ($b64 === null) return ['ok' => false, 'msg' => $err]; }
+    $size = in_array($size, ['1024x1024', '1536x1536', '2048x2048'], true) ? $size : '1024x1024';
+    $r = ar_image('openai', $b64, sr_prompt($mod, $istek, $qapi), $model, 0.7, $size, $quality);
     if (empty($r['ok'])) return ['ok' => false, 'msg' => (string)($r['msg'] ?? 'Render alınmadı.')];
     $raw = base64_decode((string)$r['image'], true);
     $im = $raw !== false ? @imagecreatefromstring($raw) : false;

@@ -22,7 +22,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($do === 'render') {
         @set_time_limit(240); ignore_user_abort(true);
         $k = preg_replace('/[^A-Za-z0-9_-]/', '', (string)($_POST['k'] ?? ''));
-        $r = sr_render($conn, $k, sr_variant((string)($_POST['v'] ?? (($_POST['open'] ?? '1') === '1' ? 'aciq' : 'bagli'))), (string)($_POST['istek'] ?? ''), (string)($_POST['q'] ?? 'max'), trim((string)($_POST['model'] ?? '')), $who);
+        $r = sr_render($conn, $k, sr_variant((string)($_POST['v'] ?? (($_POST['open'] ?? '1') === '1' ? 'aciq' : 'bagli'))), (string)($_POST['istek'] ?? ''), (string)($_POST['q'] ?? 'max'), trim((string)($_POST['model'] ?? '')), $who,
+            (string)($_POST['src'] ?? ''), (string)($_POST['sz'] ?? '1024x1024'));
         header('Content-Type: application/json; charset=utf-8'); echo json_encode($r, JSON_UNESCAPED_UNICODE); exit;
     }
     if (in_array($do, ['aktiv', 'redd', 'gotur', 'sil'], true)) sr_set($conn, (int)($_POST['id'] ?? 0), $do);
@@ -31,6 +32,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     header('Location: ' . $back . (!empty($_POST['k']) ? '#k-' . rawurlencode((string)$_POST['k']) : '')); exit;
 }
 
+// HD rejimlər: brauzer 3D-ni saytın ayarları ilə çəkir (şablon düzəlişləri, rənglər) — ayarlar saytdan
+if (($_GET['ajax'] ?? '') === 'ayar') {
+    $ch = curl_init(sr_site() . '/api/ayar.php'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 6]);
+    $ay = json_decode((string)curl_exec($ch), true); curl_close($ch);
+    header('Content-Type: application/json; charset=utf-8'); echo json_encode(['ok' => true, 'settings' => is_array($ay) && is_array($ay['settings'] ?? null) ? $ay['settings'] : null], JSON_UNESCAPED_UNICODE); exit;
+}
+require_once __DIR__ . '/inc/skaf_var_lib.php';
+$app = sk_app_url();
 $models = sr_catalog();
 $info = ar_info();
 $rows = d_rows($conn, "SELECT id, k, fayl, st, qapi, istek, model, kim, yaradildi FROM sayt_render WHERE st IN ('hazir','aktiv') ORDER BY id DESC");
@@ -149,7 +158,12 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 <div class="sr-run" id="srRun">
   <b id="srN">0 seçilib</b>
   <label>Şəkillər <select id="srDoor"><option value="yox">Çatışmayanlar (6-ya tamamla)</option><option value="studio">Yalnız təmiz fon (kartın əsas şəkli)</option><option value="hamisi">Hamısı yenidən (6: təmiz fon, bağlı, açıq, 3 rəng)</option><option value="aciq">Yalnız açıq qapı</option><option value="bagli">Yalnız bağlı qapı</option><option value="reng">Yalnız rənglər (3)</option></select></label>
-  <label>Keyfiyyət <select id="srQ" title="Ən yüksək: mebelin detalları orijinala daha dəqiq və səliqəli çıxır (hər şəkil bir az baha)"><option value="max">Ən yüksək (dəqiq detallar)</option><option value="high">Yüksək</option><option value="medium">Orta</option></select></label>
+  <label>Keyfiyyət <select id="srQ" title="Yuxarıdakılar daha səliqəli və baha">
+    <option value="fast">1 · Sürətli (qaralama)</option>
+    <option value="std">2 · Standart</option>
+    <option value="exact" selected>3 · Dəqiq detallar</option>
+    <option value="hd">4 · HD (böyük 3D mənbə, 1536 px)</option>
+    <option value="max">5 · Maksimum (böyük 3D mənbə, 2048 px)</option></select></label>
   <input type="text" id="srIstek" maxlength="400" placeholder="Əlavə istək (məs: tünd parket, boz divar)" style="min-width:220px;flex:1">
   <input type="text" id="srModel" maxlength="60" value="<?= axca_h($defModel) ?>" placeholder="Model (boş: standart)" style="width:170px" title="OpenAI şəkil modeli">
   <button class="btn" type="button" id="srGo" disabled><i class="bi bi-magic"></i> Render et</button>
@@ -163,6 +177,51 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
   const sel = () => cks.filter(c => c.checked);
   const upd = () => { const n = sel().length; nEl.textContent = n + ' seçilib' + (n > MAX ? ' (ən çox ' + MAX + ')' : ''); go.disabled = !n || n > MAX; cks.forEach(c => c.closest('.sr-c').classList.toggle('sel', c.checked)); };
   cks.forEach(c => c.addEventListener('change', upd));
+  // rejimlər: q — OpenAI keyfiyyəti (max = high + input_fidelity), sz — çıxış ölçüsü, hd — 3D mənbə brauzerdə böyük çəkilir (saytın 640 px şəkli əvəzinə)
+  const MODES = {
+    fast: { n: 'Sürətli', q: 'medium', sz: '1024x1024', usd: 0.03 },
+    std: { n: 'Standart', q: 'high', sz: '1024x1024', usd: 0.07 },
+    exact: { n: 'Dəqiq detallar', q: 'max', sz: '1024x1024', usd: 0.1 },
+    hd: { n: 'HD', q: 'max', sz: '1536x1536', usd: 0.15, hd: true, px: 1536 },
+    max: { n: 'Maksimum', q: 'max', sz: '2048x2048', usd: 0.25, hd: true, px: 2048 } };
+  const APP = <?= json_encode($app, JSON_UNESCAPED_SLASHES) ?>;
+  let HD = null;
+  const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src)); document.head.appendChild(s); });
+  // proqram gizli pəncərədə (saytın kataloq şəkillərini çəkən «mağaza» görünüşü) + mühərrik + saytın ayarları
+  async function hdInit() {
+    if (HD) return HD.ready;
+    HD = {}; HD.ready = (async () => {
+      if (!window.Engine) await loadJs(APP + '/js/engine.min.js').catch(() => loadJs(APP + '/js/engine.js'));
+      const j = await fetch('sayt_render.php?ajax=ayar', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({}));
+      HD.E = window.Engine; HD.S = HD.E.normSettings(j.settings || {});
+      const f = HD.f = document.createElement('iframe'); f.src = APP + '/?emb=shop'; f.setAttribute('aria-hidden', 'true');
+      f.style.cssText = 'position:fixed;left:-2000px;top:0;width:720px;height:560px;border:0;pointer-events:none';
+      HD.wait = {}; addEventListener('message', e => { if (e.origin !== APP || !e.data || e.data.t !== 'skaf') return; const d = e.data;
+        if (d.ev === 'ready' && HD.onReady) HD.onReady(); if (d.ev === 'shot' && HD.wait[d.id]) { HD.wait[d.id](d); delete HD.wait[d.id]; } });
+      await new Promise((ok, no) => { HD.onReady = ok; setTimeout(() => no(new Error('proqram cavab vermədi')), 45000); document.body.appendChild(f); });
+    })();
+    return HD.ready;
+  }
+  // şablonun variantı (bağlı / açıq / rəng) saytdakı kimi qurulur, 3D-də piksel sıxlığı artırılıb çəkilir, mebelə görə kəsilir → JPEG
+  async function hdShot(k, v, px) {
+    const E = HD.E, S = HD.S; if (E.tplEnsure) E.tplEnsure(S, k); let c = E.normCabinet(E.newCabinet(k, S, '', true), S);
+    if (v.startsWith('c:')) { const col = v.slice(2); E.ensureDecor(S, col); c.body = col; c.facade = col; c = E.normCabinet(c, S); }
+    const one = () => { const id = 'hd' + Date.now() + Math.random().toString(36).slice(2, 6);
+      return new Promise((ok, no) => { HD.wait[id] = ok; setTimeout(() => { delete HD.wait[id]; no(new Error('3D çəkilmədi')); }, 40000);
+        HD.f.contentWindow.postMessage({ t: 'skaf', settings: S, project: { id: 'r', name: k, cabinets: [c] }, door: v === 'aciq' ? 'open' : 'closed', dims: false, person: false, shot: id, shotScale: 4 }, APP); }); };
+    // ilk çəkiliş dekor teksturaları yüklənməmiş ola bilər — bir az gözləyib yenidən
+    await one(); await new Promise(r => setTimeout(r, 900)); const d = await one();
+    if (!d.url) throw new Error(d.err || '3D çəkilmədi');
+    const im = new Image(); im.src = d.url; await im.decode();
+    const w = im.width, h = im.height, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.drawImage(im, 0, 0);
+    const D = x.getImageData(0, 0, w, h).data, bg = [D[0], D[1], D[2]]; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let y = 0; y < h; y += 2) for (let i = 0; i < w; i += 2) { const q = (y * w + i) * 4; if (Math.abs(D[q] - bg[0]) + Math.abs(D[q + 1] - bg[1]) + Math.abs(D[q + 2] - bg[2]) > 24) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+    if (x1 <= x0) { x0 = 0; y0 = 0; x1 = w; y1 = h; }
+    const sz = Math.max(x1 - x0, y1 - y0) * 1.14, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, o = document.createElement('canvas'); o.width = o.height = px;
+    const g = o.getContext('2d'); g.fillStyle = 'rgb(' + bg.join(',') + ')'; g.fillRect(0, 0, px, px); g.imageSmoothingQuality = 'high';
+    g.drawImage(cv, cx - sz / 2, cy - sz / 2, sz, sz, 0, 0, px, px);
+    return o.toDataURL('image/jpeg', 0.93);
+  }
   go.addEventListener('click', async () => {
     const list = sel(); if (!list.length) return;
     const q = document.getElementById('srQ').value, dr = document.getElementById('srDoor').value;
@@ -171,15 +230,18 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
     const vName = v => v === 'aciq' ? 'qapılar açıq' : v === 'bagli' ? 'qapılar bağlı' : v === 'studio' ? 'təmiz fon' : 'rəng ' + v.slice(2);
     const jobs = list.flatMap(c => pickV(c).map(v => [c, v]));
     if (!jobs.length) { alert('Seçilən şablonlarda bu növ çatışmayan şəkil yoxdur.'); return; }
-    if (!confirm(jobs.length + ' render olunsun? (' + list.length + ' şablon) Bu, OpenAI hesabınızdan ödənişlidir (təxminən $' + (jobs.length * (q === 'high' ? 0.07 : 0.03)).toFixed(2) + ').')) return;
+    const M = MODES[q] || MODES.exact;
+    if (!confirm(jobs.length + ' render olunsun? (' + list.length + ' şablon, rejim: ' + M.n + ') Bu, OpenAI hesabınızdan ödənişlidir (təxminən $' + (jobs.length * M.usd).toFixed(2) + ' — dəqiq qiymət OpenAI «Usage» səhifəsində).')) return;
     go.disabled = true; let ok = 0, bad = 0;
+    if (M.hd) { nEl.textContent = '3D hazırlanır…'; try { await hdInit(); } catch (e) { alert('Böyük 3D şəkil üçün proqram açılmadı: ' + e.message + '. «Dəqiq detallar» rejimini seçin.'); go.disabled = false; upd(); return; } }
     for (const [c, o] of jobs) {
       const last = jobs.filter(j => j[0] === c).pop()[1] === o;
       const card = c.closest('.sr-c'), st = card.querySelector('.sr-st');
       st.className = 'sr-st run'; st.textContent = 'Render olunur: ' + vName(o) + '… (1–2 dəqiqə)';
       const fd = new FormData();
-      Object.entries({ ajax: '1', csrf: CSRF, do: 'render', k: c.value, v: o, q, istek: document.getElementById('srIstek').value, model: document.getElementById('srModel').value }).forEach(([a, b]) => fd.append(a, b));
+      Object.entries({ ajax: '1', csrf: CSRF, do: 'render', k: c.value, v: o, q: M.q, sz: M.sz, istek: document.getElementById('srIstek').value, model: document.getElementById('srModel').value }).forEach(([a, b]) => fd.append(a, b));
       try {
+        if (M.hd) { st.textContent = '3D çəkilir (' + M.px + ' px): ' + vName(o) + '…'; fd.append('src', await hdShot(c.value, o, M.px)); st.textContent = 'Render olunur: ' + vName(o) + '… (1–3 dəqiqə)'; }
         const r = await fetch('sayt_render.php', { method: 'POST', body: fd, credentials: 'same-origin' });
         const j = await r.json().catch(() => ({ ok: false, msg: 'Server cavabı oxunmadı (HTTP ' + r.status + ')' }));
         if (j.ok) { ok++; st.className = 'sr-st'; st.textContent = '✓ Hazırdır'; if (last) c.checked = false; }

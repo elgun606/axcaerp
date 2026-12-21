@@ -103,6 +103,11 @@ function ar_image(string $prov, string $b64, string $prompt, string $model = '',
         if ($code === 400 && is_array($j) && preg_match('/input_fidelity|output_compression/i', (string)($j['error']['message'] ?? '') . ' ' . (string)($j['error']['param'] ?? ''))) {
             unset($req['input_fidelity'], $req['output_compression']); [$r, $code, $j] = $send($req);
         }
+        // model bu ölçünü vermirsə — bir pillə kiçik ölçü ilə (2048 → 1536 → 1024)
+        foreach (['1536x1536', '1024x1024'] as $sz2) {
+            if ($code !== 400 || !is_array($j) || !preg_match('/size/i', (string)($j['error']['message'] ?? '') . ' ' . (string)($j['error']['param'] ?? '')) || (int)$req['size'] <= (int)$sz2) break;
+            $req['size'] = $sz2; [$r, $code, $j] = $send($req);
+        }
         if ($r === false || $code < 200 || $code >= 300) return ['ok' => false, 'msg' => 'OpenAI: ' . (is_array($j) && !empty($j['error']['message']) ? mb_substr((string)$j['error']['message'], 0, 200) : 'cavab yoxdur (HTTP ' . $code . ')')];
         $out = (string)($j['data'][0]['b64_json'] ?? '');
         return $out !== '' ? ['ok' => true, 'image' => $out, 'mime' => 'image/jpeg'] : ['ok' => false, 'msg' => 'OpenAI şəkil qaytarmadı.'];
