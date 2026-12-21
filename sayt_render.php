@@ -26,6 +26,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             (string)($_POST['src'] ?? ''), (string)($_POST['sz'] ?? '1024x1024'));
         header('Content-Type: application/json; charset=utf-8'); echo json_encode($r, JSON_UNESCAPED_UNICODE); exit;
     }
+    // kartdakı şəkillərin sırası və gizlədilənlər
+    if ($do === 'sira') {
+        require_once __DIR__ . '/inc/sayt_ayar_lib.php';
+        $k = preg_replace('/[^A-Za-z0-9_-]/', '', (string)($_POST['k'] ?? ''));
+        $cl = fn($a) => array_values(array_unique(array_filter(array_map(fn($x) => preg_replace('/[^a-z0-9_-]/', '', strtolower((string)$x)), (array)$a), fn($x) => $x !== '')));
+        $o = $cl(json_decode((string)($_POST['o'] ?? '[]'), true)); $h = $cl(json_decode((string)($_POST['h'] ?? '[]'), true));
+        $all = (array)sa_get($conn, 'sekil', []);
+        if ($k !== '') { if ($o || $h) $all[$k] = ['o' => array_slice($o, 0, 12), 'h' => array_slice($h, 0, 12)]; else unset($all[$k]); }
+        $ok = $k !== '' && sa_set($conn, 'sekil', $all);
+        header('Content-Type: application/json; charset=utf-8'); echo json_encode(['ok' => $ok, 'msg' => $ok ? '' : 'Yadda saxlanmadı'], JSON_UNESCAPED_UNICODE); exit;
+    }
     if (in_array($do, ['aktiv', 'redd', 'gotur', 'sil'], true)) sr_set($conn, (int)($_POST['id'] ?? 0), $do);
     if ($do === 'katalog') sr_catalog(true);
     $back = 'sayt_render.php' . (!empty($_POST['back']) && preg_match('/^[\w=&%.\-]*$/', (string)$_POST['back']) ? '?' . $_POST['back'] : '');
@@ -44,6 +55,7 @@ $models = sr_catalog();
 $info = ar_info();
 $rows = d_rows($conn, "SELECT id, k, fayl, st, qapi, istek, model, kim, yaradildi FROM sayt_render WHERE st IN ('hazir','aktiv') ORDER BY id DESC");
 $by = []; foreach ($rows as $r) $by[$r['k']][] = $r;
+require_once __DIR__ . '/inc/sayt_ayar_lib.php'; $SIRA = (array)sa_get($conn, 'sekil', []);
 $cnt = ['hazir' => 0, 'aktiv' => 0]; foreach ($rows as $r) $cnt[$r['st']]++;
 $cats = []; foreach ($models as $m) $cats[$m['g']] = $m['gn'];
 $g = (string)($_GET['g'] ?? ''); $f = (string)($_GET['f'] ?? ''); $q = trim((string)($_GET['q'] ?? ''));
@@ -92,6 +104,14 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
 .sr-run input[type=text],.sr-run select{padding:7px 9px;border-radius:8px;border:0;font:inherit}
 .sr-zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:50;cursor:zoom-out}
 .sr-zoom img{max-width:94vw;max-height:94vh;border-radius:8px}
+.sr-ord{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start;margin-top:8px;padding-top:8px;border-top:1px dashed #e3e7ee}
+.sr-ord .t{width:100%;font-size:12px;color:#64748b}
+.sr-ord .it{display:flex;flex-direction:column;align-items:center;width:64px;font-size:10.5px;text-align:center}
+.sr-ord .it img{width:56px;height:56px;object-fit:cover;border-radius:6px;border:2px solid #16a34a}
+.sr-ord .it b{font-weight:500;line-height:1.15;margin:2px 0;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-ord .it button{border:1px solid #d6dbe3;background:#fff;border-radius:5px;padding:0 5px;font-size:12px;cursor:pointer;line-height:18px}
+.sr-ord .it.off img{opacity:.3;border-color:#cbd5e1}.sr-ord .it.off b{text-decoration:line-through;opacity:.6}
+.sr-ord .sv{font-size:11px;color:#16a34a;align-self:center}
 .sr-key{padding:10px 12px;border-radius:10px;margin:10px 0;font-size:14px}
 .sr-key.no{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}.sr-key.yes{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}
 </style>
@@ -145,6 +165,18 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
       </div>
       <?php endforeach; ?>
     </div>
+    <?php // saytdakı kartın kiçik şəkilləri: sıra və gizlətmə (açarlar saytdakı kimi: b — əsas, open — açıq qapı, rəng id-si)
+      $TH = ['b' => ['Əsas', $site . '/assets/thumbs/' . rawurlencode($k) . '.webp', $slot['bagli'] ?? null]];
+      if (!empty($m['open'])) $TH['open'] = ['Qapılar açıq', $site . '/assets/thumbs/' . rawurlencode($k . '__open') . '.webp', $slot['aciq'] ?? null];
+      foreach ((array)($m['cols'] ?? []) as $cl) $TH[(string)$cl['id']] = [(string)$cl['n'], $site . '/assets/thumbs/' . rawurlencode($k . '__' . $cl['id']) . '.webp', $slot['c:' . $cl['id']] ?? null];
+      $sr = (array)($SIRA[$k] ?? []); $ord = array_values(array_unique(array_merge(array_values(array_filter((array)($sr['o'] ?? []), fn($x) => isset($TH[$x]))), array_keys($TH)))); $hid = array_values(array_intersect((array)($sr['h'] ?? []), array_keys($TH)));
+      if (count($TH) > 1): ?>
+    <div class="sr-ord" data-k="<?= axca_h($k) ?>"><span class="t">Saytdakı kartda sıra <i class="bi bi-question-circle" title="Oxlarla yerini dəyişin, gözlə gizlədin. Birinci görünən şəkil kartın əsas şəklidir."></i></span>
+      <?php foreach ($ord as $key): [$tn, $tu, $tr] = $TH[$key]; $im = ($tr && $tr['st'] === 'aktiv') ? 'sayt_sekil.php?id=' . (int)$tr['id'] . '&w=144' : $tu; ?>
+      <span class="it<?= in_array($key, $hid, true) ? ' off' : '' ?>" data-key="<?= axca_h($key) ?>" title="<?= axca_h($tn) ?>"><img src="<?= axca_h($im) ?>" alt="" loading="lazy"><b><?= axca_h($tn) ?></b>
+        <span><button type="button" data-mv="-1" aria-label="Sola">‹</button><button type="button" data-eye aria-label="Göstər / gizlət"><i class="bi bi-eye<?= in_array($key, $hid, true) ? '-slash' : '' ?>"></i></button><button type="button" data-mv="1" aria-label="Sağa">›</button></span></span>
+      <?php endforeach; ?><em class="sv"></em></div>
+    <?php endif; ?>
     <?php $others = array_filter($rs, fn($r) => !in_array($r['id'], $shownIds, true)); if ($others): ?><div class="sr-more" title="Digər renderlər"><?php foreach ($others as $r): ?>
       <form method="post" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h($csrf) ?>"><input type="hidden" name="do" value="aktiv"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input type="hidden" name="k" value="<?= axca_h($k) ?>"><input type="hidden" name="back" value="<?= axca_h($back) ?>">
       <img src="sayt_sekil.php?id=<?= (int)$r['id'] ?>" alt="" loading="lazy" title="<?= axca_h(sr_vlabel($vOf($r))) ?>" style="<?= $r['st'] === 'aktiv' ? 'border-color:#16a34a' : '' ?>">
@@ -251,6 +283,17 @@ axca_layout_start('Sayt şəkilləri (AI render)', 'saytrender');
     }
     nEl.textContent = ok + ' hazır' + (bad ? ', ' + bad + ' xəta' : '');
     if (ok && !bad) location.reload(); else { go.disabled = false; if (ok) { const a = document.createElement('a'); a.href = location.href; a.textContent = ' Nəticələri göstər'; a.style.color = '#93c5fd'; nEl.append(a); } }
+  });
+  // kartdakı şəkillərin sırası: dəyişən kimi yadda saxlanır (sayt 10 dəqiqəyə qədər yeniləyir)
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('.sr-ord button'); if (!b) return; const box = b.closest('.sr-ord'), it = b.closest('.it');
+    if (b.dataset.mv) { const sib = +b.dataset.mv < 0 ? it.previousElementSibling : it.nextElementSibling; if (!sib || !sib.classList.contains('it')) return; +b.dataset.mv < 0 ? sib.before(it) : sib.after(it); }
+    else { const L = [...box.querySelectorAll('.it')]; if (!it.classList.contains('off') && L.filter(x => !x.classList.contains('off')).length < 2) { alert('Ən azı bir şəkil görünməlidir.'); return; }
+      it.classList.toggle('off'); b.querySelector('i').className = 'bi bi-eye' + (it.classList.contains('off') ? '-slash' : ''); }
+    const L = [...box.querySelectorAll('.it')], sv = box.querySelector('.sv'); sv.textContent = '…';
+    const fd = new FormData(); Object.entries({ ajax: '1', csrf: CSRF, do: 'sira', k: box.dataset.k, o: JSON.stringify(L.map(x => x.dataset.key)), h: JSON.stringify(L.filter(x => x.classList.contains('off')).map(x => x.dataset.key)) }).forEach(([a, v]) => fd.append(a, v));
+    const j = await fetch('sayt_render.php', { method: 'POST', body: fd, credentials: 'same-origin' }).then(r => r.json()).catch(() => ({}));
+    sv.style.color = j.ok ? '#16a34a' : '#dc2626'; sv.textContent = j.ok ? '✓ Saxlandı' : (j.msg || 'Xəta');
   });
   const z = document.getElementById('srZoom');
   document.addEventListener('click', e => { const im = e.target.closest('.sr-pics img, .sr-more img'); if (im) { z.querySelector('img').src = im.src; z.style.display = 'flex'; } });

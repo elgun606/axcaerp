@@ -171,5 +171,10 @@ function sr_active(mysqli $c): array {
         if (strncmp($v, 'c:', 2) === 0) $out[(string)$r['k']]['c'][substr($v, 2)] = $u;
         else $out[(string)$r['k']][in_array($v, ['bagli', 'studio'], true) ? $v : 'aciq'] = $u;
     }
+    // kartdakı kiçik şəkillərin sırası (o) və gizlədilənlər (h): açarlar — b (əsas), open (qapılar açıq), rəng id-si
+    require_once __DIR__ . '/sayt_ayar_lib.php';
+    foreach ((array)sa_get($c, 'sekil', []) as $k => $x) if (is_array($x) && (!empty($x['o']) || !empty($x['h']))) {
+        $out[(string)$k]['o'] = array_values(array_map('strval', (array)($x['o'] ?? []))); $out[(string)$k]['h'] = array_values(array_map('strval', (array)($x['h'] ?? [])));
+    }
     return $out;
 }
