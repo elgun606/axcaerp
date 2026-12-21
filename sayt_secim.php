@@ -145,6 +145,7 @@ axca_layout_start('Sayt: dizayn seçimləri', 'saytsecim');
   $('#ssL').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) open(b.dataset.k); });
   $('#ssCat').addEventListener('change', drawList); $('#ssQ').addEventListener('input', drawList);
   drawList();
+  { const k0 = new URLSearchParams(location.search).get('k'); if (k0) open(k0); }   // «Şablon yoxlaması»ndan birbaşa keçid
 })();
 </script>
 <?php axca_layout_end();
