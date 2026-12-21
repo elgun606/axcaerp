@@ -131,15 +131,29 @@ function run(m, N) {
   const lim0 = a => [Math.max(LIM[a][0], Math.round(val[a] * 0.4 / 10) * 10), Math.min(LIM[a][1], Math.max(val[a] * 2, val[a] + 600))];
   const ax = ['W', 'H', 'D'].filter(a => D.edit[a]);
   // saytdakı kimi: sürgü şablonun çata bilmədiyi ölçüyə qədər getmir (shop.js capFit ilə eyni qayda)
-  const LM = {}; ax.forEach(a => { const [mn, mx] = lim0(a), of = Math.abs(s0[a] - val[a]) <= 100 ? s0[a] - val[a] : 0;
-    const real = v => { try { const s = sizeOf(E.build(make(k, { [a]: v - of }), S))[a]; return isFinite(s) ? s : NaN; } catch (e) { return NaN; } };
-    const stuck = (v, w) => { const s = real(v); if (!isFinite(s) || Math.abs(s - v) <= 20) return null; const t = real(w), u = real(v + (w - v) / 3);
-      return isFinite(t) && isFinite(u) && (Math.abs(s - t) < 30 || Math.abs(s - u) < 3) ? s : null; };
-    let a0 = mn, a1 = mx; const hi = stuck(mx, mx - 300), lo = stuck(mn, mn + 300);
-    if (hi != null && hi > mn + 50 && hi < mx) a1 = Math.floor(hi / 10) * 10;
-    if (lo != null && lo < a1 - 50 && lo > mn) a0 = Math.ceil(lo / 10) * 10;
-    LM[a] = [a0 - (a0 !== mn ? of : 0), a1 - (a1 !== mx ? of : 0)]; });
+  const LM = {}, FX = {}; ax.forEach(a => { const [mn0, mx0] = lim0(a), of = Math.abs(s0[a] - val[a]) <= 100 ? s0[a] - val[a] : 0;
+    const mk = v => make(k, { [a]: v - of });
+    const real = v => { try { const s = sizeOf(E.build(mk(v), S))[a]; return isFinite(s) ? s : NaN; } catch (e) { return NaN; } };
+    const near = v => { const s = real(v); return isFinite(s) && Math.abs(s - v) <= 100; };
+    const stuck = (v, dir) => { const s = real(v); if (!isFinite(s) || Math.abs(s - v) <= 20) return null; const t = real(v + dir * 50); return isFinite(t) && Math.abs(s - t) < 10 ? s : null; };
+    const edge = (good, bad, ok) => { while (Math.abs(bad - good) > 10) { const m = Math.round((good + bad) / 20) * 10; if (m === good || m === bad) break; if (ok(m)) good = m; else bad = m; } return good; };
+    const v0 = Math.min(mx0, Math.max(mn0, Math.round((val[a] + of) / 10) * 10));
+    const hi0 = stuck(mx0, -1), lo0 = stuck(mn0, 1);
+    if (hi0 != null && lo0 != null && Math.abs(hi0 - lo0) < 30) { FX[a] = 1; return; }   // saytda sabit ölçü kimi göstərilir
+    let mn = mn0, mx = mx0;
+    if (near(v0)) {
+      if (!near(mx)) mx = edge(v0, mx, near);
+      if (!near(mn)) mn = edge(v0, mn, near);
+      const hi = stuck(mx, -1), lo = stuck(mn, 1);
+      if (hi != null && hi > mn + 50 && hi < mx) mx = Math.floor(hi / 10) * 10;
+      if (lo != null && lo < mx - 50 && lo > mn) mn = Math.ceil(lo / 10) * 10;
+    }
+    if (E.logicIssues) { const errs = v => { try { const t = mk(v); return (E.logicIssues(t, E.build(t, S), S) || []).filter(x => x.lvl === 'err' || x.lvl === 'error').length; } catch (e) { return 99; } };
+      const e0 = errs(v0), ok = v => errs(v) <= e0;
+      if (!ok(mn)) mn = edge(v0, mn, ok); if (!ok(mx)) mx = edge(v0, mx, ok); }
+    LM[a] = [mn - (mn !== mn0 ? of : 0), mx - (mx !== mx0 ? of : 0)]; });
   const lim = a => LM[a] || lim0(a);
+  for (let i = ax.length - 1; i >= 0; i--) if (FX[ax[i]]) ax.splice(i, 1);
   let opts = []; try { opts = E.tplOpts ? E.tplOpts(base) : []; } catch (e) { opts = []; }
   const optVals = []; opts.forEach(q => { const vs = q.ty === 'seg' ? (q.o || []).map(x => Array.isArray(x) ? x[0] : (x && x.v != null ? x.v : x)) : q.ty === 'tog' ? [0, 1] : q.ty === 'rng' ? [q.min, q.max, Math.round((q.min + q.max) / 2)] : [];
     vs.forEach(v => optVals.push([q.id, v, (q.grp ? q.grp + ' — ' : '') + q.n, String(v)])); });
@@ -168,14 +182,14 @@ function run(m, N) {
       if (!isFinite(p) || p <= 0) add('er', 'Qiymət hesablanmır (0 və ya boş)', o); else { pmin = Math.min(pmin, p); pmax = Math.max(pmax, p); }
     } catch (e) { add('er', 'Kəsim/qiymət xətası: ' + String(e && e.message || e).slice(0, 140), o); }
     // yalnız həmin ölçü dəyişdirilən formalar: başqa ölçü dəyişəndə (künc rəfi: dərinlik eni də dəyişir) sayt göstərişi özü yeniləyir
-    const sz = sizeOf(b), dk = ['W', 'H', 'D'].filter(a => o[a]); ['W', 'H', 'D'].forEach(a => { if (D.edit[a] && !o.col && !o.opt && (!dk.length || (dk.length === 1 && dk[0] === a))) off[a].push([sz[a] - (o[a] || val[a]), o]); });
+    const sz = sizeOf(b), dk = ['W', 'H', 'D'].filter(a => o[a]); ['W', 'H', 'D'].forEach(a => { if (ax.includes(a) && !o.col && !o.opt && (!dk.length || (dk.length === 1 && dk[0] === a))) off[a].push([sz[a] - (o[a] || val[a]), o]); });
     try { (E.logicIssues(t, b, S) || []).forEach(x => { if (x.lvl === 'err' || x.lvl === 'error') add('wa', 'Mühərrik xəbərdarlığı: ' + String(x.msg).slice(0, 140), o, 'lg:' + String(x.msg).replace(/\\d+(\\.\\d+)?/g, '#').slice(0, 120)); }); } catch (e) { /* yox */ }
   }
   // ekrandakı ölçü ilə 3D-nin uyğunluğu: fərq sabit qalmalıdır (sayt onu nəzərə alır); dəyişirsə, slayder başqa, 3D başqa göstərir
   const NM = { W: 'En', H: 'Hündürlük', D: 'Dərinlik' }, sm = v => Math.round(v / 10) + ' sm';
   ['W', 'H', 'D'].forEach(a => { const L = off[a]; if (L.length < 2) return; const d0 = L[0][0];
     let up = null, dn = null;   // böyütdükdə / kiçiltdikdə 3D yazılanı izləmir
-    L.forEach(([d, o]) => { if (Math.abs(d - d0) <= 12) return; const req = o[a] || val[a], got = req + d - d0;
+    L.forEach(([d, o]) => { if (o === L[0][1] || Math.abs(d) <= 100) return; /* ±10 sm-ə qədər fərqi sayt özü düzəldir (göstəriş 3D-yə uyğunlaşır) */ const req = o[a] || val[a], got = req + d - d0;
       if (req > val[a]) { if (!up || got > up.cap) up = { cap: got, n: (up ? up.n : 0) }; up.n++; add('wa', '', o, 'up' + a, Math.abs(d - d0)); }
       else { if (!dn || got < dn.cap) dn = { cap: got, n: (dn ? dn.n : 0) }; dn.n++; add('wa', '', o, 'dn' + a, Math.abs(d - d0)); } });
     const [mn, mx] = lim(a);
