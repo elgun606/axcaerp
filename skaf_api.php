@@ -211,6 +211,21 @@ if ($a === 'create' && $method === 'POST') {
 require_once __DIR__ . '/inc/web_lib.php';
 if ($a === 'webcfg') sk_out(web_cfg($conn));
 if ($a === 'weborder' && $method === 'POST') { $r = web_order($conn, (string)file_get_contents('php://input', false, null, 0, SK_MAX_PROJECT + 200000)); sk_out($r, $r['ok'] ? 200 : ($r['http'] ?? 400)); }
+// saytda «Ən çox istifadə olunan lövhələr»: son 12 ayın sifarişlərində gövdə / qapı rənglərinin sayı (lövhə id => sifariş sayı)
+if ($a === 'webpop') {
+    $pop = [];
+    if (d_table($conn, 'skaf_olcu') && d_table($conn, 'sifarisler')) {
+        $del = d_col($conn, 'sifarisler', 'deleted_at') ? ' AND s.deleted_at IS NULL' : '';
+        $res = $conn->query("SELECT o.project FROM skaf_olcu o JOIN sifarisler s ON s.id = o.sifaris_id WHERE o.project IS NOT NULL AND s.tarix >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)$del");
+        while ($res && ($r = $res->fetch_row())) {
+            $p = json_decode((string)$r[0], true); if (!is_array($p) || !is_array($p['cabinets'] ?? null)) continue;
+            $seen = [];
+            foreach ($p['cabinets'] as $c) foreach (['body', 'facade'] as $f) { $id = is_array($c) ? (string)($c[$f] ?? '') : ''; if ($id !== '' && preg_match('/^[\w.-]{1,80}$/', $id)) $seen[$id] = 1; }
+            foreach ($seen as $id => $_) $pop[$id] = ($pop[$id] ?? 0) + 1;   // bir sifariş — bir səs
+        }
+    }
+    arsort($pop); sk_out(['ok' => true, 'pop' => (object)array_slice($pop, 0, 60, true)]);
+}
 if ($a === 'webcats') { require_once __DIR__ . '/inc/sayt_ayar_lib.php'; sk_out(['ok' => true, 'gizli' => sa_hidden_cats($conn)]); }
 if ($a === 'websecim') { require_once __DIR__ . '/inc/sayt_ayar_lib.php'; sk_out(['ok' => true, 'secim' => (object)(array)sa_get($conn, 'secim', [])]); }
 if ($a === 'webrenders') { require_once __DIR__ . '/inc/sayt_render_lib.php'; sk_out(['ok' => true, 'renders' => sr_active($conn)]); }
