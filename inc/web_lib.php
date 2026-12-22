@@ -38,6 +38,8 @@ function web_cfg(mysqli $c): array {
     $data = $r && $r['data'] !== null ? json_decode((string)$r['data'], true) : null;
     // «Saytda qiymət = maya + marja» (Maya: məhsullar səhifəsi): saytın qiymət ayarlarına əlavə olunur
     if (is_array($data)) { require_once __DIR__ . '/maya_mehsul_lib.php'; $mw = mm_web($c); if ($mw) { $data['web'] = (is_array($data['web'] ?? null) ? $data['web'] : []); $data['web']['maya'] = $mw; } }
+    // Endirimlər (Sayt: endirimlər səhifəsi)
+    if (is_array($data)) { require_once __DIR__ . '/endirim_lib.php'; $data['web'] = (is_array($data['web'] ?? null) ? $data['web'] : []); $data['web']['endirim'] = en_web($c); }
     return ['ok' => true, 'settings' => is_array($data) ? $data : null, 'updated' => $r ? (int)$r['updated'] : 0];
 }
 
