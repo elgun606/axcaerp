@@ -32,6 +32,7 @@ function axca_menu(): array {
             ['saytsifaris', 'sayt_sifaris.php', 'Saytdan çatmayan sifarişlər', 'bi-cloud-slash'],
             ['saytkat', 'sayt_kateqoriya.php', 'Sayt: kateqoriyalar və baxışlar', 'bi-bar-chart'],
             ['saytendirim', 'sayt_endirim.php', 'Sayt: endirimlər', 'bi-percent'],
+            ['saytbloq', 'sayt_bloq.php', 'Sayt: bloq', 'bi-journal-text'],
             ['saytstat', 'sayt_stat.php', 'Sayt: ziyarətçi statistikası', 'bi-graph-up-arrow'],
             ['saytyoxla', 'sayt_yoxla.php', 'Sayt: şablon yoxlaması', 'bi-clipboard2-check'],
         ],
