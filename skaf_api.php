@@ -19,6 +19,7 @@ declare(strict_types=1);
  *   GET  ?a=webcfg                   -> axca.az saytı üçün: tətbiqin qiymət ayarları (bulud «settings»)
  *   POST ?a=weborder (JSON)          -> axca.az saytından sifariş: {musteri, telefon, unvan?, qeyd?, title, qiymet, pay: nagd|kart, project} + Telegram
  *   POST ?a=webpay (JSON)            -> axca.az kart ödənişi təsdiqləndi: {id, amount, txn} ödəniş yazılır + Telegram
+ *   GET  ?a=stat&ids=1,2             -> bağlı sifarişlərin indiki statusu, müştərisi, müqaviləsi (yalnız oxuyur)
  *   GET  ?a=cats                     -> sifariş kateqoriyaları (yeni sifariş üçün)
  *   POST ?a=create (JSON)            -> {musteri, telefon, unvan?, title?, qiymet?, kat?:[id], project?} ERP-də olmayan layihədən yeni sifariş
  *   GET  ?a=aiinfo                   -> serverdə hansı AI açarları var (claude/openai/stability: true|false)
@@ -106,6 +107,22 @@ if ($a === 'ping') sk_out(['ok' => true, 'erp' => 'AXCA ERP', 'statuses' => arra
 if ($a === 'orders') {
     $f = ($_GET['f'] ?? 'olcu') === 'all' ? 'all' : 'olcu';
     sk_out(['ok' => true, 'orders' => sk_queue($conn, $f, mb_substr(trim((string)($_GET['q'] ?? '')), 0, 60))]);
+}
+
+if ($a === 'stat') {   // bağlı sifarişlərin indiki halı (yalnız oxuyur): status, müştəri, müqavilə — tətbiqin «Layihələr» siyahısı üçün
+    $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', explode(',', (string)($_GET['ids'] ?? ''))), fn($v) => $v > 0))), 0, 400);
+    $out = [];
+    if ($ids) {
+        $in = implode(',', $ids); $mq = [];
+        if (d_table($conn, 'sifaris_muqavile')) foreach (d_rows($conn, "SELECT sifaris_id, status FROM sifaris_muqavile WHERE sifaris_id IN ($in) ORDER BY id") as $m) if (($mq[(int)$m['sifaris_id']] ?? '') !== 'imzalandi') $mq[(int)$m['sifaris_id']] = (string)$m['status'];
+        foreach (d_rows($conn, "SELECT s.*, k.olcu_status AS k_st, k.rev AS k_rev FROM sifarisler s LEFT JOIN skaf_olcu k ON k.sifaris_id=s.id WHERE s.id IN ($in)") as $r) {
+            if (!empty($r['deleted_at'])) { $out[] = ['id' => (int)$r['id'], 'silinib' => true]; continue; }
+            $p = sk_order_pub($conn, $r);
+            $out[] = ['id' => $p['id'], 'code' => $p['code'], 'musteri' => $p['musteri'], 'telefon' => $p['telefon'], 'unvan' => $p['unvan'], 'mehsul' => $p['mehsul'], 'status' => $p['status'],
+                'slug' => strtolower((string)($r['status_slug'] ?? '')), 'olcu_status' => (string)($r['k_st'] ?? ''), 'rev' => (int)($r['k_rev'] ?? 0), 'muqavile' => $mq[(int)$r['id']] ?? ''];
+        }
+    }
+    sk_out(['ok' => true, 'orders' => $out]);
 }
 
 if ($a === 'order') {
