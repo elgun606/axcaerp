@@ -44,9 +44,7 @@ function axca_menu(): array {
             ['kenar', 'kenar_isler.php', 'Kənar sifarişlər', 'bi-send'],
         ],
         'Anbar & Material' => [
-            ['anbar',      'anbar.php', 'Anbar',  'bi-box-seam'],
-            ['detal',      'detal_anbar.php', 'Detal və qalıq anbarı', 'bi-grid-3x3-gap'],
-            ['alinmali',   'alinmalilar.php', 'Alınmalılar', 'bi-cart-plus'],
+            ['anbar',      'anbar.php', 'Anbar (alış, QR, etiket, qalıq)',  'bi-box-seam'],
             ['products',   'hazir_mehsullar.php', 'Hazır Məhsullar',   'bi-handbag'],
             ['transfer',   null, 'Köçürmələr',        'bi-arrow-left-right'],
             ['geri',       null, 'Geri Qaytarma',     'bi-arrow-counterclockwise'],

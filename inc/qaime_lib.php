@@ -93,6 +93,7 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): arr
         $apply[] = ['ad' => $r['ad'], 'mid' => $mid, 'miqdar' => round((float)$r['miqdar'], 3)];
     }
     [$ok, $err] = qm_apply($c, $uid, $ted, $apply);
+    foreach ($sat as $r) if ((int)$r['mid'] > 0 && (float)$r['vahid_qiymet'] > 0) $c->query('UPDATE materiallar SET vahid_qiymet=' . round((float)$r['vahid_qiymet'], 2) . ' WHERE vahid_qiymet<=0 AND id=' . (int)$r['mid']);   // yalnız qiyməti boş olanlar
     $notes = array_merge($notes, $err);
     $qeyd = mb_substr(implode(' | ', $notes), 0, 255);
     $st = $c->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, qeyd, created_at) VALUES (?,?,?,?,?,'tesdiq',?,?,NOW())");

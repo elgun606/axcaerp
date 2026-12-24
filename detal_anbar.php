@@ -4,8 +4,8 @@ require_once __DIR__ . '/inc/auth_guard.php';
 axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
-require_once __DIR__ . '/inc/detal_lib.php';
-da_ensure($conn); $uid = (int)($_SESSION['user_id'] ?? 0);
+require_once __DIR__ . '/inc/anbar_qr_lib.php';
+an_q_ensure($conn); $uid = (int)($_SESSION['user_id'] ?? 0);
 $msg = $_SESSION['da_flash'] ?? null; unset($_SESSION['da_flash']);
 $last = $_SESSION['da_last'] ?? [];
 
@@ -34,6 +34,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         if (!$lines) $err[] = 'Ölçünü yazın (məs. 760×280×12 — uzunluq × en × say).';
         $_SESSION['da_flash'] = [$ok > 0, ($ok ? $ok . ' sətir anbara yazıldı: ' . implode(', ', array_slice($kods, 0, 6)) . (count($kods) > 6 ? '…' : '') . '. ' : '') . implode('; ', array_slice($err, 0, 4))];
+        if ($ok && !empty($_POST['cap'])) { header('Location: anbar_etiket.php?k=' . rawurlencode(implode(',', $kods)) . '&geri=detal'); $_SESSION['da_last'] = ['tip' => $f['tip'], 'material' => $f['material'], 'qalinliq' => $f['qalinliq'], 'yer' => $f['yer'], 'tekstura' => $f['tekstura']]; exit; }
         $_SESSION['da_last'] = ['tip' => $f['tip'], 'kateqoriya' => $f['kateqoriya'], 'material' => $f['material'], 'qalinliq' => $f['qalinliq'], 'ad' => $f['ad'], 'yer' => $f['yer'], 'tekstura' => $f['tekstura']];
     } elseif ($a === 'move') {
         $d = (int)($_POST['d'] ?? 0); if ($d === 0) $d = -1;
@@ -56,7 +57,7 @@ ksort($byMat);
 $hid = (int)($_GET['h'] ?? 0); $hist = $hid > 0 ? d_rows($conn, "SELECT h.*, u.login FROM detal_anbar_hist h LEFT JOIN users u ON u.id=h.user_id WHERE h.detal_id=$hid ORDER BY h.id DESC LIMIT 40") : [];
 $hrow = $hid > 0 ? d_one($conn, "SELECT * FROM detal_anbar WHERE id=$hid") : [];
 $csrf = axca_csrf();
-axca_layout_start('Detal və qalıq anbarı', 'detal');
+axca_layout_start('List qalığı və detal anbarı', 'anbar'); an_nav('detal');
 ?>
 <style>
 .da-tabs{display:flex;gap:6px;flex-wrap:wrap}.da-tabs a{padding:7px 14px;border-radius:999px;background:#eef2f7;color:#334155;text-decoration:none;font-weight:600}.da-tabs a.on{background:#1f6feb;color:#fff}
@@ -68,8 +69,8 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
 .da-act{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}.da-act form{margin:0}.da-act .btn{padding:5px 9px;font-size:13px}
 .fgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#555}.fgrid .inp,.fgrid select,.fgrid textarea{width:100%;box-sizing:border-box}
 </style>
-<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">Detal və qalıq anbarı</h1>
-  <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="anbar.php">📦 Material anbarı</a><a class="btn" href="#yeni">+ Detal / qalıq əlavə et</a></span></div>
+<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">List qalığı və detal</h1>
+  <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="anbar_etiket.php?hamisi=q">🏷 Bütün qalıqlara etiket</a><a class="btn" href="#yeni">+ Hazır detal əlavə et</a></span></div>
 <?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
 <div class="kpis" style="margin-top:12px">
   <div class="card kpi"><div class="l">Hazır detal</div><div class="v"><?= $nDq ?></div><div class="muted" style="font-size:12px"><?= $nD ?> növ</div></div>
@@ -77,6 +78,17 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
   <div class="card kpi"><div class="l">Material / rəng</div><div class="v"><?= count($byMat) ?></div></div>
 </div>
 
+<section class="card da-quick" style="margin-top:12px;border-left:4px solid #00b894"><h3 style="margin-top:0">Yeni list qalığı</h3>
+  <form method="post" class="fgrid"><input type="hidden" name="csrf" value="<?= axca_h($csrf) ?>"><input type="hidden" name="act" value="add"><input type="hidden" name="tip" value="qaliq"><input type="hidden" name="cap" value="1"><?php $lq = ($last['tip'] ?? '') === 'qaliq' ? $last : []; ?>
+    <label class="w2">Material / rəng<input class="inp" name="material" list="daMats" required value="<?= axca_h($lq['material'] ?? '') ?>" placeholder="məs. Ağ mat Embawood"></label>
+    <label>Uzunluq, mm<input class="inp" name="uzun" type="number" inputmode="numeric" min="1" max="6000" required placeholder="860"></label>
+    <label>En, mm<input class="inp" name="en" type="number" inputmode="numeric" min="1" max="6000" required placeholder="420"></label>
+    <label>Qalınlıq<input class="inp" name="qalinliq" inputmode="decimal" value="<?= axca_h($lq['qalinliq'] ?? '18') ?>"></label>
+    <label>Tekstura<select class="inp" name="tekstura"><?php foreach (['' => 'Yoxdur', '1' => '↔ uzunluq boyunca', '2' => '↕ en boyunca'] as $k => $lab): ?><option value="<?= $k ?>" <?= (string)($lq['tekstura'] ?? '') === (string)$k ? 'selected' : '' ?>><?= $lab ?></option><?php endforeach; ?></select></label>
+    <label>Yer<input class="inp" name="yer" value="<?= axca_h($lq['yer'] ?? '') ?>" placeholder="məs. A-rəfi"></label>
+    <button class="btn green" type="submit">🏷 Anbara yaz və etiketi çap et</button></form>
+  <p class="muted" style="margin:8px 0 0;font-size:13px">Qalıq öz Q-nömrəsini alır, ölçüsü və QR kodu olan etiket açılır: çap edib listin üstünə yapışdırın.</p></section>
+<style>.da-quick .fgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:end}.da-quick .w2{grid-column:span 2}@media(max-width:700px){.da-quick .fgrid{grid-template-columns:1fr 1fr}.da-quick .btn{grid-column:1/-1;justify-content:center;padding:13px}}</style>
 <section class="card" style="margin-top:12px">
   <div class="da-tabs"><?php foreach (['' => 'Hamısı', 'detal' => 'Hazır detallar', 'qaliq' => 'Qalıqlar'] as $t => $lab): $pq = $qs; unset($pq['tip']); if ($t !== '') $pq['tip'] = $t; ?><a class="<?= ($qs['tip'] ?? '') === $t ? 'on' : '' ?>" href="<?= axca_h('detal_anbar.php' . ($pq ? '?' . http_build_query($pq) : '')) ?>"><?= $lab ?></a><?php endforeach; ?></div>
   <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
@@ -118,6 +130,7 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
       <?php if ($live): ?><form method="post"><input type="hidden" name="csrf" value="<?= axca_h($csrf) ?>"><input type="hidden" name="act" value="move"><input type="hidden" name="id" value="<?= $rid ?>"><input type="hidden" name="d" value="-1"><button class="btn" type="submit" title="1 ədəd istifadə olundu">−1</button></form><?php endif; ?>
       <form method="post"><input type="hidden" name="csrf" value="<?= axca_h($csrf) ?>"><input type="hidden" name="act" value="move"><input type="hidden" name="id" value="<?= $rid ?>"><input type="hidden" name="d" value="1"><button class="btn ghost" type="submit" title="1 ədəd əlavə et">+1</button></form>
     <?php endif; ?>
+    <a class="btn ghost" href="anbar_etiket.php?k=<?= axca_h(rawurlencode($r['kod'])) ?>&amp;geri=detal" title="Etiket çap et">🏷</a>
     <a class="btn ghost" href="<?= axca_h($self . (strpos($self, '?') !== false ? '&' : '?') . 'h=' . $rid) ?>" title="Tarixçə">📜</a>
     <form method="post" onsubmit="return confirm('<?= axca_h($r['kod']) ?> silinsin?')"><input type="hidden" name="csrf" value="<?= axca_h($csrf) ?>"><input type="hidden" name="act" value="del"><input type="hidden" name="id" value="<?= $rid ?>"><button class="btn ghost" style="color:#b91c1c" type="submit" title="Sil">🗑</button></form>
   </div></td></tr>

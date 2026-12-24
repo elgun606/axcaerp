@@ -76,11 +76,11 @@ function an_demand(mysqli $c, array $mats = []): array {
 /** Hər material üçün yolda olan (sifariş verilib, hələ gəlməyib) miqdar. */
 function an_onway(mysqli $c): array {
     an_ensure($c); $o = [];
-    foreach (d_rows($c, "SELECT material_id, SUM(miqdar - geldi) q FROM anbar_alis WHERE status='yolda' GROUP BY material_id") as $r) $o[(int)$r['material_id']] = max(0, (int)$r['q']);
+    foreach (d_rows($c, "SELECT material_id, SUM(miqdar - geldi) q FROM anbar_alis WHERE status='yolda' GROUP BY material_id") as $r) $o[(int)$r['material_id']] = max(0, round((float)$r['q'], 3));
     return $o;
 }
 /** Yeni sifariş üçün: bu materialdan əlçatan qalıq (stok - mövcud rezervlər). */
-function an_free(array $mats, array $dem, int $mid): int {
+function an_free(array $mats, array $dem, int $mid): float {
     if (!isset($mats[$mid])) return 0; return (float)$mats[$mid]['stok_say'] - (float)($dem[$mid]['res'] ?? 0);
 }
 
@@ -122,7 +122,7 @@ function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string
         $ex = d_one($c, "SELECT id FROM material_kateqoriyalar WHERE ad='" . $c->real_escape_string($katNew) . "' LIMIT 1");
         if ($ex) $kat = (int)$ex['id']; else { $st = $c->prepare('INSERT INTO material_kateqoriyalar (ad) VALUES (?)'); $st->bind_param('s', $katNew); $st->execute(); $kat = (int)$st->insert_id; $st->close(); }
     }
-    $vahid = $vahid === 'metr' ? 'metr' : 'eded'; $stok = round(max(0, $stok), 3); $limit = round(max(0, $limit), 3); $cc = an_catcol($c);
+    $vahid = in_array($vahid, ['metr', 'list', 'cut', 'dest', 'qutu', 'kq', 'litr', 'm2'], true) ? $vahid : 'eded'; $stok = round(max(0, $stok), 3); $limit = round(max(0, $limit), 3); $cc = an_catcol($c);
     $cols = 'ad, olcu, vahid, stok_say, limit_say, vahid_qiymet'; $ph = '?,?,?,?,?,?'; $types = 'sssddd'; $args = [$ad, $olcu, $vahid, $stok, $limit, $qiymet];
     if ($cc !== '') { $cols .= ", $cc"; $ph .= ',?'; $types .= 'i'; $args[] = $kat > 0 ? $kat : null; }
     $st = $c->prepare("INSERT INTO materiallar ($cols) VALUES ($ph)"); if (!$st) return [false, 'Saxlanmadı: ' . $c->error];

@@ -4,8 +4,8 @@ require_once __DIR__ . '/inc/auth_guard.php';
 axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
-require_once __DIR__ . '/inc/anbar_lib.php';
-an_ensure($conn); $uid = (int)($_SESSION['user_id'] ?? 0);
+require_once __DIR__ . '/inc/anbar_qr_lib.php';
+an_q_ensure($conn); $uid = (int)($_SESSION['user_id'] ?? 0);
 $msg = $_SESSION['an_flash'] ?? null; unset($_SESSION['an_flash']);
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -27,9 +27,9 @@ $short = an_shortages($conn); $low = an_lowstock($conn); $mats = an_materials($c
 $way = d_rows($conn, "SELECT a.*, m.ad FROM anbar_alis a JOIN materiallar m ON m.id=a.material_id WHERE a.status='yolda' ORDER BY a.id DESC LIMIT 100");
 $done = d_rows($conn, "SELECT a.*, m.ad FROM anbar_alis a JOIN materiallar m ON m.id=a.material_id WHERE a.status='alindi' ORDER BY a.closed_at DESC LIMIT 10");
 $nItems = 0; $total = 0.0; foreach ($short as $g) foreach ($g as $r) { $nItems++; $total += $r['net'] * (float)($r['mat']['vahid_qiymet'] ?? 0); }
-axca_layout_start('Alınmalılar', 'alinmali');
+axca_layout_start('Alınmalılar', 'anbar'); an_nav('alinmali');
 ?>
-<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">🛒 Alınmalılar</h1><a class="btn ghost" style="margin-left:auto" href="anbar.php">← Anbar</a></div>
+<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">🛒 Alınmalılar</h1><a class="btn" style="margin-left:auto" href="anbar_alis.php">+ Alış yaz</a></div>
 <div class="muted" style="margin-top:4px">Sifariş yazılanda anbarda çatmayan materiallar özü bura düşür, kateqoriya üzrə qruplaşır. Mal gələndə «Gəldi» basın: qalıq artır və gözləyən sifarişlərə avtomatik ayrılır.</div>
 <?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
 <div class="kpis" style="margin-top:12px">
