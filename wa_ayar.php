@@ -30,7 +30,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         else {
             $sample = ['musteri' => 'Test', 'kod' => '0000-00', 'link' => 'https://axcaerp.com', 'mehsul' => 'Test məhsul', 'mebleg' => '100,00 ₼', 'avans' => '0,00 ₼', 'qaliq' => '100,00 ₼', 'tarix' => date('d.m.Y'), 'hazir_tarix' => date('d.m.Y')];
             $params = []; foreach (array_filter(array_map('trim', explode(',', (string)$t['parametrler']))) as $x) $params[] = $sample[$x] ?? '';
-            [$ok, $r] = wa_api_send($ph, (string)$t['sablon'], (string)$t['dil'], $params);
+            if ($ev === 'giris') $params = ['123456'];
+            [$ok, $r] = wa_api_send($ph, (string)$t['sablon'], (string)$t['dil'], $params, $ev === 'giris' ? '123456' : '');
             $flash = [$ok, $ok ? 'Test mesajı göndərildi (id: ' . $r . ').' : $r];
         }
     } elseif ($do === 'retry') {

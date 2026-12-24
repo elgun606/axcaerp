@@ -32,6 +32,7 @@ function wa_events(): array {
         'yolda'    => ['Çatdırılmaya çıxdı', 'Çatdırılma başlayanda', 'musteri,kod', "Salam {{1}}! Sifarişiniz (№ {{2}}) çatdırılmaya çıxdı."],
         'teslim'   => ['Təhvil verildi', 'Hər şey bitəndə', 'musteri,kod', "Sifarişiniz (№ {{2}}) təhvil verildi, {{1}}. Bizi seçdiyiniz üçün təşəkkür edirik!"],
         'borc'     => ['Borc xatırlatması', 'Əl ilə düymə ilə (qalıq borcu olan sifarişlərdə)', 'musteri,kod,qaliq', "Salam {{1}}! Sifarişiniz (№ {{2}}) üzrə qalıq ödəniş {{3}} təşkil edir. Zəhmət olmasa ödənişi nəzərə alın."],
+        'giris'    => ['Sayta giriş kodu', 'Müştəri axca.az-a telefon nömrəsi ilə girəndə. Meta-da «Authentication» növlü şablon («Copy code» düyməsi ilə) yaradın', 'kod', "{{1}} təsdiq kodunuzdur."],
     ];
 }
 
@@ -75,11 +76,12 @@ function wa_order_vars(mysqli $c, array $o): array {
 }
 
 /** Meta Cloud API-yə şablon mesajı. [ok, wa_id|xəta] */
-function wa_api_send(string $phone, string $template, string $lang, array $params): array {
+function wa_api_send(string $phone, string $template, string $lang, array $params, string $otp = ''): array {
     $cfg = wa_cfg();
     if (!wa_ready()) return [false, 'WhatsApp açarları (WA_TOKEN, WA_PHONE_ID) serverdə təyin olunmayıb.'];
     $tpl = ['name' => $template, 'language' => ['code' => $lang]];
     if ($params) $tpl['components'] = [['type' => 'body', 'parameters' => array_map(fn($p) => ['type' => 'text', 'text' => mb_substr(preg_replace('/\s+/u', ' ', (string)$p), 0, 900)], array_values($params))]];
+    if ($otp !== '') $tpl['components'][] = ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $otp]]];   // giriş kodu şablonunun «Copy code» düyməsi
     $body = json_encode(['messaging_product' => 'whatsapp', 'to' => $phone, 'type' => 'template', 'template' => $tpl], JSON_UNESCAPED_UNICODE);
     $ch = curl_init($cfg['base'] . '/' . $cfg['ver'] . '/' . rawurlencode($cfg['phone_id']) . '/messages');
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 6,

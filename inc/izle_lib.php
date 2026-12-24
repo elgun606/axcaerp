@@ -100,5 +100,24 @@ function web_track(mysqli $c, string $raw): array {
         $r = d_one($c, "SELECT * FROM sifarisler WHERE id=$i LIMIT 1");
         if ($r && $live($r) && hash_equals(o_track_token($i, (string)($r['sifaris_id'] ?? $i)), (string)($x['k'] ?? ''))) $out[] = web_track_one($c, $r); else $yox[] = $i;
     }
+    // tel9: sayt nömrəni WhatsApp kodu ilə təsdiqləyib (yalnız server açarı ilə çağırılır) — həmin nömrənin bütün sifarişləri
+    $tel = (string)($in['tel9'] ?? '');
+    if (preg_match('/^\d{9}$/', $tel)) {
+        $have = array_column($out, 'i'); $l4 = substr($tel, -4);
+        foreach (d_rows($c, "SELECT * FROM sifarisler WHERE telefon LIKE '%" . $l4[0] . '%' . $l4[1] . '%' . $l4[2] . '%' . $l4[3] . "%' ORDER BY id DESC LIMIT 5000") as $r) {
+            if (count($out) >= 40) break;
+            if ($live($r) && !in_array((int)$r['id'], $have, true) && substr(preg_replace('/\D/', '', (string)$r['telefon']), -9) === $tel) $out[] = web_track_one($c, $r);
+        }
+    }
     return ['ok' => true, 'orders' => $out, 'yox' => $yox];
+}
+/** Sayta giriş: kodu WhatsApp şablonu («giris» hadisəsi) ilə göndərir. Kodu sayt yaradır və yoxlayır, burada saxlanmır. */
+function web_otp_ready(mysqli $c): bool { require_once __DIR__ . '/wa_lib.php'; $t = wa_ready() ? (wa_templates($c)['giris'] ?? null) : null; return $t && (int)$t['aktiv'] === 1 && $t['sablon'] !== ''; }
+function web_otp(mysqli $c, string $raw): array {
+    $in = json_decode($raw, true); $tel = (string)($in['tel'] ?? ''); $kod = (string)($in['kod'] ?? '');
+    if (!preg_match('/^994\d{9}$/', $tel) || !preg_match('/^\d{6}$/', $kod)) return ['ok' => false, 'msg' => 'Nömrə səhvdir', 'http' => 400];
+    if (!web_otp_ready($c)) return ['ok' => false, 'msg' => 'WhatsApp ilə giriş qurulmayıb', 'http' => 503];
+    $t = wa_templates($c)['giris']; [$ok, $r] = wa_api_send($tel, (string)$t['sablon'], (string)$t['dil'], [$kod], $kod);
+    if (!$ok) error_log('web_otp: ' . $r);
+    return $ok ? ['ok' => true] : ['ok' => false, 'msg' => 'Kod göndərilmədi', 'http' => 502];
 }
