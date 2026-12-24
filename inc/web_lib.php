@@ -66,7 +66,7 @@ function web_order(mysqli $c, string $raw): array {
     if ($qeyd !== '') $lines[] = 'Qeyd: ' . $qeyd;
     if ($link !== '') $lines[] = 'ERP: ' . $link . '/sifaris_bax.php?id=' . (int)$r['id'];
     $tg = web_tg(implode("\n", $lines));
-    return ['ok' => true, 'id' => (int)$r['id'], 'code' => $r['code'], 'tg' => $tg];
+    return ['ok' => true, 'id' => (int)$r['id'], 'code' => $r['code'], 'k' => o_track_token((int)$r['id'], (string)$r['code']), 'tg' => $tg];
 }
 
 function web_pay(mysqli $c, string $raw): array {

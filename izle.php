@@ -12,6 +12,7 @@ require_once __DIR__ . '/inc/musteri_lib.php';
 require_once __DIR__ . '/inc/sikayet_lib.php';
 require_once __DIR__ . '/inc/chat_lib.php';
 require_once __DIR__ . '/inc/konum_lib.php';
+require_once __DIR__ . '/inc/izle_lib.php';
 
 function ih($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 header('X-Robots-Tag: noindex, nofollow');
@@ -100,15 +101,6 @@ if ($o && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array(($_POST['do'
     }
 }
 $data = null;
-function iz_stage_name(string $nov): string {
-    static $map = [
-        'metal_hesabat'=>'Metal hesabat','metal_kesim'=>'Metal kəsim','metal_on_cilalama'=>'Metal ön cila','metal_qaynaq'=>'Metal qaynaq','metal_son_cilalama'=>'Metal son cila','metal_boyama'=>'Metal boya',
-        'laminant_hesabat'=>'Laminant hesabat','laminant_kesim'=>'Laminant kəsim','laminant_pvs'=>'Laminant kənar band','laminant_yigim'=>'Laminant yığım',
-        'mdf_hesabat'=>'MDF hesabat','mdf_kesim'=>'MDF kəsim','mdf_kenar_band'=>'MDF kənar band','mdf_on_yigim'=>'MDF ön yığım','mdf_on_cila'=>'MDF ön cila','mdf_on_boya'=>'MDF ön boya','mdf_son_cila'=>'MDF son cila','mdf_son_boya'=>'MDF son boya','mdf_son_yigim'=>'MDF son yığım',
-        'aksesuar'=>'Aksesuar hazırlığı','catdirilma'=>'Çatdırılma',
-    ];
-    return $map[$nov] ?? ucfirst(str_replace('_', ' ', $nov));
-}
 function iz_dt(?string $d): string {
     if (!$d || strlen($d) < 10) return '';
     $t = strtotime($d); return $t ? date('d.m.Y H:i', $t) : '';
@@ -144,44 +136,10 @@ if ($o) {
         $acc = d_rows($conn, "SELECT COALESCE(NULLIF(a.custom_ad,''), m.ad) AS ad FROM sifaris_aksesuar a LEFT JOIN materiallar m ON m.id=a.material_id WHERE a.sifaris_id=$oid");
         $acc = array_values(array_filter(array_column($acc, 'ad')));
     }
-    /* istehsal mərhələləri: əvvəl yeni tapşırıqlar, yoxdursa köhnə is_emri məntiqi */
-    $stages = []; $started = false; $last = (string)($o['tarix'] ?? '');
-    $newTasks = d_table($conn, 'sifaris_tapshiriq') ? d_rows($conn, "SELECT ad, status, baslama, bitme, created_at FROM sifaris_tapshiriq WHERE sifaris_id=$oid ORDER BY son ASC, kateqoriya_id ASC, sira ASC, id ASC") : [];
-    if ($newTasks) {
-        foreach ($newTasks as $t) {
-            $a = $t['baslama'] ?: ($t['status'] === 'aktiv' ? null : null);
-            $stages[] = ['nov' => '', 'ad' => $t['ad'], 'a' => $t['status'] === 'bitdi' || $t['status'] === 'icrada' ? ($t['baslama'] ?: $t['bitme']) : null, 'b' => $t['status'] === 'bitdi' ? ($t['bitme'] ?: $t['baslama']) : null];
-            foreach (['baslama', 'bitme'] as $k) if ($t[$k] && $t[$k] > $last) $last = (string)$t[$k];
-        }
-    } elseif (d_table($conn, 'is_emri') && d_table($conn, 'hesabat_bolmeleri') && d_table($conn, 'sifaris_hesabat_bolmeleri')) {
-        $raw = [];
-        $hasDet = d_table($conn, 'is_emri_detallar') && d_col($conn, 'is_emri_detallar', 'tamamlama_tarixi');
-        $q = $hasDet
-            ? "SELECT e.nov, MIN(e.tarix) AS a, MAX(d.tamamlama_tarixi) AS b FROM is_emri e LEFT JOIN is_emri_detallar d ON d.is_emri_id=e.id WHERE e.sifaris_id=$oid GROUP BY e.nov"
-            : "SELECT e.nov, MIN(e.tarix) AS a, NULL AS b FROM is_emri e WHERE e.sifaris_id=$oid GROUP BY e.nov";
-        foreach (d_rows($conn, $q) as $r) { $raw[$r['nov']] = $r; if ($r['a'] > $last) $last = (string)$r['a']; if ($r['b'] > $last) $last = (string)$r['b']; }
-        $active = array_column(d_rows($conn, "SELECT h.slug FROM sifaris_hesabat_bolmeleri sh JOIN hesabat_bolmeleri h ON h.id=sh.bolme_id WHERE sh.sifaris_id=$oid"), 'slug');
-        $all = ['metal' => ['metal_hesabat','metal_kesim','metal_on_cilalama','metal_qaynaq','metal_son_cilalama','metal_boyama'],
-                'laminant' => ['laminant_hesabat','laminant_kesim','laminant_pvs','laminant_yigim'],
-                'mdf' => ['mdf_hesabat','mdf_kesim','mdf_kenar_band','mdf_on_yigim','mdf_on_cila','mdf_on_boya','mdf_son_cila','mdf_son_boya','mdf_son_yigim']];
-        foreach ($active as $sl) foreach ($all[$sl] ?? [] as $nov) {
-            $a = $raw[$nov]['a'] ?? null; $b = $raw[$nov]['b'] ?? null;
-            if (substr($nov, -8) === '_hesabat') { $k = $sl . '_kesim'; if (!$a && isset($raw[$k])) { $a = $raw[$k]['a']; $b = $b ?: $raw[$k]['a']; } }
-            $stages[] = ['nov' => $nov, 'a' => $a, 'b' => $b];
-        }
-        foreach (['aksesuar', 'catdirilma'] as $x) if (isset($raw[$x])) $stages[] = ['nov' => $x, 'a' => $raw[$x]['a'], 'b' => $raw[$x]['b']];
-    }
-    $done = 0;
-    foreach ($stages as $s2) { if ($s2['b']) $done++; if ($s2['a']) $started = true; }
-    $nst = count($stages);
-    $statusTxt = 'Qəbul edildi'; $statusKey = 'wait';
-    if ($nst) {
-        if ($done === $nst) { $statusTxt = 'Hazırdır'; $statusKey = 'done'; }
-        elseif ($started) { $statusTxt = 'İstehsalda'; $statusKey = 'prog'; }
-    }
+    /* istehsal mərhələləri: inc/izle_lib.php (saytın «Sifarişlərim» səhifəsi də eyni hesabı göstərir) */
+    extract(iz_stages($conn, $o));
     $slug = strtolower((string)($o['status_slug'] ?? ''));
     $adminTitle = $stMap[$slug]['title'] ?? '';
-    $pct = $nst ? (int)round($done / $nst * 100) : 0;
     $eta = ($statusKey === 'done') ? [] : o_eta_public($conn, $o);
     $etaNote = ($eta && $eta['type'] === 'manual') ? (string)$eta['note'] : '';
     $mqRow = d_table($conn, 'sifaris_muqavile') ? mq_for_order($conn, $oid) : [];
@@ -306,10 +264,10 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
 
   <div class="c"><h2>İstehsal gedişatı</h2><div class="tl">
     <div class="ti done"><span class="dot">✓</span><b>Sifariş qəbul edildi</b><em><?= ih(iz_dt((string)($o['tarix'] ?? ''))) ?></em></div>
-    <?php if ($nst): foreach ($stages as $s2): $k = $s2['b'] ? 'done' : ($s2['a'] ? 'prog' : 'wait'); ?>
-      <div class="ti <?= $k ?>"><span class="dot"><?= $k === 'done' ? '✓' : ($k === 'prog' ? '…' : '') ?></span>
+    <?php if ($nst): foreach ($stages as $s2): $sk = $s2['b'] ? 'done' : ($s2['a'] ? 'prog' : 'wait'); ?>
+      <div class="ti <?= $sk ?>"><span class="dot"><?= $sk === 'done' ? '✓' : ($sk === 'prog' ? '…' : '') ?></span>
         <b><?= ih(!empty($s2['ad']) ? $s2['ad'] : iz_stage_name((string)$s2['nov'])) ?></b>
-        <em><?php if ($k === 'done'): ?>Tamamlandı: <?= ih(iz_dt((string)$s2['b'])) ?><?php elseif ($k === 'prog'): ?>Başlanıb: <?= ih(iz_dt((string)$s2['a'])) ?><?php else: ?>Gözləyir<?php endif; ?></em></div>
+        <em><?php if ($sk === 'done'): ?>Tamamlandı: <?= ih(iz_dt((string)$s2['b'])) ?><?php elseif ($sk === 'prog'): ?>Başlanıb: <?= ih(iz_dt((string)$s2['a'])) ?><?php else: ?>Gözləyir<?php endif; ?></em></div>
     <?php endforeach; else: ?>
       <div class="ti wait"><span class="dot"></span><b>İstehsal mərhələləri tezliklə başlayacaq</b><em><?= $adminTitle !== '' ? ih($adminTitle) : 'Gözləyir' ?></em></div>
     <?php endif; ?>
@@ -329,7 +287,7 @@ button,.btn{display:block;width:100%;margin-top:14px;padding:14px;border:0;borde
     <div id="chSt" style="font-size:13px;color:var(--t2);margin-bottom:8px"></div>
     <div id="chBox" style="max-height:340px;min-height:80px;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 2px">
     <?php foreach ($izThread as $m): $me = $m['kim'] === 'musteri'; ?><div class="cb <?= $me ? 'me' : 'us' ?>" data-id="<?= (int)$m['id'] ?>"><?php if ($m['kim'] === 'ai'): ?><small>🤖 AI köməkçi</small><br><?php elseif ($m['kim'] === 'biz'): ?><small>👤 AXCA əməkdaşı</small><br><?php endif; ?><?= nl2br(ih($m['metn'])) ?><small class="tm"><?= ih(substr((string)$m['created_at'], 11, 5)) ?></small></div><?php endforeach; ?></div>
-    <form id="chF" style="display:flex;gap:8px;margin-top:10px" autocomplete="off"><input id="chI" maxlength="2000" required placeholder="Sualınızı yazın…" style="flex:1;font:inherit;padding:12px;border:1px solid #cbd5e1;border-radius:12px"><button style="font:inherit;font-weight:800;border:0;border-radius:12px;padding:0 18px;color:#fff;background:#2563eb">➤</button></form>
+    <form id="chF" style="display:flex;gap:8px;margin-top:10px" autocomplete="off"><input id="chI" maxlength="2000" required placeholder="Sualınızı yazın…" style="flex:1;width:auto;min-width:0;font:inherit;padding:12px;border:1px solid #cbd5e1;border-radius:12px"><button aria-label="Göndər" style="width:auto;margin:0;font:inherit;font-weight:800;border:0;border-radius:12px;padding:0 18px;color:#fff;background:#2563eb">➤</button></form>
     <style>.cb{max-width:86%;padding:8px 12px;border-radius:14px;font-size:15px;line-height:1.35}.cb.me{background:#dbeafe;align-self:flex-end}.cb.us{background:#f1f5f9;align-self:flex-start}.cb small{color:#64748b;font-size:11px}.cb .tm{display:block;text-align:right}</style>
     <script>(function(){var box=document.getElementById('chBox'),f=document.getElementById('chF'),inp=document.getElementById('chI'),st=document.getElementById('chSt');
     var base='izle.php?i=<?= (int)$o['id'] ?>&k=<?= ih(rawurlencode($k)) ?>',csrf=<?= json_encode($_SESSION['iz_csrf']) ?>,last=0,busy=false;

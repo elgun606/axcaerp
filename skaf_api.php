@@ -19,6 +19,7 @@ declare(strict_types=1);
  *   GET  ?a=webcfg                   -> axca.az saytı üçün: tətbiqin qiymət ayarları (bulud «settings»)
  *   POST ?a=weborder (JSON)          -> axca.az saytından sifariş: {musteri, telefon, unvan?, qeyd?, title, qiymet, pay: nagd|kart, project} + Telegram
  *   POST ?a=webpay (JSON)            -> axca.az kart ödənişi təsdiqləndi: {id, amount, txn} ödəniş yazılır + Telegram
+ *   POST ?a=webtrack (JSON)         -> axca.az «Sifarişlərim»: {items:[{i,k}]} və ya {kod, tel} sifarişlərin gedişatı, ödənişi (ad/telefon/ünvansız)
  *   GET  ?a=stat&ids=1,2             -> bağlı sifarişlərin indiki statusu, müştərisi, müqaviləsi (yalnız oxuyur)
  *   GET  ?a=cats                     -> sifariş kateqoriyaları (yeni sifariş üçün)
  *   POST ?a=create (JSON)            -> {musteri, telefon, unvan?, title?, qiymet?, kat?:[id], project?} ERP-də olmayan layihədən yeni sifariş
@@ -257,6 +258,7 @@ if ($a === 'webrender' && $method === 'POST') {
     if (!empty($r['ok']) && !empty($in['aktiv'])) { $r['aktiv'] = sr_set($conn, (int)$r['id'], 'aktiv'); $ch = curl_init(sr_site() . '/api/renders.php?yenile=1'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4]); curl_exec($ch); curl_close($ch); }   // sayt keşi dərhal yenilənsin
     sk_out($r, !empty($r['ok']) ? 200 : 502);
 }
+if ($a === 'webtrack' && $method === 'POST') { require_once __DIR__ . '/inc/izle_lib.php'; $r = web_track($conn, (string)file_get_contents('php://input', false, null, 0, 20000)); $h = (int)($r['http'] ?? 200); unset($r['http']); sk_out($r, $h); }
 if ($a === 'webpay' && $method === 'POST') { $r = web_pay($conn, (string)file_get_contents('php://input', false, null, 0, 20000)); sk_out($r, $r['ok'] ? 200 : ($r['http'] ?? 400)); }
 
 if ($a === 'variants') {
