@@ -9,15 +9,15 @@ if (!$row) { http_response_code(404); exit; }
 if ($row['st'] !== 'aktiv') { require_once __DIR__ . '/inc/auth_guard.php'; axca_require_staff('text'); }
 $f = SR_DIR . '/' . basename((string)$row['fayl']);
 if (!is_file($f)) { http_response_code(404); exit; }
-// ?w=144|480|960 — sayt kartları üçün kiçik nüsxə (960 — yüksək ölçülü ekranlar üçün) (bir dəfə yaradılır, sonra diskdən verilir); alınmasa orijinal gedir
+// ?w=144|320|480|640|960 — sayt kartları üçün kiçik nüsxə (640, 960 — yüksək ölçülü ekranlar üçün) (bir dəfə yaradılır, sonra diskdən verilir); alınmasa orijinal gedir
 $w = (int)($_GET['w'] ?? 0);
-if (in_array($w, [144, 480, 960], true) && $row['st'] === 'aktiv' && function_exists('imagewebp')) {
-    $t = SR_DIR . '/.w' . $w . '_' . pathinfo($f, PATHINFO_FILENAME) . '.webp';
+if (in_array($w, [144, 320, 480, 640, 960], true) && $row['st'] === 'aktiv' && function_exists('imagewebp')) {
+    $t = SR_DIR . '/.v' . $w . '_' . pathinfo($f, PATHINFO_FILENAME) . '.webp';
     if (!is_file($t) || filemtime($t) < filemtime($f)) {
         $im = substr($f, -5) === '.webp' ? @imagecreatefromwebp($f) : @imagecreatefromstring((string)file_get_contents($f));
         if ($im) {
             $sw = imagesx($im);
-            if ($sw > $w) { $sm = imagescale($im, $w, -1, IMG_BICUBIC); if ($sm) { @imagewebp($sm, $t . '.tmp', $w >= 960 ? 86 : 78) && @rename($t . '.tmp', $t); imagedestroy($sm); } }
+            if ($sw > $w) { $sm = imagescale($im, $w, -1, IMG_BICUBIC); if ($sm) { @imagewebp($sm, $t . '.tmp', $w >= 960 ? 80 : ($w >= 640 ? 75 : 72)) && @rename($t . '.tmp', $t); imagedestroy($sm); } }
             imagedestroy($im);
         }
     }
