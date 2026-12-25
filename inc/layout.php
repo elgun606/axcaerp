@@ -8,7 +8,7 @@ function axca_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'U
 /** Menyuda qırmızı say: usta — təhvil gözləyən aksesuar, anbar — qaytarma və təsdiqlər. */
 function axca_menu_say(): array {
     $c = $GLOBALS['conn'] ?? null; $u = (int)($_SESSION['user_id'] ?? 0); if (!$c instanceof mysqli || !$u) return [];
-    try { require_once __DIR__ . '/usta_lib.php'; $p = iz_perm($c, $u); $q = $p['anbar'] ? us_say($c) : 0; $m = us_say($c, $u); return $p['admin'] ? ['ustaaks' => $q + $m, 'antesdiq' => iz_say($c)] : ['ustaaks' => $m, 'ustalar' => $q, 'antesdiq' => $p['tesdiq'] ? iz_say($c) : 0]; } catch (Throwable $e) { return []; }
+    try { require_once __DIR__ . '/usta_lib.php'; $p = iz_perm($c, $u); $q = $p['anbar'] ? us_say($c) : 0; $m = us_say($c, $u); if ($p['anbar'] || $p['admin']) { require_once __DIR__ . '/qr_lib.php'; $z = qz_say($c); } return $p['admin'] ? ['qr' => $z, 'ustaaks' => $q + $m, 'antesdiq' => iz_say($c)] : ['qr' => $z ?? 0, 'ustaaks' => $m, 'ustalar' => $q, 'antesdiq' => $p['tesdiq'] ? iz_say($c) : 0]; } catch (Throwable $e) { return []; }
 }
 /** [kateqoriya => [[açar, href|null, ad, ikon], ...]] */
 function axca_menu(): array {
@@ -43,6 +43,8 @@ function axca_menu(): array {
         ],
         'İstehsalat (Sex)' => [
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
+            ['qr',         'qr.php', 'QR oxut', 'bi-qr-code-scan'],
+            ['qrkod',      'qr_kodlar.php', 'QR etiketlər', 'bi-tags'],
             ['stansiya',   'stansiyalar.php', 'İş masaları', 'bi-display'],
             ['reytinq',    'reytinq.php', 'Usta reytinqi', 'bi-trophy'],
             ['catdirilma', 'catdirilma.php', 'Çatdırılma masası', 'bi-box-seam'],
@@ -77,10 +79,10 @@ function axca_menu(): array {
     ];
     if ($isStaff) return $all;
     // usta və digər istifadəçilər yalnız öz tapşırıqlarını görür
-    $o = ['İstehsalat' => [['tapshiriq', 'tapshiriqlar.php', 'Tapşırıqlarım', 'bi-list-check'], ['ustaaks', 'usta_aksesuar.php?men=1', 'Aksesuarlarım', 'bi-person-gear']]];
+    $o = ['İstehsalat' => [['tapshiriq', 'tapshiriqlar.php', 'Tapşırıqlarım', 'bi-list-check'], ['qr', 'qr.php', 'QR oxut', 'bi-qr-code-scan'], ['ustaaks', 'usta_aksesuar.php?men=1', 'Aksesuarlarım', 'bi-person-gear']]];
     if (($GLOBALS['conn'] ?? null) instanceof mysqli) {   // «Anbarçı» və «Anbar təsdiqi» rolları
         require_once __DIR__ . '/izn_lib.php'; $p = iz_perm($GLOBALS['conn'], (int)($_SESSION['user_id'] ?? 0));
-        if ($p['anbar']) $o['Anbar'] = array_merge([['anbar', 'anbar_qr.php', 'QR oxut, qəbul, sayım', 'bi-qr-code-scan'], ['alis', 'anbar_alis.php', 'Alış', 'bi-bag-plus'], ['qaime', 'qaime.php', 'Şəkilli qaimə', 'bi-receipt'], ['etiket', 'anbar_etiket.php', 'Etiket çapı', 'bi-printer'], ['ustalar', 'usta_aksesuar.php', 'Ustalara təhvil', 'bi-people']], $p['tesdiq'] ? [['antesdiq', 'anbar_tesdiq.php', 'Təsdiqlər', 'bi-check2-square']] : []);
+        if ($p['anbar']) $o['Anbar'] = array_merge([['anbar', 'anbar_qr.php', 'Mal: qəbul, sayım', 'bi-qr-code-scan'], ['alis', 'anbar_alis.php', 'Alış', 'bi-bag-plus'], ['qaime', 'qaime.php', 'Şəkilli qaimə', 'bi-receipt'], ['etiket', 'anbar_etiket.php', 'Mal etiketi', 'bi-printer'], ['qrkod', 'qr_kodlar.php', 'QR etiketlər', 'bi-tags'], ['ustalar', 'usta_aksesuar.php', 'Ustalara təhvil', 'bi-people']], $p['tesdiq'] ? [['antesdiq', 'anbar_tesdiq.php', 'Təsdiqlər', 'bi-check2-square']] : []);
     }
     return $o;
 }

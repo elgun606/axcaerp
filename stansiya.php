@@ -166,6 +166,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-
   <?php if ($workerId): $wst = ie_worker_stats($conn, (int)$workerId, 30); ?><div class="today">Bu gün<br><b><?= axca_h(st_dur($todaySec)) ?></b> · <?= $todayN ?> iş</div>
   <div class="today" title="Son 30 gün: təsdiqlənmiş qüsurlar">Səhv (30 gün)<br><b style="color:<?= $wst['err'] ? '#fca5a5' : '#86efac' ?>"><?= axca_h(ie_stats_line($wst)) ?></b></div><?php endif; ?>
   <div class="sp"></div>
+  <a class="btn" style="text-decoration:none" href="qr.php?s=<?= $sid ?>&t=<?= axca_h(urlencode((string)$st['token'])) ?>">QR oxut</a>
   <form method="post" class="pinf"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="pin"><input type="password" name="pin" inputmode="numeric" autocomplete="off" placeholder="PIN" maxlength="16"><button class="btn" type="submit"><?= $workerId ? 'Dəyiş' : 'Daxil ol' ?></button></form>
   <?php if ($pinUid): ?><form method="post"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="do" value="logout"><button class="btn" type="submit">Çıxış</button></form><?php endif; ?>
   <div class="clock" id="clk"><?= date('H:i') ?></div>

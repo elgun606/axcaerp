@@ -224,6 +224,7 @@ body{margin:0;background:#eef2f7;color:#0f172a;font-family:system-ui,-apple-syst
 <?php endif; ?>
 
   <div class="card">
+    <?php require_once __DIR__ . '/inc/qr_lib.php'; if ($qzL = qz_itkiler($conn, $oid)): ?><div class="warn" style="background:#fdecea;color:#7f1d1d;border-color:#f5b5b0;margin-bottom:10px"><b>Yenidən hazırlanmalı detal: <?= count($qzL) ?></b><?php foreach ($qzL as $x): ?><br><?= axca_h($x['ad'] . ' ' . $x['olcu']) ?> (<?= QZ_ITKI[$x['itki']] ?>)<?php endforeach; ?></div><?php endif; ?>
     <h2>📋 Detallar <span class="muted" style="font-weight:400;font-size:14px">(yığdıqca üstünə toxunub işarələyin)</span></h2>
 <?php if (!$parts): ?>
     <div class="warn">Bu sifariş üçün kəsim detalları (hesabat) tapılmadı. Yuxarıdakı qeyd və şəkillərə baxıb yığın.</div>

@@ -12,6 +12,7 @@ axca_guard_session();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/surucu_lib.php';
+require_once __DIR__ . '/inc/qr_lib.php';
 require_once __DIR__ . '/inc/surucu_is_lib.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 
@@ -211,6 +212,7 @@ if ($kiosk) {
       <div>
         <div class="kod"><?= axca_h($r['kod']) ?> <span style="font-weight:600"><?= axca_h($r['musteri']) ?></span> <?php if ((int)$r['tid'] === 0): ?><span class="tag alt">köhnə status</span><?php endif; ?></div>
         <div class="meta"><?= axca_h($r['ad']) ?><?= $r['hazir_vaxt'] ? ' · hazır oldu: ' . axca_h($azDt($r['hazir_vaxt'])) : '' ?></div>
+        <?= qz_paket_yazi($conn, (int)$r['id'], false) ?>
         <div class="meta"><i class="bi bi-geo-alt"></i> <?= axca_h($r['unvan'] ?: 'ünvan yoxdur') ?><?php if ($r['unvan']): ?> · <a href="<?= axca_h($map($r['unvan'])) ?>" target="_blank" rel="noopener">xəritə</a><?php endif; ?>
           <?php if ($r['telefon']): ?> · <a href="tel:<?= axca_h($r['telefon']) ?>"><i class="bi bi-telephone"></i> <?= axca_h($r['telefon']) ?></a><?php endif; ?></div>
       </div>
@@ -241,7 +243,7 @@ if ($kiosk) {
         <div><div class="kod" style="font-weight:800;font-size:16px"><?= axca_h($r['kod']) ?> <span style="font-weight:600"><?= axca_h($r['musteri']) ?></span></div>
           <div class="muted" style="font-size:13px"><?= axca_h($r['ad']) ?> · təhvil: <?= axca_h($azDt($r['tehvil_vaxti'])) ?></div>
           <div class="muted" style="font-size:13px"><i class="bi bi-geo-alt"></i> <?= axca_h($r['unvan'] ?: 'ünvan yoxdur') ?><?php if ($r['unvan']): ?> · <a href="<?= axca_h($map($r['unvan'])) ?>" target="_blank" rel="noopener">xəritə</a><?php endif; ?>
-            <?php if ($r['telefon']): ?> · <a href="tel:<?= axca_h($r['telefon']) ?>"><?= axca_h($r['telefon']) ?></a><?php endif; ?></div></div>
+            <?php if ($r['telefon']): ?> · <a href="tel:<?= axca_h($r['telefon']) ?>"><?= axca_h($r['telefon']) ?></a><?php endif; ?></div><?= qz_paket_yazi($conn, (int)$r['sifaris_id'], true) ?></div>
         <div style="text-align:right"><?php if ($due > 0.009): ?><b class="msg-err" style="font-size:18px"><?= axca_h(d_money($due)) ?></b><div class="muted" style="font-size:12px">yığılmalı</div><?php else: ?><b class="msg-ok">Ödənilib</b><?php endif; ?></div>
       </div>
       <form method="post" class="row">

@@ -256,6 +256,8 @@ function sc_deliver(mysqli $c, int $lid, float $got, float $fee, int $actor, str
     if (!$l || $l['status'] !== 'yolda') return [false, 'Bu sətir artıq yolda deyil.'];
     $got = round(max(0, $got), 2); $fee = round(max(0, $fee), 2);
     $oid = (int)$l['sifaris_id']; $sid = (int)$l['surucu_id'];
+    require_once __DIR__ . '/qr_lib.php'; $pk = qz_paket_hal($c, $oid);   // paket etiketləri: qr.php
+    if ($pk['n'] && $pk['bq'] && qz_ayar($c, 'qz_paket') === 'blok') return [false, 'Paketlər tam boşaldılmayıb: ' . implode(', ', $pk['bq']) . '. Əvvəl onları QR ilə oxudun.'];
     $c->query("UPDATE catdirilma_setir SET status='catdi', bitme_vaxti=NOW(), yigilan=$got, haqq=$fee WHERE id=$lid AND status='yolda'");
     if ($c->affected_rows < 1) return [false, 'Bu sətir artıq bağlanıb.'];
     $d = d_one($c, "SELECT ad FROM surucular WHERE id=$sid"); $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$oid")['sifaris_id'] ?? $oid);
@@ -282,7 +284,7 @@ function sc_return(mysqli $c, int $lid, string $why = ''): array {
     $st->bind_param('si', $why, $lid); $st->execute(); $st->close();
     $oid = (int)$l['sifaris_id'];
     if ($t = sc_task($c, $oid)) if ($t['status'] === 'icrada') $c->query("UPDATE sifaris_tapshiriq SET status='aktiv', baslama=NULL, icraci=NULL WHERE id=" . (int)$t['id']);
-    sc_old_status($c, $oid, 'ready');
+    sc_old_status($c, $oid, 'ready'); require_once __DIR__ . '/qr_lib.php'; qz_paket_sifir($c, $oid);
     return [true, 'Sifariş geri qayıtdı, yenidən "Hazırdır" siyahısındadır.'];
 }
 

@@ -14,6 +14,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
+require_once __DIR__ . '/inc/qr_lib.php';
 
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
@@ -51,11 +52,6 @@ if ($key !== '') {
 }
 $oid = (int)$task['sifaris_id'];
 
-/* ---------- band kodu (köhnə panellə eyni format: 100 + qısa*10 + uzun) ---------- */
-function ks_band_enc($raw): int {
-    if (is_array($raw)) { $q = (!empty($raw['q1']) ? 1 : 0) + (!empty($raw['q2']) ? 1 : 0); $u = (!empty($raw['u1']) ? 1 : 0) + (!empty($raw['u2']) ? 1 : 0); return 100 + $q * 10 + $u; }
-    return ($raw === true || $raw === 1 || $raw === '1' || $raw === 'on' || $raw === 'true') ? 1 : 0;
-}
 /** [qısa, uzun, var?] */
 function ks_band_dec(int $v): array {
     if ($v >= 100) { $c = $v - 100; return [intdiv($c, 10), $c % 10, $c > 0]; }
@@ -65,27 +61,7 @@ function ks_band_dec(int $v): array {
 
 /* ---------- hesabatdan köhnə qaydada import (təkrar etmir) ---------- */
 $bolSlugs = $type === 'laminant' ? "'laminant','laminat'" : "'mdf'";
-if (d_table($conn, 'hesabatlar') && d_table($conn, 'hesabat_bolmeleri') && d_col($conn, $TB, 'hesabat_id')) {
-    foreach (d_rows($conn, "SELECT h.id AS rep_id, h.data_json, h.user_id, h.qeyd FROM hesabatlar h JOIN hesabat_bolmeleri b ON b.id=h.bolme_id WHERE h.sifaris_id=$oid AND b.slug IN ($bolSlugs)") as $h) {
-        $rep = (int)$h['rep_id'];
-        if (d_one($conn, "SELECT id FROM $TB WHERE hesabat_id=$rep LIMIT 1")) continue;
-        $items = json_decode((string)$h['data_json'], true);
-        if (!is_array($items) || !$items) continue;
-        $uid = (int)$h['user_id']; $hq = (string)$h['qeyd'];
-        $b = $conn->prepare("INSERT INTO $TB (sifaris_id, usta_id, qeyd, hesabat_id) VALUES (?,?,?,?)");
-        if (!$b) continue;
-        $b->bind_param('iisi', $oid, $uid, $hq, $rep); $b->execute(); $bid = (int)$conn->insert_id; $b->close();
-        $d = $conn->prepare("INSERT INTO $TD (baslik_id, $MC, en_mm, uzun_mm, miqdar, kenar_band, qeyd) VALUES (?,?,?,?,?,?,?)");
-        if (!$d) continue;
-        foreach ($items as $it) {
-            $nov = (string)($it[$type . '_ad'] ?? $it['novu'] ?? ($type === 'laminant' ? ($task['laminant_rengi'] ?? '') : ''));
-            $en = (int)($it['en'] ?? 0); $uz = (int)($it['uzun'] ?? $it['uzunluq'] ?? 0); $mq = max(1, (int)($it['miqdar'] ?? 1));
-            $bc = ks_band_enc($it['band'] ?? $it['kenar_band'] ?? 0); $q = (string)($it['qeyd'] ?? '');
-            $d->bind_param('isiiiis', $bid, $nov, $en, $uz, $mq, $bc, $q); $d->execute();
-        }
-        $d->close();
-    }
-}
+qz_import($conn, $oid, $type === 'mdf' ? 'M' : 'L');
 
 /* ---------- köhnə sifariş statusu (varsa) ---------- */
 function ks_old_status(mysqli $c, int $oid, string $type): void {
@@ -106,7 +82,7 @@ if ($isPost) {
         else {
             if ($task['status'] === 'aktiv') tk_action($conn, $tid, 'start', $actor, true);
             if ($do === 'done') $conn->query("UPDATE $TD SET status='done' WHERE id=$did");
-            elseif ($do === 'undo') $conn->query("UPDATE $TD SET status='pending' WHERE id=$did");
+            elseif ($do === 'undo') { $conn->query("UPDATE $TD SET status='pending' WHERE id=$did"); qz_setir_geri($conn, $type, $did, 'kesim'); }
             elseif ($do === 'all') $conn->query("UPDATE $TD d JOIN $TB b ON b.id=d.baslik_id SET d.status='done' WHERE b.sifaris_id=$oid AND COALESCE(d.status,'pending')<>'done'");
             else { echo json_encode(['ok' => false, 'msg' => 'Əməliyyat tanınmadı.']); exit; }
             $left = (int)(d_one($conn, "SELECT COUNT(*) AS n FROM $TD d JOIN $TB b ON b.id=d.baslik_id WHERE b.sifaris_id=$oid AND COALESCE(d.status,'pending')<>'done'")['n'] ?? 0);

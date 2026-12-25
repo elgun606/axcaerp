@@ -31,7 +31,7 @@ canvas{width:100%;height:190px;border:2px dashed #94a3b8;border-radius:12px;back
 button{font:inherit;font-weight:800;border:0;border-radius:12px;padding:14px 18px;color:#fff;background:#16a34a;cursor:pointer;width:100%;margin-top:12px;font-size:18px}button.g{background:#e2e8f0;color:#334155;width:auto;font-size:14px;padding:8px 14px;margin:8px 0 0}
 .ok{background:#e8f7ee;color:#116b35;border:1px solid #9ad3b0;border-radius:12px;padding:12px;margin-bottom:12px}.er{background:#fdecea;color:#7f1d1d;border:1px solid #f5b5ae;border-radius:12px;padding:12px;margin-bottom:12px}
 .mt{font-size:12px;color:#64748b;word-break:break-all;margin-top:8px}
-@media print{body{background:#fff}.np{display:none!important}.c{border:0;padding:0}}</style></head><body><div class="w">
+#mqr{display:none}@media print{#mqr{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:12px}#mqr svg{width:22mm;height:22mm}body{background:#fff}.np{display:none!important}.c{border:0;padding:0}}</style></head><body><div class="w">
 <?php if (!empty($_GET['ok'])): ?><div class="ok np">✔ Müqavilə uğurla imzalandı. Təşəkkür edirik! Bu səhifəni çap edib və ya PDF kimi saxlaya bilərsiniz.</div><?php endif; ?>
 <?php if ($err !== ''): ?><div class="er np"><?= $h($err) ?></div><?php endif; ?>
 <div class="c"><h1>Müqavilə № <?= $h($code) ?></h1><div class="txt"><?= $h($m['metn']) ?></div></div>
@@ -68,4 +68,5 @@ document.getElementById('f').onsubmit=function(e){
 })();
 </script>
 <?php endif; ?>
+<div id="mqr"><span></span><small>Müqavilənin elektron nüsxəsi:<br>kodu telefonla oxudun</small></div><script src="assets/vendor/qrcode.js"></script><script>try{const q=qrcode(0,'M');q.addData(<?= json_encode(mq_url($m)) ?>);q.make();document.querySelector('#mqr span').innerHTML=q.createSvgTag({cellSize:3,margin:0,scalable:true})}catch(e){document.getElementById('mqr').remove()}</script>
 <div class="mt np" style="text-align:center"><?= $h($m['sirket']) ?></div></div></body></html>

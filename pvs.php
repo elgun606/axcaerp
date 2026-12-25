@@ -13,6 +13,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/tasks_lib.php';
 require_once __DIR__ . '/inc/status_lib.php';
+require_once __DIR__ . '/inc/qr_lib.php';
 
 
 $tid = (int)($_GET['t'] ?? ($_POST['t'] ?? 0));
@@ -73,7 +74,7 @@ if ($isPost) {
         else {
             if ($task['status'] === 'aktiv') tk_action($conn, $tid, 'start', $actor, true);
             if ($do === 'done') $conn->query("UPDATE $TD SET pvs_status='done' WHERE id=$did");
-            elseif ($do === 'undo') $conn->query("UPDATE $TD SET pvs_status='pending' WHERE id=$did");
+            elseif ($do === 'undo') { $conn->query("UPDATE $TD SET pvs_status='pending' WHERE id=$did"); qz_setir_geri($conn, $type, $did, 'pvs'); }
             elseif ($do === 'all') $conn->query("UPDATE $TD d JOIN $TB b ON b.id=d.baslik_id SET d.pvs_status='done' WHERE b.sifaris_id=$oid AND $bandWhere AND COALESCE(d.pvs_status,'pending')<>'done'");
             $left = (int)(d_one($conn, "SELECT COUNT(*) AS n FROM $TD d JOIN $TB b ON b.id=d.baslik_id WHERE b.sifaris_id=$oid AND $bandWhere AND COALESCE(d.pvs_status,'pending')<>'done'")['n'] ?? 0);
             $out = ['ok' => true, 'left' => $left, 'all_done' => false];
