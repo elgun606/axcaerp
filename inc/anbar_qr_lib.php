@@ -6,6 +6,7 @@ declare(strict_types=1);
  */
 require_once __DIR__ . '/anbar_lib.php';
 require_once __DIR__ . '/detal_lib.php';
+require_once __DIR__ . '/alis_lib.php';
 
 const AN_VAHID = ['eded' => 'ədəd', 'metr' => 'metr', 'list' => 'list', 'cut' => 'cüt', 'dest' => 'dəst', 'qutu' => 'qutu', 'kq' => 'kq', 'litr' => 'litr', 'm2' => 'm²'];
 function an_vahid(string $v): string { return AN_VAHID[$v] ?? ($v !== '' ? $v : 'ədəd'); }
@@ -31,8 +32,6 @@ function an_q_ensure(mysqli $c): void {
     static $d = false; if ($d) return; $d = true; an_ensure($c); da_ensure($c);
     $c->query("CREATE TABLE IF NOT EXISTS anbar_sayim (id INT AUTO_INCREMENT PRIMARY KEY, ad VARCHAR(120) NOT NULL DEFAULT '', basladi DATETIME NOT NULL, bitdi DATETIME NULL, status VARCHAR(8) NOT NULL DEFAULT 'aciq', user_id INT NULL, netice TEXT NULL, KEY s (status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $c->query("CREATE TABLE IF NOT EXISTS anbar_sayim_setir (id INT AUTO_INCREMENT PRIMARY KEY, sayim_id INT NOT NULL, kod VARCHAR(20) NOT NULL, sistem DECIMAL(12,3) NOT NULL DEFAULT 0, sayilan DECIMAL(12,3) NOT NULL DEFAULT 0, tarix DATETIME NOT NULL, user_id INT NULL, UNIQUE KEY sk (sayim_id, kod)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    foreach (['vahid_qiymet' => 'DECIMAL(12,4) NULL', 'tedarikci' => "VARCHAR(120) NOT NULL DEFAULT ''", 'tarix' => 'DATE NULL', 'sened' => "VARCHAR(20) NOT NULL DEFAULT ''"] as $col => $def)
-        if (!d_col($c, 'anbar_alis', $col)) $c->query("ALTER TABLE anbar_alis ADD COLUMN $col $def");
     foreach (d_rows($c, "SHOW COLUMNS FROM materiallar WHERE Field IN ('vahid_qiymet','vahid')") as $r) {   // 0.015 ₼-lik mallar üçün 4 rəqəm; köhnə bazada vahid ENUM ola bilər
         if ($r['Field'] === 'vahid_qiymet' && preg_match('/^decimal\(\d+,([0-3])\)/i', (string)$r['Type'])) $c->query('ALTER TABLE materiallar MODIFY vahid_qiymet DECIMAL(12,4) NULL DEFAULT 0');
         if ($r['Field'] === 'vahid' && stripos((string)$r['Type'], 'enum') === 0) $c->query("ALTER TABLE materiallar MODIFY vahid VARCHAR(10) NULL DEFAULT 'eded'");
@@ -42,7 +41,7 @@ function an_q_ensure(mysqli $c): void {
 
 /** Anbarın bölmələri — bütün anbar səhifələrinin üstündə eyni menyu. */
 function an_nav(string $on): void {
-    $t = ['anbar' => ['anbar.php', 'bi-box-seam', 'Aksesuar və material'], 'detal' => ['detal_anbar.php', 'bi-layers', 'List qalığı və detal'], 'alis' => ['anbar_alis.php', 'bi-bag-plus', 'Alış'], 'qr' => ['anbar_qr.php', 'bi-qr-code-scan', 'QR oxut / sayım'], 'etiket' => ['anbar_etiket.php', 'bi-printer', 'Etiket çapı'], 'alinmali' => ['alinmalilar.php', 'bi-cart', 'Alınmalılar']];
+    $t = ['anbar' => ['anbar.php', 'bi-box-seam', 'Aksesuar və material'], 'detal' => ['detal_anbar.php', 'bi-layers', 'List qalığı və detal'], 'alis' => ['anbar_alis.php', 'bi-bag-plus', 'Alış'], 'qr' => ['anbar_qr.php', 'bi-qr-code-scan', 'QR oxut, qəbul'], 'etiket' => ['anbar_etiket.php', 'bi-printer', 'Etiket çapı'], 'alinmali' => ['alinmalilar.php', 'bi-cart', 'Alınmalılar']];
     echo '<style>.an-nav{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:none}.an-nav::-webkit-scrollbar{display:none}.an-nav a{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-weight:600;font-size:14px}.an-nav a.on{background:var(--s1);border-color:var(--s1);color:#fff}</style><nav class="an-nav" aria-label="Anbar bölmələri">';
     foreach ($t as $k => [$h, $i, $l]) echo '<a href="' . $h . '"' . ($k === $on ? ' class="on" aria-current="page"' : '') . '><i class="bi ' . $i . '"></i>' . $l . '</a>';
     echo '</nav><script>(function(){var a=document.querySelector(".an-nav .on");if(a)a.parentNode.scrollLeft=a.offsetLeft-60})()</script>';
@@ -69,26 +68,27 @@ function an_item(mysqli $c, string $kod): ?array {
 }
 
 /**
- * Alış: sətirlər anbara girir, qiymət yenilənir, tarixçəyə və alışlara yazılır. Hamısı bir əməliyyatdır.
- * $rows: [['mid','ad','olcu','kat','vahid','q','qiymet'(vahid),'cem']]; $h: tedarikci, tarix, odenis ('' | nagd | nisye), due
- * Qaytarır [ok, mesaj, [material id-ləri => say], cəmi]
+ * Alış: sətirlər «yolda» yazılır, qiymət yenilənir; mal gələndə skanla qəbul olunur ($h['indi'] — mal artıq buradadır, dərhal qəbul). Hamısı bir əməliyyatdır.
+ * $rows: [['mid','ad','olcu','kat','vahid','q','qiymet'(vahid),'cem']]; $h: tedarikci, tarix, odenis ('' | nagd | nisye), due, hara ('anbar' | 'ust'), sif (sifariş kodu), indi
+ * Qaytarır [ok, mesaj, sened, cəmi]
  */
 function an_buy(mysqli $c, array $h, array $rows, int $uid): array {
     an_q_ensure($c); $ted = mb_substr(trim((string)($h['tedarikci'] ?? '')), 0, 120);
     $tarix = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($h['tarix'] ?? '')) ? (string)$h['tarix'] : date('Y-m-d');
+    [$x, $yer, $oid] = al_dest($c, (string)($h['hara'] ?? ''), (string)($h['sif'] ?? '')); if ($x !== '') return [false, $x, '', 0]; $indi = !empty($h['indi']);
     $L = [];
     foreach (array_values($rows) as $i => $r) {
         $ad = trim((string)($r['ad'] ?? '')); $mid = (int)($r['mid'] ?? 0); $q = an_q($r['q'] ?? 0); $f = an_q($r['qiymet'] ?? 0); $cem = round((float)str_replace([' ', ','], ['', '.'], (string)($r['cem'] ?? '0')), 2);
         if ($mid <= 0 && $ad === '' && $q <= 0) continue;
-        $n = $i + 1; if ($mid <= 0 && mb_strlen($ad) < 2) return [false, $n . '-ci sətir: malın adını yazın.', [], 0];
-        if ($q <= 0) return [false, $n . '-ci sətir: sayı yazın.', [], 0];
-        if ($f < 0 || $cem < 0) return [false, $n . '-ci sətir: qiymət mənfi ola bilməz.', [], 0];
+        $n = $i + 1; if ($mid <= 0 && mb_strlen($ad) < 2) return [false, $n . '-ci sətir: malın adını yazın.', '', 0];
+        if ($q <= 0) return [false, $n . '-ci sətir: sayı yazın.', '', 0];
+        if ($f < 0 || $cem < 0) return [false, $n . '-ci sətir: qiymət mənfi ola bilməz.', '', 0];
         if ($cem <= 0) $cem = round($q * $f, 2); elseif ($f <= 0 || abs($q * $f - $cem) > .011) $f = round($cem / $q, 4);   // ümumi məbləğ üstündür
         $L[] = ['mid' => $mid, 'ad' => $ad, 'q' => $q, 'f' => $f, 'cem' => $cem] + $r;
     }
-    if (!$L) return [false, 'Ən azı bir mal yazın.', [], 0];
+    if (!$L) return [false, 'Ən azı bir mal yazın.', '', 0];
     $pay = (string)($h['odenis'] ?? ''); if ($pay !== '') { require_once __DIR__ . '/xerc_lib.php'; xr_ensure($c); }
-    $sum = 0.0; $got = []; $names = []; $sen = 'A' . date('ymdHis') . random_int(100, 999); $u = $uid > 0 ? $uid : null;
+    $sum = 0.0; $names = []; $sen = al_no();
     $c->begin_transaction();
     try {
         foreach ($L as $r) {
@@ -101,19 +101,17 @@ function an_buy(mysqli $c, array $h, array $rows, int $uid): array {
                 $mid = (int)$x;
             }
             $m = d_one($c, "SELECT ad FROM materiallar WHERE id=$mid"); if (!$m) throw new RuntimeException('Material tapılmadı.');
-            [$ok, $x] = an_adjust($c, $mid, 'giris', $r['q'], 'Alış' . ($ted !== '' ? ': ' . $ted : '') . ' · ' . an_fmt($r['q']) . ' × ' . an_qiy($r['f']) . ' = ' . an_pul($r['cem']) . ' ₼', $uid); if (!$ok) throw new RuntimeException((string)$x);
             if ($r['f'] > 0) $c->query('UPDATE materiallar SET vahid_qiymet=' . round($r['f'], 4) . " WHERE id=$mid");
-            $st = $c->prepare("INSERT INTO anbar_alis (material_id, miqdar, geldi, status, qeyd, user_id, created_at, closed_at, vahid_qiymet, tedarikci, tarix, sened) VALUES (?, ?, ?, 'alindi', 'Alış', ?, NOW(), NOW(), ?, ?, ?, ?)");
-            $st->bind_param('iddidsss', $mid, $r['q'], $r['q'], $u, $r['f'], $ted, $tarix, $sen); $st->execute(); $st->close();
-            $got[$mid] = ($got[$mid] ?? 0) + $r['q']; $sum += $r['cem']; $names[] = $m['ad'];
+            $id = al_line($c, $sen, $mid, $r['q'], $r['f'], $ted, $tarix, $yer, $oid, $uid); if ($indi) al_take($c, $id, $r['q'], $yer, $oid, $uid);
+            $sum += $r['cem']; $names[] = $m['ad'];
         }
         if ($pay !== '' && $sum > 0) {
             [$ok, $x] = xr_add($c, ['tarix' => $tarix, 'mebleg' => $sum, 'tip' => 'Material', 'alt' => 'Anbar alışı', 'ad' => mb_substr(implode(', ', array_unique($names)), 0, 250), 'qeyd' => 'Anbar alışı ' . $sen . ($ted !== '' ? ' · ' . $ted : ''), 'is_nisye' => $pay === 'nisye' ? 1 : 0, 'nisye_supplier' => $ted, 'nisye_due' => (string)($h['due'] ?? '')], $uid);
             if (!$ok) throw new RuntimeException((string)$x);
         }
         $c->commit();
-    } catch (Throwable $e) { $c->rollback(); return [false, 'Alış yazılmadı: ' . $e->getMessage(), [], 0]; }
-    return [true, count($L) . ' mal anbara daxil oldu, cəmi ' . an_pul($sum) . ' ₼.' . ($pay === 'nagd' ? ' Xərclərə yazıldı.' : ($pay === 'nisye' ? ' Xərclərə nisyə kimi yazıldı.' : '')), $got, $sum];
+    } catch (Throwable $e) { $c->rollback(); return [false, 'Alış yazılmadı: ' . $e->getMessage(), '', 0]; }
+    return [true, count($L) . ($indi ? ($yer === 'ust' ? ' mal ustanovkaya yazıldı' : ' mal anbara daxil oldu') : ' mal alışa yazıldı') . ', cəmi ' . an_pul($sum) . ' ₼.' . ($pay === 'nagd' ? ' Xərclərə yazıldı.' : ($pay === 'nisye' ? ' Xərclərə nisyə kimi yazıldı.' : '')), $sen, $sum];
 }
 
 /** Hazır siyahıdan seçilənləri əlavə et: ['kateqoriya|sıra', …]. Olanlar keçilir. */

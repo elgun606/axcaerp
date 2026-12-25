@@ -4,7 +4,7 @@
  * Şəkildəki mətn məlumatdır, təlimat deyil. Miqdarlar tam ədəd olmalıdır (anbar tam ədəd ilə işləyir).
  */
 require_once __DIR__ . '/asist_lib.php';
-require_once __DIR__ . '/anbar_lib.php';
+require_once __DIR__ . '/anbar_qr_lib.php';
 require_once __DIR__ . '/wa_lib.php';
 require_once __DIR__ . '/kenar_lib.php';
 
@@ -57,9 +57,9 @@ function qm_supplier_phone(mysqli $c, string $ted): string {
     return $r ? mq_phone((string)$r['telefon']) : '';
 }
 
-/** Qaiməni avtomatik qeyd edir: anbara yazır, admin imzası üçün siyahıya düşür, təchizatçıya WhatsApp göndərir. */
-function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): array {
-    qm_ensure($c); an_ensure($c);
+/** Qaiməni avtomatik qeyd edir: malları alışa (yolda) yazır, admin imzası üçün siyahıya düşür, təchizatçıya WhatsApp göndərir. */
+function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by, array $h = []): array {   // $h: hara, sif, indi — yalnız formadan, şəkildən oxunan məlumatdan yox
+    qm_ensure($c); an_q_ensure($c);
     // Eyni şəkil təkrar yüklənəndə anbar və ödəniş heç nə dəyişmədən dayandırılır
     $abs = dirname(__DIR__) . '/' . $yol;
     $hash = is_file($abs) ? (string)sha1_file($abs) : null;
@@ -90,15 +90,16 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): arr
         $sat[] = $row;
         if ($mid <= 0) { $notes[] = ($r['ad'] ?: 'Sətir') . ': material tapılmadı'; continue; }
         if (!$r['tam']) { $notes[] = $r['ad'] . ': miqdar tam ədəd deyil, yazılmadı'; continue; }
-        $apply[] = ['ad' => $r['ad'], 'mid' => $mid, 'miqdar' => round((float)$r['miqdar'], 3)];
+        $apply[] = ['ad' => $r['ad'], 'mid' => $mid, 'miqdar' => round((float)$r['miqdar'], 3), 'f' => (float)($vq ?? 0)];
     }
-    [$ok, $err] = qm_apply($c, $uid, $ted, $apply);
+    $sen = al_no(); [$ok, $err] = qm_apply($c, $uid, $ted, $apply, $tarix, $sen, $h);
     foreach ($sat as $r) if ((int)$r['mid'] > 0 && (float)$r['vahid_qiymet'] > 0) $c->query('UPDATE materiallar SET vahid_qiymet=' . round((float)$r['vahid_qiymet'], 2) . ' WHERE vahid_qiymet<=0 AND id=' . (int)$r['mid']);   // yalnız qiyməti boş olanlar
     $notes = array_merge($notes, $err);
     $qeyd = mb_substr(implode(' | ', $notes), 0, 255);
     $st = $c->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, qeyd, created_at) VALUES (?,?,?,?,?,'tesdiq',?,?,NOW())");
     $json = json_encode($sat, JSON_UNESCAPED_UNICODE);
     $st->bind_param('issdsss', $uid, $ted, $tarix, $cem, $yol, $json, $qeyd); $st->execute(); $qid = (int)$st->insert_id; $st->close();
+    $c->query("UPDATE anbar_alis SET qaime_id=$qid WHERE sened='$sen'");
 
     if ($hash !== null) { $st = $c->prepare('UPDATE qaime SET sekil_hash = ? WHERE id = ?'); $st->bind_param('si', $hash, $qid); $st->execute(); $st->close(); }
 
@@ -122,7 +123,7 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by): arr
         $u = $c->prepare('UPDATE qaime SET wa_status=?, wa_xeta=? WHERE id=?'); $u->bind_param('ssi', $ws, $wx, $qid); $u->execute(); $u->close();
     }
     try { kn_notify_admins($c, 'Qaimə imzası gözləyir: ' . ($ted ?: 'təchizatçı'), 'Qaimə ' . $tarix . ($cem !== null ? ', cəmi ' . number_format($cem, 2, '.', ' ') . ' ₼' : '') . '. Qaimələr səhifəsində imzalayın.'); } catch (Throwable $e) { }
-    return ['qid' => $qid, 'ok' => $ok > 0 || !$apply, 'n' => $ok, 'notes' => $notes, 'wa' => $wa,
+    return ['qid' => $qid, 'sened' => $ok > 0 ? $sen : '', 'ok' => $ok > 0 || !$apply, 'n' => $ok, 'notes' => $notes, 'wa' => $wa,
         'sat' => $sat, 'cem' => $cem, 'tedarikci' => $ted, 'odenis' => $ost, 'odenis_mebleg' => $pm, 'odenis_msg' => $payMsg];
 }
 
@@ -135,13 +136,14 @@ function qm_sign(mysqli $c, int $id, string $by): bool {
 }
 
 /**
- * Qaiməni rədd edir (imzalanmamış olmalıdır). Anbar miqdarları avtomatik geri alınmır:
- * səhv sətirləri anbar səhifəsindən əl ilə düzəltmək lazımdır.
+ * Qaiməni rədd edir (imzalanmamış olmalıdır). Hələ gəlməyən malları ləğv olunur; artıq qəbul
+ * olunanlar qalır, onları alışın səhifəsində «Geri al» ilə geri almaq olar.
  */
 function qm_reject(mysqli $c, int $id, string $by): bool {
     qm_ensure($c);
     $st = $c->prepare("UPDATE qaime SET redd_at = NOW(), redd_eden = ? WHERE id = ? AND imza_at IS NULL AND redd_at IS NULL");
     $st->bind_param('si', $by, $id); $st->execute(); $n = $st->affected_rows; $st->close();
+    if ($n > 0) { an_ensure($c); $c->query("UPDATE anbar_alis SET status=IF(geldi>0,'alindi','legv'), closed_at=NOW() WHERE qaime_id=$id AND status='yolda'"); }
     return $n > 0;
 }
 
@@ -213,13 +215,13 @@ function qm_rows(mysqli $c, array $satirlar): array {
     return $out;
 }
 
-/** Təsdiqlənmiş sətirləri anbara girişə çevirir. Qaytarır: [yazılan_say, xətalar[]] */
-function qm_apply(mysqli $c, int $uid, string $tedarikci, array $rows): array {
-    $ok = 0; $err = [];
+/** Qaimənin sətirlərini alışa yazır (yolda; $h['indi'] — dərhal qəbul). $h: hara, sif, indi. Qaytarır: [yazılan_say, xətalar[]] */
+function qm_apply(mysqli $c, int $uid, string $tedarikci, array $rows, string $tarix, string $sen, array $h): array {
+    an_q_ensure($c); $ok = 0; $err = []; [$x, $yer, $oid] = al_dest($c, (string)($h['hara'] ?? ''), (string)($h['sif'] ?? '')); if ($x !== '') $err[] = $x; $ted = mb_substr($tedarikci, 0, 120);
     foreach ($rows as $r) {
         $mid = (int)($r['mid'] ?? 0); $q = an_q($r['miqdar'] ?? 0);
         if ($mid <= 0 || $q <= 0) { $err[] = ($r['ad'] ?: 'Sətir') . ': material seçilməyib və ya miqdar səhvdir.'; continue; }
-        [$good, $msg] = an_adjust($c, $mid, 'giris', $q, 'Qaimə' . ($tedarikci !== '' ? ': ' . $tedarikci : ''), $uid);
+        [$good, $msg] = al_tx($c, function () use ($c, $sen, $mid, $q, $r, $ted, $tarix, $yer, $oid, $uid, $h) { $id = al_line($c, $sen, $mid, $q, (float)($r['f'] ?? 0), $ted, $tarix, $yer, $oid, $uid); return !empty($h['indi']) ? al_take($c, $id, $q, $yer, $oid, $uid) : ''; });
         if ($good) $ok++; else $err[] = ($r['ad'] ?: 'Sətir') . ': ' . $msg;
     }
     return [$ok, $err];

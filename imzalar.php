@@ -1,5 +1,5 @@
 <?php
-/** imzalar.php - İmzalanmalı qaimələr. Qaimə anbara dərhal yazılır, admin burada (və ya Telegram-da /imza ID ilə) imzalayır. */
+/** imzalar.php - İmzalanmalı qaimələr. Qaimənin malları alışa yazılır, admin burada (və ya Telegram-da /imza ID ilə) imzalayır. */
 require_once __DIR__ . '/inc/auth_guard.php';
 axca_require_staff();
 require_once __DIR__ . '/db.php';
@@ -20,7 +20,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'redd_hamisi') {
         $n = 0;
         foreach ((array)($_POST['ids'] ?? []) as $id) if (qm_reject($conn, (int)$id, $login)) $n++;
-        $flash = [$n > 0, $n > 0 ? $n . ' qaimə rədd edildi. Anbar miqdarlarını əl ilə düzəldin.' : 'Seçilən qaimə tapılmadı və ya artıq işlənib.'];
+        $flash = [$n > 0, $n > 0 ? $n . ' qaimə rədd edildi. Gözlənilən malları ləğv olundu, artıq qəbul edilənlər anbarda qalır.' : 'Seçilən qaimə tapılmadı və ya artıq işlənib.'];
     }
 }
 
@@ -30,7 +30,7 @@ $sum = 0.0; foreach ($pending as $p) $sum += (float)$p['cem'];
 axca_layout_start('İmzalanmalı işlər', 'imzalar');
 ?>
 <h1 style="margin:0">İmzalanmalı işlər</h1>
-<p class="muted" style="font-size:13px;margin:6px 0 14px">Qaimələr anbara dərhal yazılıb. Aşağıdakılar admin imzasını gözləyir. Telegram-dan da imzalamaq olar: <code>/imza ID</code>.</p>
+<p class="muted" style="font-size:13px;margin:6px 0 14px">Aşağıdakı qaimələr admin imzasını gözləyir. Telegram-dan da imzalamaq olar: <code>/imza ID</code>.</p>
 <?php if ($flash): ?><div class="warn" style="margin-bottom:12px;<?= $flash[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h((string)$flash[1]) ?></div><?php endif; ?>
 
 <section class="card" style="margin-top:12px">
@@ -58,7 +58,7 @@ axca_layout_start('İmzalanmalı işlər', 'imzalar');
     <?php if ($isAdm): ?>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
       <button class="btn" type="submit" name="action" value="imza_hamisi">✍ Seçilənləri imzala</button>
-      <button class="btn danger" type="submit" name="action" value="redd_hamisi" onclick="return confirm('Seçilən qaimələr rədd edilsin? Anbar miqdarları avtomatik geri alınmır.')">❌ Seçilənləri rədd et</button>
+      <button class="btn danger" type="submit" name="action" value="redd_hamisi" onclick="return confirm('Seçilən qaimələr rədd edilsin? Gözlənilən mallar ləğv olunur, artıq qəbul edilənlər anbarda qalır.')">❌ Seçilənləri rədd et</button>
     </div>
     <?php endif; ?>
   </form>

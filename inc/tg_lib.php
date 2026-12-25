@@ -52,7 +52,7 @@ function tg_qaime_foto(mysqli $c, string $by, array $photos, ?int &$qid = null):
          . ($lines ? implode("\n", $lines) . "\n" : '')
          . 'Cəmi: ' . $m2($cemTot) . ' AZN' . "\nÖdəniş: " . $odText;
     if (!empty($r['notes'])) $txt .= "\nDiqqət: " . implode('; ', $r['notes']);
-    return $txt . "\nAdmin imzası gözləyir.";
+    return $txt . "\nMallar yoldadır: gələndə QR ilə qəbul edin. Etiketlər «Etiket çapı» səhifəsindədir.\nAdmin imzası gözləyir.";
 }
 
 /** Telegram API çağırışı (sendMessage, answerCallbackQuery və s.). Qaytarır: cavab massivi və ya null. */
@@ -95,7 +95,7 @@ function tg_callback(mysqli $c, array $cq, string $adminChat): void {
     $qid = (int)$m[2];
     $msgId = (int)($cq['message']['message_id'] ?? 0);
     if ($m[1] === 'qt') { $ok = qm_sign($c, $qid, 'telegram-admin'); $res = $ok ? "✅ Qaimə #$qid təsdiqləndi." : "Qaimə #$qid artıq işlənib və ya tapılmadı."; }
-    else { $ok = qm_reject($c, $qid, 'telegram-admin'); $res = $ok ? "❌ Qaimə #$qid rədd edildi. Anbar miqdarları əl ilə düzəldilməlidir." : "Qaimə #$qid artıq işlənib və ya tapılmadı."; }
+    else { $ok = qm_reject($c, $qid, 'telegram-admin'); $res = $ok ? "❌ Qaimə #$qid rədd edildi. Gözlənilən malları ləğv olundu, artıq qəbul edilənlər anbarda qalır." : "Qaimə #$qid artıq işlənib və ya tapılmadı."; }
     if ($cbId !== '') tg_api('answerCallbackQuery', ['callback_query_id' => $cbId, 'text' => mb_substr($res, 0, 180)]);
     if ($msgId > 0) tg_api('editMessageReplyMarkup', ['chat_id' => $chat, 'message_id' => $msgId, 'reply_markup' => json_encode(['inline_keyboard' => []])]);
     tg_send($chat, $res);

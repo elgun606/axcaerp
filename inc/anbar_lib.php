@@ -25,6 +25,10 @@ function an_ensure(mysqli $c): void {
         if (!d_col($c, 'materiallar', $col)) $c->query("ALTER TABLE materiallar ADD COLUMN $col $def");
     }
     if (!d_col($c, 'materiallar', 'kateqoriya_id') && !d_col($c, 'materiallar', 'material_kat_id')) $c->query("ALTER TABLE materiallar ADD COLUMN kateqoriya_id INT NULL");
+    $new = false; foreach (['vahid_qiymet' => 'DECIMAL(12,4) NULL', 'tedarikci' => "VARCHAR(120) NOT NULL DEFAULT ''", 'tarix' => 'DATE NULL', 'sened' => "VARCHAR(20) NOT NULL DEFAULT ''", 'teyinat' => "VARCHAR(6) NOT NULL DEFAULT 'anbar'", 'sifaris_id' => 'INT NULL', 'qaime_id' => 'INT NULL', 'etiket_at' => 'DATETIME NULL'] as $col => $def)
+        if (!d_col($c, 'anbar_alis', $col)) { $c->query("ALTER TABLE anbar_alis ADD COLUMN $col $def"); if ($col === 'etiket_at') $new = true; }
+    if ($new) $c->query('UPDATE anbar_alis SET etiket_at=COALESCE(closed_at, created_at, NOW())');   // köhnə alışlar «çap gözləyir» siyahısına düşmür
+    $c->query("CREATE TABLE IF NOT EXISTS anbar_qebul (id INT AUTO_INCREMENT PRIMARY KEY, alis_id INT NOT NULL, material_id INT NOT NULL, miqdar DECIMAL(12,3) NOT NULL, teyinat VARCHAR(6) NOT NULL DEFAULT 'anbar', sifaris_id INT NULL, aks_id INT NOT NULL DEFAULT 0, artim DECIMAL(12,3) NOT NULL DEFAULT 0, user_id INT NULL, tarix DATETIME NOT NULL, geri_at DATETIME NULL, KEY a (alis_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     /* Miqdarlar kəsr ola bilər (kq, metr): tam ədəddən DECIMAL(12,3)-ə keçid (bir dəfə). */
     foreach ([['materiallar', 'stok_say'], ['materiallar', 'limit_say'], ['sifaris_aksesuar', 'miqdar'], ['sifaris_aksesuar', 'verilen'], ['anbar_alis', 'miqdar'], ['anbar_alis', 'geldi']] as [$t, $col]) {
         $ty = d_one($c, "SHOW COLUMNS FROM `$t` LIKE '$col'");
@@ -76,7 +80,7 @@ function an_demand(mysqli $c, array $mats = []): array {
 /** Hər material üçün yolda olan (sifariş verilib, hələ gəlməyib) miqdar. */
 function an_onway(mysqli $c): array {
     an_ensure($c); $o = [];
-    foreach (d_rows($c, "SELECT material_id, SUM(miqdar - geldi) q FROM anbar_alis WHERE status='yolda' GROUP BY material_id") as $r) $o[(int)$r['material_id']] = max(0, round((float)$r['q'], 3));
+    foreach (d_rows($c, "SELECT a.material_id, SUM(a.miqdar - a.geldi) q FROM anbar_alis a WHERE a.status='yolda' AND (a.teyinat<>'ust' OR EXISTS (SELECT 1 FROM sifaris_aksesuar x WHERE x.sifaris_id=a.sifaris_id AND x.material_id=a.material_id AND x.status='gozleyir' AND x.miqdar>x.verilen)) GROUP BY a.material_id") as $r) $o[(int)$r['material_id']] = max(0, round((float)$r['q'], 3));
     return $o;
 }
 /** Yeni sifariş üçün: bu materialdan əlçatan qalıq (stok - mövcud rezervlər). */
@@ -208,17 +212,7 @@ function an_alis_add(mysqli $c, int $mid, float $q, string $qeyd, int $uid): arr
     $st = $c->prepare("INSERT INTO anbar_alis (material_id, miqdar, status, qeyd, user_id, created_at) VALUES (?, ?, 'yolda', ?, ?, NOW())"); $u = $uid > 0 ? $uid : null;
     $st->bind_param('idsi', $mid, $q, $qeyd, $u); $st->execute(); $st->close(); return [true, 'Sifariş verildi qeyd olundu: yolda ' . an_fmt($q) . '.'];
 }
-/** Mal gəldi: anbara daxil et. */
-function an_alis_receive(mysqli $c, int $id, float $q, int $uid): array {
-    an_ensure($c); $a = d_one($c, "SELECT * FROM anbar_alis WHERE id=$id AND status='yolda'"); if (!$a) return [false, 'Qeyd tapılmadı.'];
-    $rest = round((float)$a['miqdar'] - (float)$a['geldi'], 3); $q = round(min(max(0, $q), $rest), 3); if ($q <= 0) return [false, 'Gələn miqdarı yazın.'];
-    $c->query('UPDATE materiallar SET stok_say=stok_say+' . $q . ' WHERE id=' . (int)$a['material_id']);
-    $c->query("UPDATE anbar_alis SET geldi=geldi+$q, status=IF(geldi>=miqdar,'alindi','yolda'), closed_at=IF(geldi>=miqdar,NOW(),NULL) WHERE id=$id");
-    an_hist($c, (int)$a['material_id'], 'alinma', $q, null, $uid, 'Alış: mal gəldi');
-    return [true, $q . ' ədəd anbara daxil oldu. Gözləyən sifarişlərə avtomatik ayrıldı.'];
-}
-/** Alış qeydini ləğv et (yolda olanı). */
-function an_alis_cancel(mysqli $c, int $id): bool { $c->query("UPDATE anbar_alis SET status='legv', closed_at=NOW() WHERE id=$id AND status='yolda' AND geldi=0"); return $c->affected_rows > 0; }
+/* Malın qəbulu, geri alınması və bağlanması: inc/alis_lib.php (al_receive, al_undo, al_close) */
 
 /** Sifarişin anbar vəziyyəti (sifariş səhifəsi üçün). */
 function an_order_lines(mysqli $c, int $oid): array {

@@ -15,7 +15,7 @@ function axca_role_home(string $rol): string {
 function axca_redirect_by_role(string $rol): void {
     // QR etiket oxudulub, amma giriş yox idi: girişdən sonra həmin mala qayıt
     $n = (string)($_SESSION['giris_sonra'] ?? '');
-    if ($n !== '' && preg_match('~^/anbar_qr\.php\?k=[MQD]-\d{1,8}$~', $n) && in_array($rol, ['admin', 'superadmin'], true)) { header('Location: ' . $n); exit; }
+    if ($n !== '' && preg_match('~^/anbar_qr\.php\?k=[MQD]-\d{1,8}(&a=\d{1,9})?$~', $n) && in_array($rol, ['admin', 'superadmin'], true)) { header('Location: ' . $n); exit; }
     header('Location: ' . axca_role_home($rol));
     exit;
 }

@@ -1,5 +1,5 @@
 <?php
-/** qaime.php - Şəkilli qaimə: şəkil yüklənir, AI oxuyur, avtomatik anbara yazılır, admin imzalayır, təchizatçıya WhatsApp gedir. */
+/** qaime.php - Şəkilli qaimə: şəkil yüklənir, AI oxuyur, malları alışa (yolda) yazılır, QR etiketləri çıxır, admin imzalayır, təchizatçıya WhatsApp gedir. */
 require_once __DIR__ . '/inc/auth_guard.php';
 axca_require_staff();
 require_once __DIR__ . '/db.php';
@@ -29,10 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $res = qm_extract($root . $name, 'image/jpeg');
                 if (!$res['ok']) $flash = [false, $res['msg']];
                 else {
-                    $r = qm_process($conn, $uid, $res['data'], 'uploads/qaime/' . $name, $login);
-                    $txt = 'Qaimə avtomatik qeyd olundu: ' . (int)$r['n'] . ' sətir anbara yazıldı. ' . $r['wa']['msg'];
+                    $r = qm_process($conn, $uid, $res['data'], 'uploads/qaime/' . $name, $login, ['hara' => (string)($_POST['hara'] ?? ''), 'sif' => (string)($_POST['sif'] ?? ''), 'indi' => ($_POST['indi'] ?? '') === '1']);
+                    $txt = 'Qaimə avtomatik qeyd olundu: ' . (int)$r['n'] . ' mal ' . (($_POST['indi'] ?? '') === '1' ? 'qəbul olundu. ' : 'alışa yazıldı, gələndə QR ilə qəbul edin. ') . $r['wa']['msg'];
                     if ($r['notes']) $txt .= ' Diqqət: ' . implode('; ', $r['notes']);
                     $flash = !empty($r['dup']) ? [false, 'Bu qaimə artıq yüklənib (#' . (int)$r['dup'] . '). Təkrar qeyd olunmadı.'] : [$r['ok'], $txt . ' Admin imzası gözləyir.'];
+                    if ((string)($r['sened'] ?? '') !== '') { $_SESSION['al_flash'] = [(bool)$r['ok'], $flash[1]]; header('Location: anbar_alis.php?s=' . $r['sened']); exit; }
                 }
             }
         }
@@ -43,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     elseif (($_POST['action'] ?? '') === 'redd') {
         if (!$isAdm) $flash = [false, 'Yalnız admin rədd edə bilər.'];
-        else $flash = qm_reject($conn, (int)($_POST['id'] ?? 0), $login) ? [true, 'Qaimə rədd edildi. Anbar miqdarlarını əl ilə düzəldin.'] : [false, 'Artıq işlənib və ya tapılmadı.'];
+        else $flash = qm_reject($conn, (int)($_POST['id'] ?? 0), $login) ? [true, 'Qaimə rədd edildi. Gözlənilən malları ləğv olundu, artıq qəbul edilənlər anbarda qalır.'] : [false, 'Artıq işlənib və ya tapılmadı.'];
     }
     elseif (($_POST['action'] ?? '') === 'odenis') {
         if (!$isAdm) $flash = [false, 'Yalnız admin ödəniş qeyd edə bilər.'];
@@ -63,8 +64,9 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
 <form method="post" enctype="multipart/form-data" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
   <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="upload">
   <label>Qaimənin şəkli<br><input type="file" name="foto" id="qfoto" accept="image/*" required></label>
+  <?php al_form_hara($conn); ?>
   <button class="btn">Şəkli oxut və qeyd et</button>
-  <span class="muted" style="font-size:13px">Qaimə avtomatik anbara yazılır, təchizatçıya WhatsApp gedir. Admin sonra imzalayır.</span>
+  <span class="muted" style="font-size:13px">Mallar alışa yazılır, hər birinin QR etiketi hazır olur. Mal gələndə etiketi skan edib qəbul edirsiniz. Təchizatçıya WhatsApp gedir, admin sonra imzalayır.</span>
 </form>
 
 <h2 style="margin-top:18px">İmzalanmalı qaimələr (<?= count($pending) ?>)</h2>
@@ -75,7 +77,7 @@ axca_layout_start('Şəkilli qaimə', 'qaime');
   <td><?= trim((string)$p['tedarikci']) !== '' ? axca_h((string)$p['tedarikci']) : '<span class="muted">—</span>' ?></td>
   <td class="n"><?= $p['cem'] !== null ? $f($p['cem']) : '—' ?></td>
   <td style="font-size:13px"><?= axca_h((string)($p['qeyd'] ?? '')) ?></td>
-  <td><?php if ($isAdm): ?><form method="post" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="imza"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn">✍ İmzala</button></form><form method="post" style="margin:0" onsubmit="return confirm('Bu qaimə rədd edilsin? Anbar miqdarları avtomatik geri alınmır.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="redd"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn danger">❌ Rədd et</button></form><?php else: ?><span class="muted">Admin imzalayır</span><?php endif; ?></td>
+  <td><?php if ($isAdm): ?><form method="post" style="margin:0"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="imza"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn">✍ İmzala</button></form><form method="post" style="margin:0" onsubmit="return confirm('Bu qaimə rədd edilsin? Gözlənilən malları ləğv olunacaq, artıq qəbul edilənlər anbarda qalacaq.')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="redd"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn danger">❌ Rədd et</button></form><?php else: ?><span class="muted">Admin imzalayır</span><?php endif; ?></td>
 </tr>
 <tr><td colspan="5" style="padding:0 12px 10px;font-size:13px;line-height:1.7"><?php foreach (qm_sat_lines((array)json_decode((string)($p['satirlar'] ?? ''), true)) as $ln): ?><div><?= axca_h($ln) ?></div><?php endforeach; ?><div><b>Ödəniş:</b> <?= axca_h(qm_odenis_text($p['odenis_status'] ?? null, $p['odenis_mebleg'] ?? 0)) ?></div></td></tr>
 <?php endforeach; if (!$pending): ?><tr><td colspan="5" class="muted" style="padding:12px">İmzalanmalı qaimə yoxdur.</td></tr><?php endif; ?>

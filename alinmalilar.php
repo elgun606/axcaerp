@@ -17,8 +17,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $n = 0; foreach ((array)($_POST['m'] ?? []) as $mid => $q) if (an_q($q) > 0 && an_alis_add($conn, (int)$mid, an_q($q), 'Qrup üzrə toplu sifariş', $uid)[0]) $n++;
             $_SESSION['an_flash'] = [$n > 0, $n > 0 ? $n . ' material üçün sifariş verildi qeyd olundu.' : 'Miqdar yazılmayıb.'];
         }
-        elseif ($a === 'recv') $_SESSION['an_flash'] = an_alis_receive($conn, (int)($_POST['id'] ?? 0), an_q($_POST['q'] ?? 0), $uid);
-        elseif ($a === 'cancel') $_SESSION['an_flash'] = an_alis_cancel($conn, (int)($_POST['id'] ?? 0)) ? [true, 'Ləğv edildi.'] : [false, 'Ləğv olunmadı.'];
+        elseif ($a === 'recv') $_SESSION['an_flash'] = (function () use ($conn, $uid) { $id = (int)($_POST['id'] ?? 0); $w = d_one($conn, "SELECT teyinat, sifaris_id FROM anbar_alis WHERE id=$id"); return al_receive($conn, $id, an_q($_POST['q'] ?? 0), (string)($w['teyinat'] ?? 'anbar'), (int)($w['sifaris_id'] ?? 0), $uid); })();
+        elseif ($a === 'cancel') $_SESSION['an_flash'] = al_close($conn, (int)($_POST['id'] ?? 0));
     }
     header('Location: alinmalilar.php'); exit;
 }
@@ -57,9 +57,9 @@ axca_layout_start('Alınmalılar', 'anbar'); an_nav('alinmali');
 <?php endforeach; ?>
 
 <?php if ($way): ?><section class="card" style="margin-top:12px;padding:0"><h3 style="margin:14px">🚚 Yolda (sifariş verilib, hələ gəlməyib)</h3><div class="scroll"><table class="rt"><thead><tr><th>Material</th><th class="n">Sifariş</th><th class="n">Gəldi</th><th>Tarix</th><th>Mal gəldi</th><th></th></tr></thead><tbody>
-<?php foreach ($way as $w): $rest = (int)$w['miqdar'] - (int)$w['geldi']; ?><tr><td data-l="Material"><b><?= axca_h($w['ad']) ?></b></td><td class="n" data-l="Sifariş"><?= (int)$w['miqdar'] ?></td><td class="n" data-l="Gəldi"><?= (int)$w['geldi'] ?></td><td data-l="Tarix"><?= axca_h(substr((string)$w['created_at'], 0, 16)) ?></td>
-<td data-l="Gəldi"><form method="post" style="display:flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="recv"><input type="hidden" name="id" value="<?= (int)$w['id'] ?>"><input class="inp" type="number" step="any" name="q" min="0.001" max="<?= an_fmt((float)$rest) ?>" value="<?= $rest ?>" style="width:90px"><button class="btn green" type="submit">📥 Gəldi</button></form></td>
-<td><?php if ((int)$w['geldi'] === 0): ?><form method="post" onsubmit="return confirm('Ləğv edilsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="cancel"><input type="hidden" name="id" value="<?= (int)$w['id'] ?>"><button class="btn ghost" type="submit">Ləğv</button></form><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div></section><?php endif; ?>
+<?php foreach ($way as $w): $rest = round((float)$w['miqdar'] - (float)$w['geldi'], 3); ?><tr><td data-l="Material"><b><?= axca_h($w['ad']) ?></b><?= $w['teyinat'] === 'ust' ? '<br><small>Ustanovka üçün</small>' : '' ?></td><td class="n" data-l="Sifariş"><?= an_fmt((float)$w['miqdar']) ?></td><td class="n" data-l="Gəldi"><?= an_fmt((float)$w['geldi']) ?></td><td data-l="Tarix"><?= axca_h(substr((string)$w['created_at'], 0, 16)) ?></td>
+<td data-l="Gəldi"><form method="post" style="display:flex;gap:4px"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="recv"><input type="hidden" name="id" value="<?= (int)$w['id'] ?>"><input class="inp" type="number" step="any" name="q" min="0.001" max="<?= an_fmt((float)$rest) ?>" value="<?= an_fmt((float)$rest) ?>" style="width:90px"><button class="btn green" type="submit">📥 Gəldi</button></form></td>
+<td><?php if ((float)$w['geldi'] <= 0): ?><form method="post" onsubmit="return confirm('Ləğv edilsin?')"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="act" value="cancel"><input type="hidden" name="id" value="<?= (int)$w['id'] ?>"><button class="btn ghost" type="submit">Ləğv</button></form><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div></section><?php endif; ?>
 
 <?php if ($low): ?><section class="card" style="margin-top:12px;padding:0"><h3 style="margin:14px">⚠️ Limitə çatanlar <span class="muted" style="font-weight:400;font-size:14px">(sifarişdən asılı olmayaraq, anbar azalıb)</span></h3>
 <?php foreach ($low as $katAd => $items): ?><div style="padding:0 14px 4px;font-weight:700"><?= axca_h($katAd) ?></div><div class="scroll"><table class="rt"><thead><tr><th>Material</th><th class="n">Əlçatan</th><th class="n">Limit</th><th class="n">Yolda</th><th>Sifariş verildi</th></tr></thead><tbody>

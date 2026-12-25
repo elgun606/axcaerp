@@ -1,5 +1,5 @@
 <?php
-/** anbar_alis.php - alış: malın sayı, bir ədədinin qiyməti və ümumi məbləğ yazılır, mal anbara daxil olur; sonra QR etiket çap olunur. */
+/** anbar_alis.php - alış: mallar yazılır (yolda) → ?s=<alış> səhifəsində QR etiketlər və qəbul → anbar və ya ustanovka. */
 require_once __DIR__ . '/inc/auth_guard.php';
 axca_require_staff();
 require_once __DIR__ . '/db.php';
@@ -8,59 +8,76 @@ require_once __DIR__ . '/inc/anbar_qr_lib.php';
 an_q_ensure($conn); $uid = (int)($_SESSION['user_id'] ?? 0);
 $msg = $_SESSION['al_flash'] ?? null; unset($_SESSION['al_flash']); $old = $_SESSION['al_old'] ?? null; unset($_SESSION['al_old']);
 
+$sen = preg_match('/^A\d{12,18}$|^-$/', (string)($_REQUEST['s'] ?? '')) ? (string)$_REQUEST['s'] : ''; $senQ = $sen === '-' ? '' : $sen;
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    $rows = array_values(array_filter((array)($_POST['r'] ?? []), 'is_array'));
-    if (!axca_csrf_ok($_POST['csrf'] ?? '')) { $_SESSION['al_flash'] = [false, 'Sessiya xətası, yenidən yoxlayın.', '']; $_SESSION['al_old'] = [$_POST, $rows]; }
-    elseif (($_POST['tek'] ?? '') === '' || ($_POST['tek'] ?? '') === ($_SESSION['al_son'] ?? '')) $_SESSION['al_flash'] = [false, 'Bu alış artıq yazılıb.', ''];   // düymə iki dəfə basılıb
-    else {
-        [$ok, $m, $got] = an_buy($conn, $_POST, $rows, $uid);
-        if ($ok) { $_SESSION['al_son'] = (string)$_POST['tek']; $_SESSION['al_flash'] = [true, $m, implode(',', array_map(fn($x) => 'M-' . $x, array_keys($got)))]; }
-        else { $_SESSION['al_flash'] = [false, $m, '']; $_SESSION['al_old'] = [$_POST, $rows]; }
+    $rows = array_values(array_filter((array)($_POST['r'] ?? []), 'is_array')); $act = (string)($_POST['act'] ?? '');
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) { $_SESSION['al_flash'] = [false, 'Sessiya xətası, yenidən yoxlayın.']; if ($act === '') $_SESSION['al_old'] = [$_POST, $rows]; }
+    elseif ($act !== '') {   // alışın səhifəsindən: qəbul, təyinat, geri alma
+        $id = (int)($_POST['id'] ?? 0); [$x, $yer, $oid] = al_dest($conn, (string)($_POST['hara'] ?? ''), (string)($_POST['sif'] ?? ''));
+        if ($act === 'hamisi') $r = al_receive_all($conn, $senQ, $uid);
+        elseif ($act === 'geri') $r = al_undo($conn, $id, $uid);
+        elseif ($act === 'bagla') $r = al_close($conn, $id);
+        elseif ($x !== '') $r = [false, $x];
+        elseif ($act === 'qebul') $r = al_receive($conn, $id, an_q($_POST['q'] ?? 0), $yer, $oid, $uid);
+        elseif ($act === 'hara') { $conn->query("UPDATE anbar_alis SET teyinat='$yer', sifaris_id=" . ($oid ?: 'NULL') . " WHERE id=$id AND status='yolda'"); $r = [true, 'Yazıldı. Etiketdə də belə görünəcək.']; }
+        else $r = [false, 'Tanınmadı.'];
+        $_SESSION['al_flash'] = [(bool)$r[0], (string)$r[1]];
     }
-    if (!empty($ok) && ($eu = an_yeni_url('alis', [true, $m]))) { unset($_SESSION['al_flash']); header('Location: ' . $eu); exit; }   // alışda yeni mal varsa QR etiketi dərhal açılır
-    header('Location: anbar_alis.php'); exit;
+    elseif (($_POST['tek'] ?? '') === '' || ($_POST['tek'] ?? '') === ($_SESSION['al_son'] ?? '')) $_SESSION['al_flash'] = [false, 'Bu alış artıq yazılıb.'];   // düymə iki dəfə basılıb
+    else {
+        [$ok, $m, $sen] = an_buy($conn, $_POST, $rows, $uid);
+        if ($ok) $_SESSION['al_son'] = (string)$_POST['tek']; else $_SESSION['al_old'] = [$_POST, $rows];
+        $_SESSION['al_flash'] = [$ok, $m];
+    }
+    header('Location: anbar_alis.php' . ($sen !== '' ? '?s=' . $sen : '')); exit;
 }
+$flash = function () use ($msg) { if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; };
+if ($sen !== '') { require __DIR__ . '/inc/alis_sened.php'; exit; }
 $mats = an_materials($conn); $cats = an_cats($conn); $J = [];
 foreach ($mats as $m) $J[] = ['id' => (int)$m['id'], 'n' => trim($m['ad'] . ' ' . ($m['olcu'] ?? '')), 'v' => an_vahid((string)$m['vahid']), 'f' => (float)$m['vahid_qiymet'], 's' => (float)$m['stok_say'], 'k' => (string)$m['kat_ad']];
 $sup = []; foreach (["SELECT DISTINCT ad t FROM tedarukculer", "SELECT DISTINCT tedarikci t FROM qaime", "SELECT DISTINCT tedarikci t FROM anbar_alis"] as $i => $q) if (d_table($conn, ['tedarukculer', 'qaime', 'anbar_alis'][$i])) foreach (d_rows($conn, $q) as $r) if (trim((string)$r['t']) !== '') $sup[trim((string)$r['t'])] = 1;
 ksort($sup);
-$son = d_rows($conn, "SELECT a.*, m.ad, m.olcu, m.vahid FROM anbar_alis a JOIN materiallar m ON m.id=a.material_id WHERE a.sened<>'' ORDER BY a.id DESC LIMIT 60");
-$ay = d_one($conn, "SELECT COALESCE(SUM(miqdar*vahid_qiymet),0) s, COUNT(DISTINCT sened) n FROM anbar_alis WHERE sened<>'' AND tarix>='" . date('Y-m-01') . "'");
-$G = []; foreach ($son as $r) $G[$r['sened']][] = $r;
+$ay = d_one($conn, "SELECT COALESCE(SUM(miqdar*vahid_qiymet),0) s, COUNT(DISTINCT sened) n FROM anbar_alis WHERE sened<>'' AND status<>'legv' AND tarix>='" . date('Y-m-01') . "'");
+$W = al_docs($conn, "a.status='yolda'", 600); $G = array_diff_key(al_docs($conn, "a.sened<>'' AND a.status<>'legv'", 150), $W); $nW = array_sum(array_map('count', $W));
+$full = []; if ($W) foreach (d_rows($conn, "SELECT sened, COUNT(*) n, SUM(status='alindi') g, SUM(miqdar*vahid_qiymet) s, SUM(etiket_at IS NULL) e FROM anbar_alis WHERE status<>'legv' AND sened<>'' GROUP BY sened") as $r) $full[$r['sened']] = $r;
 $h = $old[0] ?? []; $first = (int)($_GET['m'] ?? 0);
 axca_layout_start('Anbar: alış', 'anbar'); an_nav('alis');
 ?>
 <style>
-.al-h{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px}.al-h label,.al-r label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--text2)}.al-h label[hidden]{display:none}.al-h .inp,.al-r .inp{width:100%}
+.al-h{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.al-h label,.al-r label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--text2)}.al-h label[hidden]{display:none}.al-h .inp,.al-r .inp{width:100%}
 .al-r{display:grid;grid-template-columns:minmax(200px,3fr) 1fr 1.1fr 1.2fr 40px;gap:8px;align-items:end;padding:10px 0;border-top:1px solid var(--border);position:relative}
 .al-r .new{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;background:var(--bg);padding:8px;border-radius:10px}.al-r .new[hidden]{display:none}
 .al-i{font-size:12.5px;color:var(--text2);min-height:16px}.al-x{height:40px;border:1px solid var(--border);background:none;border-radius:8px;color:var(--bad);font-size:18px;cursor:pointer}
 .al-n{position:relative}.al-l{position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);max-height:300px;overflow:auto}
 .al-l button{display:flex;width:100%;justify-content:space-between;gap:10px;padding:11px 12px;border:0;border-bottom:1px solid var(--border);background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}.al-l button.on,.al-l button:hover{background:var(--bg)}.al-l small{color:var(--text2);white-space:nowrap}
 .al-f{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding-top:12px;border-top:2px solid var(--border)}.al-t{margin-left:auto;font-size:22px;font-weight:700}
-@media(max-width:760px){.al-h{grid-template-columns:1fr 1fr}.al-h label:first-child{grid-column:1/-1}.al-r{grid-template-columns:1fr 1fr 1fr}.al-r .al-n{grid-column:1/3}.al-r .al-x{grid-column:3;grid-row:1}.al-r .al-i{grid-column:1/-1}.al-r .new{grid-template-columns:1fr 1fr}.al-f .btn{width:100%;justify-content:center;padding:14px}}
+@media(max-width:760px){.al-h{grid-template-columns:1fr 1fr}.al-h label:first-child,.al-h label:nth-child(4),.al-h label:nth-child(5){grid-column:1/-1}.al-r{grid-template-columns:1fr 1fr 1fr}.al-r .al-n{grid-column:1/3}.al-r .al-x{grid-column:3;grid-row:1}.al-r .al-i{grid-column:1/-1}.al-r .new{grid-template-columns:1fr 1fr}.al-f .btn{width:100%;justify-content:center;padding:14px}}
+.al-d{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px;border-top:1px solid var(--border);color:var(--text);text-decoration:none}.al-d:hover{background:var(--bg)}.al-d>span:first-child{flex:1;min-width:200px}.al-d small{color:var(--text2)}.al-b{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12.5px;font-weight:600;background:#fef3c7;color:#92400e}.al-b.g{background:#dcfce7;color:#166534}.al-b.b{background:#dbeafe;color:#1e40af}
 </style>
-<h1>Alış</h1>
-<?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?><?php if ($msg[2] !== ''): ?> <a class="btn" style="margin-left:8px" href="anbar_etiket.php?k=<?= axca_h($msg[2]) ?>&amp;geri=alis">🏷 Bu mallara etiket çap et</a><?php endif; ?></div><?php endif; ?>
+<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">Alış</h1><a class="btn ghost" style="margin-left:auto" href="qaime.php"><i class="bi bi-camera"></i> Qaimənin şəklindən yaz</a><a class="btn" href="anbar_qr.php?r=qebul"><i class="bi bi-qr-code-scan"></i> Gələn malı qəbul et</a></div>
+<?php $flash(); if ($W): ?>
+<section class="card" style="margin-top:12px;padding:0"><h3 style="margin:0;padding:14px">Gözlənilən mallar <span class="muted" style="font-weight:400">· <?= $nW ?> mal</span></h3>
+<?php foreach ($W as $k => $L): $f = $full[$k] ?? ['n' => count($L), 'g' => 0, 's' => 0, 'e' => 0]; ?><a class="al-d" href="anbar_alis.php?s=<?= $k === '' ? '-' : axca_h((string)$k) ?>"><span><b><?= axca_h(al_title($L)) ?></b><br><small><?= $k !== '' ? axca_h(date('d.m.Y', strtotime((string)$L[0]['tarix']))) . ' · ' : '' ?><?= axca_h(mb_strimwidth(implode(', ', array_map('al_name', $L)), 0, 90, '…')) ?></small></span><?php if ((int)$f['e'] > 0 && $k !== ''): ?><span class="al-b b">🏷 <?= (int)$f['e'] ?> etiket çap olunmayıb</span><?php endif; ?><span class="al-b"><?= (int)$f['g'] ?> / <?= (int)$f['n'] ?> gəlib</span><?php if ((float)$f['s'] > 0): ?><b><?= an_pul((float)$f['s']) ?> ₼</b><?php endif; ?></a><?php endforeach; ?></section>
+<?php endif; ?>
+<h2 style="margin:18px 0 8px;font-size:19px">Yeni alış</h2>
 <form method="post" class="card" id="alF" autocomplete="off"><input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="tek" value="<?= bin2hex(random_bytes(8)) ?>">
   <div class="al-h">
     <label>Kimdən alınıb<input class="inp" name="tedarikci" list="alSup" value="<?= axca_h($h['tedarikci'] ?? '') ?>" placeholder="Təchizatçı və ya mağaza"></label>
     <label>Tarix<input class="inp" type="date" name="tarix" value="<?= axca_h($h['tarix'] ?? date('Y-m-d')) ?>"></label>
     <label>Xərclərə yazılsın?<select class="inp" name="odenis" id="alP"><?php foreach (['' => 'Yox (standart)', 'nagd' => 'Bəli, ödənilib', 'nisye' => 'Bəli, nisyə (borc)'] as $k => $v): ?><option value="<?= $k ?>"<?= ($h['odenis'] ?? '') === $k ? ' selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select></label>
+    <?php al_form_hara($conn, $h); ?>
     <label id="alD" hidden>Borcun son tarixi<input class="inp" type="date" name="due" value="<?= axca_h($h['due'] ?? '') ?>"></label>
   </div>
   <div id="alR" style="margin-top:12px"></div>
   <button type="button" class="btn ghost" id="alA" style="margin:4px 0 12px">+ Başqa mal</button>
-  <div class="al-f"><a href="qaime.php"><i class="bi bi-camera"></i> Qaimənin şəklindən oxut</a><span class="al-t">Cəmi: <span id="alT">0.00</span> ₼</span><button class="btn green" type="submit" id="alS">Anbara daxil et</button></div>
+  <div class="al-f"><span class="al-t">Cəmi: <span id="alT">0.00</span> ₼</span><button class="btn green" type="submit" id="alS">Alışı yaz, etiketlərə keç</button></div>
 </form>
 <datalist id="alSup"><?php foreach ($sup as $s => $_): ?><option value="<?= axca_h($s) ?>"><?php endforeach; ?></datalist>
 
-<section class="card" style="margin-top:14px;padding:0"><div style="padding:14px;display:flex;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Son alışlar</h3><span class="muted" style="margin-left:auto">Bu ay: <?= (int)$ay['n'] ?> alış, <b><?= an_pul((float)$ay['s']) ?> ₼</b></span></div>
-<?php foreach ($G as $sen => $L): $sm = array_sum(array_map(fn($r) => $r['miqdar'] * $r['vahid_qiymet'], $L)); ?>
-<details style="border-top:1px solid var(--border)"><summary style="cursor:pointer;padding:12px 14px"><b><?= axca_h(date('d.m.Y', strtotime((string)$L[0]['tarix']))) ?></b> · <?= axca_h($L[0]['tedarikci'] ?: 'Təchizatçı yazılmayıb') ?> · <?= count($L) ?> mal · <b><?= an_pul($sm) ?> ₼</b></summary>
-<div class="scroll"><table class="rt"><thead><tr><th>Mal</th><th class="n">Say</th><th class="n">1 ədədi ₼</th><th class="n">Cəmi ₼</th></tr></thead><tbody><?php foreach ($L as $r): ?><tr><td data-l="Mal"><?= axca_h(trim($r['ad'] . ' ' . $r['olcu'])) ?></td><td class="n" data-l="Say"><?= an_fmt((float)$r['miqdar']) ?> <?= axca_h(an_vahid((string)$r['vahid'])) ?></td><td class="n" data-l="1 ədədi"><?= an_qiy((float)$r['vahid_qiymet']) ?></td><td class="n" data-l="Cəmi"><b><?= an_pul($r['miqdar'] * $r['vahid_qiymet']) ?></b></td></tr><?php endforeach; ?></tbody></table></div>
-<p style="padding:0 14px"><a class="btn ghost" href="anbar_etiket.php?k=<?= axca_h(implode(',', array_unique(array_map(fn($r) => 'M-' . $r['material_id'], $L)))) ?>&amp;geri=alis">🏷 Etiket çap et</a></p></details>
-<?php endforeach; if (!$G): ?><p class="muted" style="padding:0 14px 14px;margin:0">Hələ alış yazılmayıb.</p><?php endif; ?></section>
+<section class="card" style="margin-top:14px;padding:0"><div style="padding:14px;display:flex;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Bitmiş alışlar</h3><span class="muted" style="margin-left:auto">Bu ay: <?= (int)$ay['n'] ?> alış, <b><?= an_pul((float)$ay['s']) ?> ₼</b></span></div>
+<?php foreach (array_slice($G, 0, 30, true) as $k => $L): $sm = array_sum(array_map(fn($r) => $r['miqdar'] * $r['vahid_qiymet'], $L)); ?><a class="al-d" href="anbar_alis.php?s=<?= axca_h((string)$k) ?>"><span><b><?= axca_h(al_title($L)) ?></b><br><small><?= axca_h(date('d.m.Y', strtotime((string)$L[0]['tarix']))) ?> · <?= axca_h(mb_strimwidth(implode(', ', array_map('al_name', $L)), 0, 90, '…')) ?></small></span><span class="al-b g">✓ <?= count($L) ?> mal qəbul olunub</span><b><?= an_pul($sm) ?> ₼</b></a>
+<?php endforeach; if (!$G): ?><p class="muted" style="padding:0 14px 14px;margin:0">Hələ bitmiş alış yoxdur.</p><?php endif; ?></section>
 <script>
 (function(){
   const M=<?= json_encode($J, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>, C=<?= json_encode($cats, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_FORCE_OBJECT) ?>, V=<?= json_encode(AN_VAHID, JSON_UNESCAPED_UNICODE) ?>, OLD=<?= json_encode($old ? $old[1] : ($first && isset($mats[$first]) ? [['mid' => $first]] : []), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
