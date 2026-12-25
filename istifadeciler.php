@@ -8,7 +8,7 @@ require_once __DIR__ . '/inc/tasks_lib.php';
 $meId = (int)($_SESSION['user_id'] ?? 0);
 $meSuper = strtolower((string)($_SESSION['rol'] ?? '')) === 'superadmin';
 $hasUR = d_table($conn, 'user_roles') && d_col($conn, 'user_roles', 'user_id') && d_col($conn, 'user_roles', 'rol');
-$roleOpts = ['usta', 'admin'];
+require_once __DIR__ . '/inc/izn_lib.php'; $roleOpts = ['usta', 'admin', ...IZ_ROL];
 if (d_table($conn, 'user_roles_list') && d_col($conn, 'user_roles_list', 'rol')) foreach (d_rows($conn, 'SELECT rol FROM user_roles_list ORDER BY rol ASC') as $r) $roleOpts[] = (string)$r['rol'];
 $roleOpts = array_values(array_unique(array_filter($roleOpts)));
 $isAdminRole = fn(string $r) => in_array(strtolower($r), ['admin', 'superadmin'], true);

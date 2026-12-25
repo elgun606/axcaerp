@@ -70,7 +70,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $_SESSION['an_flash'] = [true, 'Kateqoriya dəyişdi.'];
         } elseif ($a === 'mat_del') {
             $used = (int)(d_one($conn, "SELECT COUNT(*) n FROM sifaris_aksesuar WHERE material_id=$mid AND status='gozleyir' AND miqdar>verilen")['n'] ?? 0);
-            if ($used > 0) $_SESSION['an_flash'] = [false, 'Bu material ' . $used . ' sifarişdə hələ gözlənilir. Əvvəl sifarişdən çıxarın.'];
+            require_once __DIR__ . '/inc/usta_lib.php'; $ub = 0; foreach (us_uzerinde($conn) as $x) foreach ($x as $y) foreach ($y as $z) if ((int)$z['material_id'] === $mid) $ub += $z['q'] + $z['gonder'];
+            if ($ub > 0) $_SESSION['an_flash'] = [false, 'Bu maldan ' . an_fmt((float)$ub) . ' ustalardadır. Əvvəl geri götürün və ya istifadə olunmuş yazın.'];
+            elseif ($used > 0) $_SESSION['an_flash'] = [false, 'Bu material ' . $used . ' sifarişdə hələ gözlənilir. Əvvəl sifarişdən çıxarın.'];
             else {
                 $conn->query("DELETE FROM anbar_alis WHERE material_id=$mid AND status<>'yolda'"); $conn->query("UPDATE anbar_alis SET status='legv' WHERE material_id=$mid AND status='yolda'");
                 $conn->query("DELETE FROM materiallar WHERE id=$mid"); $conn->query("DELETE FROM material_history WHERE material_id=$mid");

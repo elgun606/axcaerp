@@ -41,7 +41,10 @@ function an_q_ensure(mysqli $c): void {
 
 /** Anbarın bölmələri — bütün anbar səhifələrinin üstündə eyni menyu. */
 function an_nav(string $on): void {
-    $t = ['anbar' => ['anbar.php', 'bi-box-seam', 'Aksesuar və material'], 'detal' => ['detal_anbar.php', 'bi-layers', 'List qalığı və detal'], 'alis' => ['anbar_alis.php', 'bi-bag-plus', 'Alış'], 'qr' => ['anbar_qr.php', 'bi-qr-code-scan', 'QR oxut, qəbul'], 'etiket' => ['anbar_etiket.php', 'bi-printer', 'Etiket çapı'], 'alinmali' => ['alinmalilar.php', 'bi-cart', 'Alınmalılar']];
+    $c = $GLOBALS['conn']; $p = iz_perm($c, (int)($_SESSION['user_id'] ?? 0)); require_once __DIR__ . '/usta_lib.php'; $n1 = $p['tesdiq'] ? iz_say($c) : 0; $n2 = us_say($c); $b = fn($n) => $n ? '<em>' . $n . '</em>' : '';
+    $t = ['anbar' => ['anbar.php', 'bi-box-seam', 'Aksesuar və material'], 'detal' => ['detal_anbar.php', 'bi-layers', 'List qalığı və detal'], 'alis' => ['anbar_alis.php', 'bi-bag-plus', 'Alış'], 'qr' => ['anbar_qr.php', 'bi-qr-code-scan', 'QR oxut, qəbul'], 'usta' => ['usta_aksesuar.php', 'bi-person-gear', 'Ustalar' . $b($n2)], 'etiket' => ['anbar_etiket.php', 'bi-printer', 'Etiket çapı'], 'alinmali' => ['alinmalilar.php', 'bi-cart', 'Alınmalılar'], 'tesdiq' => ['anbar_tesdiq.php', 'bi-check2-square', 'Təsdiqlər' . $b($n1)]];
+    if (!$p['admin']) unset($t['anbar'], $t['detal'], $t['alinmali']);
+    echo '<style>.an-nav em{font-style:normal;background:#dc2626;color:#fff;border-radius:99px;padding:1px 7px;font-size:12px}</style>';
     echo '<style>.an-nav{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:none}.an-nav::-webkit-scrollbar{display:none}.an-nav a{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-weight:600;font-size:14px}.an-nav a.on{background:var(--s1);border-color:var(--s1);color:#fff}</style><nav class="an-nav" aria-label="Anbar bölmələri">';
     foreach ($t as $k => [$h, $i, $l]) echo '<a href="' . $h . '"' . ($k === $on ? ' class="on" aria-current="page"' : '') . '><i class="bi ' . $i . '"></i>' . $l . '</a>';
     echo '</nav><script>(function(){var a=document.querySelector(".an-nav .on");if(a)a.parentNode.scrollLeft=a.offsetLeft-60})()</script>';
@@ -87,6 +90,7 @@ function an_buy(mysqli $c, array $h, array $rows, int $uid): array {
         $L[] = ['mid' => $mid, 'ad' => $ad, 'q' => $q, 'f' => $f, 'cem' => $cem] + $r;
     }
     if (!$L) return [false, 'Ən azı bir mal yazın.', '', 0];
+    if (empty($h['tekrar'])) { $M = []; foreach ($L as $r) { $m = $r['mid'] ?: (int)an_tap($c, $r['ad'], (string)($r['olcu'] ?? '')); if (!$m) { $M = []; break; } $M[$m] = round(($M[$m] ?? 0) + $r['q'], 3); } if ($x = al_oxsar($c, $M, $tarix, '', (string)($h['tedarikci'] ?? ''))) return [false, 'Eyni mallar və saylarla alış artıq yazılıb. Təkrar deyilsə, aşağıda «Bu, başqa alışdır» işarələyib yenidən yazın.', '', 0, $x]; }
     $pay = (string)($h['odenis'] ?? ''); if ($pay !== '') { require_once __DIR__ . '/xerc_lib.php'; xr_ensure($c); }
     $sum = 0.0; $names = []; $sen = al_no();
     $c->begin_transaction();
@@ -107,7 +111,7 @@ function an_buy(mysqli $c, array $h, array $rows, int $uid): array {
         }
         if ($pay !== '' && $sum > 0) {
             [$ok, $x] = xr_add($c, ['tarix' => $tarix, 'mebleg' => $sum, 'tip' => 'Material', 'alt' => 'Anbar alışı', 'ad' => mb_substr(implode(', ', array_unique($names)), 0, 250), 'qeyd' => 'Anbar alışı ' . $sen . ($ted !== '' ? ' · ' . $ted : ''), 'is_nisye' => $pay === 'nisye' ? 1 : 0, 'nisye_supplier' => $ted, 'nisye_due' => (string)($h['due'] ?? '')], $uid);
-            if (!$ok) throw new RuntimeException((string)$x);
+            if (!$ok) throw new RuntimeException((string)$x); $c->query("UPDATE anbar_alis SET xerc_id=(SELECT MAX(id) FROM gunluk_xercler WHERE qeyd LIKE 'Anbar alışı $sen%') WHERE sened='$sen'");
         }
         $c->commit();
     } catch (Throwable $e) { $c->rollback(); return [false, 'Alış yazılmadı: ' . $e->getMessage(), '', 0]; }
@@ -150,6 +154,10 @@ function an_say_state(mysqli $c, int $sid): array {
     return ['done' => $done, 'left' => $left, 'pul' => round($sum, 2)];
 }
 /** Bitir: fərqlər qalığa tətbiq olunur (sayımdan sonra olan giriş-çıxış itmir). $miss — tapılmayan list qalıqları anbardan çıxarılsın. */
+function an_move(mysqli $c, string $kod, int $d, float $q, int $uid): array {   // əl ilə giriş (+1) / çıxış (−1)
+    $it = an_item($c, $kod); if (!$it) return [false, 'Tapılmadı.']; if ($q <= 0) return [false, 'Sayı yazın.']; if ($it['tip'] !== 'M' && floor($q) != $q) return [false, 'Detalın sayı tam rəqəm olmalıdır.'];
+    return $it['tip'] === 'M' ? an_adjust($c, $it['id'], $d > 0 ? 'giris' : 'cixis', $q, $d > 0 ? 'QR ilə giriş' : 'QR ilə çıxış', $uid) : da_move($c, $it['id'], $d * ($it['tip'] === 'Q' ? 1 : (int)$q), $d > 0 ? 'QR ilə qaytarıldı' : 'QR ilə istifadə', $uid);
+}
 function an_say_finish(mysqli $c, int $sid, bool $miss, int $uid): array {
     $s = d_one($c, "SELECT * FROM anbar_sayim WHERE id=$sid AND status='aciq'"); if (!$s) return [false, 'Açıq sayım yoxdur.'];
     $st = an_say_state($c, $sid); if (!$st['done']) return [false, 'Hələ heç nə sayılmayıb.']; $n = 0; $gone = 0;

@@ -9,13 +9,13 @@ function axca_role_home(string $rol): string {
         'superadmin' => 'admin.php',
         // yeni modullar elave olunduqca bura yazilir
     ];
-    return $map[$rol] ?? 'tapshiriqlar.php';
+    if (isset($map[$rol])) return $map[$rol]; require_once __DIR__ . '/izn_lib.php'; return in_array(iz_norm($rol), array_map('iz_norm', IZ_ROL), true) ? 'anbar_qr.php' : 'tapshiriqlar.php';
 }
 
 function axca_redirect_by_role(string $rol): void {
     // QR etiket oxudulub, amma giriş yox idi: girişdən sonra həmin mala qayıt
     $n = (string)($_SESSION['giris_sonra'] ?? '');
-    if ($n !== '' && preg_match('~^/anbar_qr\.php\?k=[MQD]-\d{1,8}(&a=\d{1,9})?$~', $n) && in_array($rol, ['admin', 'superadmin'], true)) { header('Location: ' . $n); exit; }
+    if ($n !== '' && preg_match('~^/anbar_qr\.php\?k=[MQD]-\d{1,8}(&a=\d{1,9})?$~', $n)) { unset($_SESSION['giris_sonra']); header('Location: ' . $n); exit; }
     header('Location: ' . axca_role_home($rol));
     exit;
 }

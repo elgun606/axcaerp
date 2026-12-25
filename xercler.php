@@ -125,7 +125,7 @@ axca_layout_start('Xərclər', 'xerc');
     <label>Material (anbardan)<select class="inp" name="material_id" id="fMatSel"><option value="0">— seçmədən —</option></select></label>
     <label>Miqdar<input class="inp" name="miqdar" id="fQty" inputmode="decimal" placeholder="0"></label>
     <label>Vahid<input class="inp" name="vahid" id="fVahid" value="ədəd"></label>
-    <label class="chipcb" style="grid-column:span 2"><input type="checkbox" name="stok" value="1" checked><span>Alınan miqdarı anbar qalığına əlavə et</span></label>
+    <label style="grid-column:span 2">Anbara yazılsın?<select class="inp" name="stok"><option value="1">Bəli, mal buradadır (standart)</option><option value="sonra">Mal yoldadır, gələndə QR ilə qəbul olunacaq</option><option value="">Yox, yalnız xərc</option></select></label>
     <label class="chipcb"><input type="checkbox" name="qiymet_yenile" value="1" checked><span>Vahid qiymətini yenilə</span></label></div></div>
   <label class="span2">Məhsul / detal adı<input class="inp" name="ad" id="fAd" placeholder="məs: 18mm Ağ laminant, işıq pulu, nahar"></label>
   <label>Məbləğ (₼)<input class="inp" name="mebleg" inputmode="decimal" required placeholder="0.00"></label>

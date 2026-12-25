@@ -45,10 +45,21 @@ const QM_TPL_ODENIS = 'tedaris_odenis'; // {{1}} təchizatçı, {{2}} tarix, {{3
 function qm_balance(mysqli $c, string $ted): float {
     qm_ensure($c);
     $e = $c->real_escape_string($ted);
-    $a = (float)(d_one($c, "SELECT COALESCE(SUM(cem),0) m FROM qaime WHERE tedarikci='$e'")['m'] ?? 0);
+    $a = (float)(d_one($c, "SELECT COALESCE(SUM(cem),0) m FROM qaime WHERE redd_at IS NULL AND tedarikci='$e'")['m'] ?? 0);
     $b = (float)(d_one($c, "SELECT COALESCE(SUM(mebleg),0) m FROM qaime_odenis WHERE tedarikci='$e'")['m'] ?? 0);
     return round($a - $b, 2);
 }
+
+function qm_tk(string $s): string { return mb_strtolower(trim(str_replace(['İ', 'I'], ['i', 'ı'], $s)), 'UTF-8'); }
+/** Bütün borclar bir yerdə: [açar => ad, cem, odenen, qaime (borc), nisye (Xərclərdəki açıq nisyə), cemi] */
+function qm_borclar(mysqli $c): array {
+    require_once __DIR__ . '/xerc_lib.php'; qm_ensure($c); xr_ensure($c); $o = []; $g = function (string $t) use (&$o): string { $k = qm_tk($t); $o[$k] ??= ['ad' => trim($t), 'cem' => 0.0, 'odenen' => 0.0, 'nisye' => 0.0]; return $k; };
+    foreach (d_rows($c, "SELECT tedarikci t, COALESCE(SUM(cem),0) m FROM qaime WHERE redd_at IS NULL AND COALESCE(tedarikci,'')<>'' GROUP BY tedarikci") as $r) $o[$g($r['t'])]['cem'] += (float)$r['m'];
+    foreach (d_rows($c, "SELECT tedarikci t, COALESCE(SUM(mebleg),0) m FROM qaime_odenis WHERE tedarikci<>'' GROUP BY tedarikci") as $r) $o[$g($r['t'])]['odenen'] += (float)$r['m'];
+    foreach (xr_nisye_open($c) as $r) if (trim($r['sup']) !== '') $o[$g($r['sup'])]['nisye'] += (float)$r['qal'];
+    foreach ($o as &$x) { $x['qaime'] = round($x['cem'] - $x['odenen'], 2); $x['cemi'] = round($x['qaime'] + $x['nisye'], 2); } unset($x); uasort($o, fn($a, $b) => $b['cemi'] <=> $a['cemi']); return $o;
+}
+function qm_borc(mysqli $c, string $ted): float { return (float)(qm_borclar($c)[qm_tk($ted)]['cemi'] ?? 0); }
 
 /** Təchizatçının telefonu (tedarukculer cədvəlindən). Yoxdursa boş. */
 function qm_supplier_phone(mysqli $c, string $ted): string {
@@ -94,7 +105,7 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by, arra
     }
     $sen = al_no(); [$ok, $err] = qm_apply($c, $uid, $ted, $apply, $tarix, $sen, $h);
     foreach ($sat as $r) if ((int)$r['mid'] > 0 && (float)$r['vahid_qiymet'] > 0) $c->query('UPDATE materiallar SET vahid_qiymet=' . round((float)$r['vahid_qiymet'], 2) . ' WHERE vahid_qiymet<=0 AND id=' . (int)$r['mid']);   // yalnız qiyməti boş olanlar
-    $notes = array_merge($notes, $err);
+    $notes = array_merge($notes, $err); $M = []; foreach (d_rows($c, "SELECT material_id m, SUM(miqdar) q FROM anbar_alis WHERE sened='$sen' GROUP BY material_id") as $r) $M[(int)$r['m']] = round((float)$r['q'], 3); if (al_oxsar($c, $M, $tarix, $sen, $ted)) $notes[] = 'Eyni mallarla alış artıq var, təkrar ola bilər';
     $qeyd = mb_substr(implode(' | ', $notes), 0, 255);
     $st = $c->prepare("INSERT INTO qaime (user_id, tedarikci, qaime_tarix, cem, yol, status, satirlar, qeyd, created_at) VALUES (?,?,?,?,?,'tesdiq',?,?,NOW())");
     $json = json_encode($sat, JSON_UNESCAPED_UNICODE);
@@ -116,7 +127,7 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by, arra
     if ($phone === '') $wa['msg'] = 'Təchizatçının telefonu tədarükçülər siyahısında yoxdur.';
     elseif ($cem === null) $wa['msg'] = 'Qaimə cəmi oxunmadığı üçün mesaj göndərilmədi.';
     else {
-        $borc = qm_balance($c, $ted);
+        $borc = qm_borc($c, $ted);
         [$wok, $wr] = wa_api_send($phone, QM_TPL_QEBUL, 'az', [$ted, date('d.m.Y', strtotime($tarix)), number_format($cem, 2, '.', ' '), number_format($borc, 2, '.', ' ')]);
         $wa = ['ok' => $wok, 'msg' => $wok ? 'WhatsApp göndərildi.' : $wr];
         $ws = $wok ? 'gonderildi' : 'xeta'; $wx = $wok ? null : mb_substr($wr, 0, 250);
@@ -148,16 +159,19 @@ function qm_reject(mysqli $c, int $id, string $by): bool {
 }
 
 /** Təchizatçıya ödəniş qeyd edir və WhatsApp ilə bildirir. Qaytarır: [ok, mesaj]. */
-function qm_pay(mysqli $c, string $ted, float $m, string $qeyd, string $by): array {
+function qm_pay(mysqli $c, string $ted, float $m, string $qeyd, string $by, bool $nisye = false): array {   // $nisye: əvvəl Xərclərdəki köhnə nisyələr bağlanır
     qm_ensure($c);
     if ($ted === '' || $m <= 0) return [false, 'Təchizatçı və məbləğ düzgün yazılmalıdır.'];
-    $st = $c->prepare("INSERT INTO qaime_odenis (tedarikci, tarix, mebleg, qeyd, created_by) VALUES (?, NOW(), ?, ?, ?)");
-    $st->bind_param('sdss', $ted, $m, $qeyd, $by); $st->execute(); $st->close();
-    $borc = qm_balance($c, $ted);
+    $n = $m; $nis = 0.0;
+    if ($nisye) { require_once __DIR__ . '/xerc_lib.php'; xr_ensure($c); $L = array_filter(xr_nisye_open($c), fn($r) => qm_tk($r['sup']) === qm_tk($ted)); usort($L, fn($a, $b) => strcmp((string)$a['tarix'], (string)$b['tarix'])); foreach ($L as $r) { if ($n < .005) break; $x = min($n, round((float)$r['qal'], 2)); if (xr_nisye_pay($c, $r['id'], $x)[0]) { $n = round($n - $x, 2); $nis += $x; } } }
+    if ($n >= .005) { $st = $c->prepare("INSERT INTO qaime_odenis (tedarikci, tarix, mebleg, qeyd, created_by) VALUES (?, NOW(), ?, ?, ?)");
+    $st->bind_param('sdss', $ted, $n, $qeyd, $by); $st->execute(); $st->close(); }
+    $borc = qm_borc($c, $ted);
     $phone = qm_supplier_phone($c, $ted);
-    if ($phone === '') return [true, 'Ödəniş qeyd olundu. Təchizatçının telefonu yoxdur, mesaj göndərilmədi.'];
+    $don = 'Ödəniş qeyd olundu' . ($nis > 0 ? ': nisyəyə ' . number_format($nis, 2, '.', ' ') . ' ₼' . ($n >= .005 ? ', qaiməyə ' . number_format($n, 2, '.', ' ') . ' ₼' : '') : '') . '. Qalan borc ' . number_format($borc, 2, '.', ' ') . ' ₼. ';
+    if ($phone === '') return [true, $don . 'Təchizatçının telefonu yoxdur, mesaj göndərilmədi.'];
     [$wok, $wr] = wa_api_send($phone, QM_TPL_ODENIS, 'az', [$ted, date('d.m.Y'), number_format($m, 2, '.', ' '), number_format($borc, 2, '.', ' ')]);
-    return [true, 'Ödəniş qeyd olundu. ' . ($wok ? 'WhatsApp göndərildi.' : 'WhatsApp göndərilmədi: ' . $wr)];
+    return [true, $don . ($wok ? 'WhatsApp göndərildi.' : 'WhatsApp göndərilmədi: ' . $wr)];
 }
 
 /** Şəkildən qaimə məlumatını çıxarır. Qaytarır: ['ok'=>bool,'msg'=>..,'data'=>[tedarikci,tarix,cem,satirlar[ad,miqdar,vahid,qiymet]]] */

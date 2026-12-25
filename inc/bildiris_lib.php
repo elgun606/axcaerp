@@ -33,6 +33,12 @@ function bd_debt(mysqli $c, int $orderId): array {
 /** Yeni hərəkətlərin mesajları (siyahı). Hər çağırışda izi irəli çəkir. */
 function bd_messages(mysqli $c): array {
     bd_ensure($c); $out = [];
+    require_once __DIR__ . '/alis_lib.php'; $bu = (int)date('Ymd'); $gun = al_gec_gun($c);
+    if ((int)date('G') >= 9 && $gun > 0 && (int)bd_get($c, 'anbar_gec') !== $bu) {   // gündə bir dəfə: gecikən alışlar və təsdiq gözləyənlər
+        an_ensure($c); bd_set($c, 'anbar_gec', $bu); $L = d_rows($c, AL_SEL . "WHERE a.status='yolda' AND a.sened<>'' AND a.tarix<=DATE_SUB(CURDATE(), INTERVAL $gun DAY) ORDER BY a.tarix LIMIT 200");
+        if ($L) $out[] = '⏰ Gecikən mallar: ' . count($L) . "\n" . implode("\n", array_map(fn($r) => '• ' . al_name($r) . ' — ' . an_fmt((float)$r['qaliq']) . ' ' . an_vahid((string)$r['vahid']) . ', ' . (trim((string)$r['tedarikci']) ?: 'təchizatçı yazılmayıb') . ', ' . date('d.m', strtotime((string)$r['tarix'])) . ' (' . al_gec($r, $gun) . ' gün)', array_slice($L, 0, 20))) . (count($L) > 20 ? "\n…" : '');
+        if ($n = iz_say($c)) $out[] = "🔔 Anbarda $n əməliyyat təsdiqinizi gözləyir.";
+    }
     $pc = st_pc($c);
     if ($pc['ok']) {
         $last = bd_get($c, 'odenis');

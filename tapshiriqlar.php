@@ -165,6 +165,7 @@ axca_layout_start('Tapşırıqlar', 'tapshiriq');
   <?php if ($mgr): ?><a class="btn ghost" style="margin-left:auto" href="tapshiriqlar.php<?= $all ? '' : '?hamisi=1' ?>"><?= $all ? 'Yalnız mənimkilər' : 'Bütün ustaların tapşırıqları' ?></a><?php endif; ?>
 </div>
 <?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
+<?php require_once __DIR__ . '/inc/usta_lib.php'; if ($usN = us_say($conn, (int)$_SESSION['user_id'])): ?><a class="card" style="display:flex;gap:10px;align-items:center;margin-top:12px;border-left:4px solid #f59e0b;text-decoration:none;color:inherit" href="usta_aksesuar.php?men=1"><i class="bi bi-box-seam"></i><b style="flex:1">Sizə <?= $usN ?> aksesuar verilib. Yoxlayıb «Aldım» basın.</b><span>→</span></a><?php endif; ?>
 <?php if (!$ready): ?><div class="warn" style="margin-top:12px">Tapşırıq cədvəli yaradıla bilmədi.</div><?php endif; ?>
 <?php
 as_ensure($conn);

@@ -25,7 +25,7 @@ function an_ensure(mysqli $c): void {
         if (!d_col($c, 'materiallar', $col)) $c->query("ALTER TABLE materiallar ADD COLUMN $col $def");
     }
     if (!d_col($c, 'materiallar', 'kateqoriya_id') && !d_col($c, 'materiallar', 'material_kat_id')) $c->query("ALTER TABLE materiallar ADD COLUMN kateqoriya_id INT NULL");
-    $new = false; foreach (['vahid_qiymet' => 'DECIMAL(12,4) NULL', 'tedarikci' => "VARCHAR(120) NOT NULL DEFAULT ''", 'tarix' => 'DATE NULL', 'sened' => "VARCHAR(20) NOT NULL DEFAULT ''", 'teyinat' => "VARCHAR(6) NOT NULL DEFAULT 'anbar'", 'sifaris_id' => 'INT NULL', 'qaime_id' => 'INT NULL', 'etiket_at' => 'DATETIME NULL'] as $col => $def)
+    $new = false; foreach (['vahid_qiymet' => 'DECIMAL(12,4) NULL', 'tedarikci' => "VARCHAR(120) NOT NULL DEFAULT ''", 'tarix' => 'DATE NULL', 'sened' => "VARCHAR(20) NOT NULL DEFAULT ''", 'teyinat' => "VARCHAR(6) NOT NULL DEFAULT 'anbar'", 'sifaris_id' => 'INT NULL', 'qaime_id' => 'INT NULL', 'xerc_id' => 'INT NULL', 'etiket_at' => 'DATETIME NULL'] as $col => $def)
         if (!d_col($c, 'anbar_alis', $col)) { $c->query("ALTER TABLE anbar_alis ADD COLUMN $col $def"); if ($col === 'etiket_at') $new = true; }
     if ($new) $c->query('UPDATE anbar_alis SET etiket_at=COALESCE(closed_at, created_at, NOW())');   // köhnə alışlar «çap gözləyir» siyahısına düşmür
     $c->query("CREATE TABLE IF NOT EXISTS anbar_qebul (id INT AUTO_INCREMENT PRIMARY KEY, alis_id INT NOT NULL, material_id INT NOT NULL, miqdar DECIMAL(12,3) NOT NULL, teyinat VARCHAR(6) NOT NULL DEFAULT 'anbar', sifaris_id INT NULL, aks_id INT NOT NULL DEFAULT 0, artim DECIMAL(12,3) NOT NULL DEFAULT 0, user_id INT NULL, tarix DATETIME NOT NULL, geri_at DATETIME NULL, KEY a (alis_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");

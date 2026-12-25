@@ -5,6 +5,11 @@
  */
 function axca_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
+/** Menyuda qırmızı say: usta — təhvil gözləyən aksesuar, anbar — qaytarma və təsdiqlər. */
+function axca_menu_say(): array {
+    $c = $GLOBALS['conn'] ?? null; $u = (int)($_SESSION['user_id'] ?? 0); if (!$c instanceof mysqli || !$u) return [];
+    try { require_once __DIR__ . '/usta_lib.php'; $p = iz_perm($c, $u); $q = $p['anbar'] ? us_say($c) : 0; $m = us_say($c, $u); return $p['admin'] ? ['ustaaks' => $q + $m, 'antesdiq' => iz_say($c)] : ['ustaaks' => $m, 'ustalar' => $q, 'antesdiq' => $p['tesdiq'] ? iz_say($c) : 0]; } catch (Throwable $e) { return []; }
+}
 /** [kateqoriya => [[açar, href|null, ad, ikon], ...]] */
 function axca_menu(): array {
     $isStaff = in_array(strtolower((string)($_SESSION['rol'] ?? '')), ['admin', 'superadmin'], true);
@@ -45,6 +50,8 @@ function axca_menu(): array {
         ],
         'Anbar & Material' => [
             ['anbar',      'anbar.php', 'Anbar (alış, QR, etiket, qalıq)',  'bi-box-seam'],
+            ['ustaaks', 'usta_aksesuar.php', 'Ustalara təhvil', 'bi-person-gear'],
+            ['antesdiq', 'anbar_tesdiq.php', 'Anbar təsdiqləri', 'bi-check2-square'],
             ['products',   'hazir_mehsullar.php', 'Hazır Məhsullar',   'bi-handbag'],
             ['transfer',   null, 'Köçürmələr',        'bi-arrow-left-right'],
             ['geri',       null, 'Geri Qaytarma',     'bi-arrow-counterclockwise'],
@@ -70,7 +77,12 @@ function axca_menu(): array {
     ];
     if ($isStaff) return $all;
     // usta və digər istifadəçilər yalnız öz tapşırıqlarını görür
-    return ['İstehsalat' => [['tapshiriq', 'tapshiriqlar.php', 'Tapşırıqlarım', 'bi-list-check']]];
+    $o = ['İstehsalat' => [['tapshiriq', 'tapshiriqlar.php', 'Tapşırıqlarım', 'bi-list-check'], ['ustaaks', 'usta_aksesuar.php?men=1', 'Aksesuarlarım', 'bi-person-gear']]];
+    if (($GLOBALS['conn'] ?? null) instanceof mysqli) {   // «Anbarçı» və «Anbar təsdiqi» rolları
+        require_once __DIR__ . '/izn_lib.php'; $p = iz_perm($GLOBALS['conn'], (int)($_SESSION['user_id'] ?? 0));
+        if ($p['anbar']) $o['Anbar'] = array_merge([['anbar', 'anbar_qr.php', 'QR oxut, qəbul, sayım', 'bi-qr-code-scan'], ['alis', 'anbar_alis.php', 'Alış', 'bi-bag-plus'], ['qaime', 'qaime.php', 'Şəkilli qaimə', 'bi-receipt'], ['etiket', 'anbar_etiket.php', 'Etiket çapı', 'bi-printer'], ['ustalar', 'usta_aksesuar.php', 'Ustalara təhvil', 'bi-people']], $p['tesdiq'] ? [['antesdiq', 'anbar_tesdiq.php', 'Təsdiqlər', 'bi-check2-square']] : []);
+    }
+    return $o;
 }
 
 function axca_layout_start(string $title, string $active = ''): void {
@@ -86,11 +98,11 @@ function axca_layout_start(string $title, string $active = ''): void {
 <div class="sidebar-overlay" id="overlay"></div>
 <div class="sidebar" id="sidebar">
   <div class="sidebar-header"><i class="bi bi-grid-1x2-fill"></i> AXCA ERP</div>
-  <?php foreach (axca_menu() as $cat => $items): ?>
+  <?php $bn = axca_menu_say(); foreach (axca_menu() as $cat => $items): ?>
     <div class="nav-category"><?= axca_h($cat) ?></div>
     <?php foreach ($items as [$key, $href, $label, $icon]): ?>
       <?php if ($href): ?>
-        <a href="<?= axca_h($href) ?>" class="<?= $key === $active ? 'active' : '' ?>"><i class="bi <?= axca_h($icon) ?>"></i> <?= axca_h($label) ?></a>
+        <a href="<?= axca_h($href) ?>" class="<?= $key === $active ? 'active' : '' ?>"><i class="bi <?= axca_h($icon) ?>"></i> <?= axca_h($label) ?><?php if (!empty($bn[$key])): ?> <b style="background:#dc2626;color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:4px"><?= (int)$bn[$key] ?></b><?php endif; ?></a>
       <?php else: ?>
         <span class="soon"><i class="bi <?= axca_h($icon) ?>"></i> <?= axca_h($label) ?> <em>tezliklə</em></span>
       <?php endif; ?>

@@ -1,0 +1,73 @@
+<?php
+/** usta_aksesuar.php - aksesuarın ustalara təhvili. Anbar: ver, qaytarılanı götür, kimdə nə var. Usta: «Aldım», «Qaytarıram», «İstifadə olundu». */
+require_once __DIR__ . '/inc/auth_guard.php';
+axca_require_login();
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/inc/layout.php';
+require_once __DIR__ . '/inc/anbar_qr_lib.php';
+require_once __DIR__ . '/inc/usta_lib.php';
+an_q_ensure($conn); us_ensure($conn); $uid = (int)$_SESSION['user_id']; $P = iz_perm($conn, $uid); $A = $P['anbar'] && empty($_REQUEST['men']);
+$msg = $_SESSION['us_flash2'] ?? null; unset($_SESSION['us_flash2']);
+$usta = (int)($_REQUEST['usta'] ?? 0); $sif = trim((string)($_REQUEST['sif'] ?? '')); $oid = $sif !== '' ? al_order($conn, $sif) : 0;
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $a = (string)($_POST['act'] ?? ''); $id = (int)($_POST['id'] ?? 0); $q = an_q($_POST['q'] ?? 0); $mid = (int)($_POST['mid'] ?? 0); $so = (int)($_POST['oid'] ?? 0); $back = 'usta_aksesuar.php' . ($A ? '' : '?men=1'); $r = [false, 'Tanınmadı.'];
+    if (!axca_csrf_ok($_POST['csrf'] ?? '')) $r = [false, 'Sessiya xətası, yenidən yoxlayın.'];
+    elseif ($a === 'aldim') $r = us_ver_cavab($conn, $id, $q, $uid);
+    elseif ($a === 'hamisi') $r = us_hamisi_aldim($conn, $uid);
+    elseif (!$A && $a === 'qay') $r = us_qay($conn, $uid, $so, $mid, $q, (string)($_POST['sebeb'] ?? ''), $uid);
+    elseif (!$A && $a === 'ist') $r = us_ist($conn, $uid, $so, $mid, $q, $uid);
+    elseif ($A) {
+        $m = $mid ? d_one($conn, "SELECT ad, olcu FROM materiallar WHERE id=$mid") : null; $mad = $m ? al_name($m) : '';
+        if ($a === 'ver') {
+            $L = []; foreach ((array)($_POST['m'] ?? []) as $i => $v) if (an_q($v) > 0) $L[] = [(int)$i, an_q($v)]; $back .= '?usta=' . $usta . '&sif=' . urlencode($sif);
+            if ($oid < 0) $r = [false, 'Sifariş tapılmadı.']; elseif (!$usta) $r = [false, 'Ustanı seçin.']; elseif (!$L) $r = [false, 'Heç bir say yazılmayıb.'];
+            else { $r = iz_do($conn, 'ver', ['usta' => $usta, 'oid' => $oid, 'L' => $L], count($L) . ' mal ustaya: ' . iz_ad($conn, $usta) . ($sif !== '' ? ', sifariş ' . $sif : ''), $uid); if ($r[0]) $back = 'usta_aksesuar.php'; }
+        } elseif ($a === 'gotur') { $t = d_one($conn, US_SEL . "WHERE t.id=$id"); $r = !$t ? [false, 'Tapılmadı.'] : ($q <= 0 ? us_qay_cavab($conn, $id, 0, $uid) : iz_do($conn, 'qay', ['tid' => $id, 'q' => $q], 'Ustadan qayıdır: ' . al_name($t) . ', ' . an_fmt($q) . ' (' . iz_ad($conn, (int)$t['usta_id']) . ')', $uid)); }
+        elseif ($a === 'qay') $r = iz_do($conn, 'qay', ['usta' => $usta, 'oid' => $so, 'mid' => $mid, 'q' => $q, 'sebeb' => (string)($_POST['sebeb'] ?? '')], 'Ustadan qayıdır: ' . $mad . ', ' . an_fmt($q) . ' (' . iz_ad($conn, $usta) . ')', $uid);
+        elseif ($a === 'ist') $r = us_ist($conn, $usta, $so, $mid, $q, $uid);
+    }
+    $_SESSION['us_flash2'] = [(bool)$r[0], (string)$r[1]]; header('Location: ' . $back); exit;
+}
+$H = 'axca_h'; $cs = '<input type="hidden" name="csrf" value="' . axca_h(axca_csrf()) . '">' . ($A ? '' : '<input type="hidden" name="men" value="1">');
+$gz = d_rows($conn, US_SEL . "WHERE t.nov='ver' AND t.status='gozleyir'" . ($A ? '' : " AND t.usta_id=$uid") . ' ORDER BY t.usta_id, t.id'); $U = us_uzerinde($conn, $A ? 0 : $uid);
+if (!$A) foreach ($U as $u => $S) { foreach ($S as $o => $L) { foreach ($L as $k => $r) { $U[$u][$o][$k]['q'] = max(0, round($r['q'] - $r['gz'], 3)); $U[$u][$o][$k]['ver'] = $r['ver'] - $r['gz']; if ($U[$u][$o][$k]['q'] <= 0 && $r['gonder'] <= 0) unset($U[$u][$o][$k]); } if (!$U[$u][$o]) unset($U[$u][$o]); else $U[$u][$o] = array_values($U[$u][$o]); } if (!$U[$u]) unset($U[$u]); }   // usta yalnız «Aldım» basdığını görür
+$his = d_rows($conn, US_SEL . "WHERE (t.status<>'gozleyir')" . ($A ? '' : " AND t.usta_id=$uid") . ' ORDER BY COALESCE(t.tes_at,t.tarix) DESC, t.id DESC LIMIT 60');
+$sad = fn(array $r) => (int)$r['sifaris_id'] ? 'Sifariş ' . $r['okod'] . (trim((string)$r['omus']) !== '' ? ' · ' . $r['omus'] : '') : 'Sifarişsiz';
+axca_layout_start($A ? 'Ustalara təhvil' : 'Aksesuarlarım', $A ? ($P['admin'] ? 'ustaaks' : 'ustalar') : 'ustaaks'); if ($A) { an_nav('usta'); al_sif_list($conn); }
+?>
+<style>
+.ut{max-width:900px}.ut h3{margin:0 0 4px}.ut section{margin-top:14px}.ut-r{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--border)}.ut-r>span:first-child{flex:1;min-width:190px}.ut-r small{color:var(--text2)}
+.ut-f{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0}.ut-f .q{width:82px;text-align:center}.ut-o{font-weight:700;padding:14px 0 6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}.ut summary{cursor:pointer;color:var(--s1);font-size:14px;padding:4px 0}.ut-r details{flex-basis:100%}
+.ut-g{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}.ut-g label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text2)}.al-b{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12.5px;font-weight:600;background:#fef3c7;color:#92400e;white-space:nowrap}.al-b.g{background:#dcfce7;color:#166534}.al-b.r{background:#fee2e2;color:#991b1b}
+@media(max-width:640px){.ut-g{grid-template-columns:1fr}.ut .btn{min-height:44px}}
+</style>
+<div class="ut"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0"><?= $A ? 'Ustalara təhvil' : 'Aksesuarlarım' ?></h1><?php if ($A): ?><a class="btn" style="margin-left:auto" href="anbar_qr.php?r=usta"><i class="bi bi-qr-code-scan"></i> QR ilə ver və ya götür</a><?php elseif ($P['anbar']): ?><a class="btn ghost" style="margin-left:auto" href="usta_aksesuar.php">Bütün ustalar</a><?php endif; ?></div>
+<?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= $H($msg[1]) ?></div><?php endif; ?>
+<?php if ($A): $qr = d_rows($conn, US_SEL . "WHERE t.nov='qay' AND t.status='gozleyir' ORDER BY t.id"); if ($qr): ?>
+<section class="card" style="border-left:4px solid #dc2626"><h3>Ustalar qaytarır (<?= count($qr) ?>)</h3><p class="muted" style="margin:0 0 6px">Malı götürəndə real sayı yazıb «Götürdüm» basın. Yalnız onda qalığa qayıdır.</p>
+<?php foreach ($qr as $r): ?><div class="ut-r"><span><b><?= $H(al_name($r)) ?></b><?= $r['sebeb'] === 'zay' ? ' <span class="al-b r">yararsız</span>' : '' ?><br><small><?= $H(iz_ad($conn, (int)$r['usta_id']) . ' · ' . $sad($r)) ?></small></span><form method="post" class="ut-f"><?= $cs ?><input type="hidden" name="act" value="gotur"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input class="inp q" name="q" inputmode="decimal" value="<?= an_fmt((float)$r['miqdar']) ?>" aria-label="Gələn say"> <?= $H(an_vahid((string)$r['vahid'])) ?><button class="btn green">✓ Götürdüm</button></form><form method="post" class="ut-f" onsubmit="return confirm('Mal gəlməyib? Ustanın adında qalacaq.')"><?= $cs ?><input type="hidden" name="act" value="gotur"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input type="hidden" name="q" value="0"><button class="btn ghost">Gəlməyib</button></form></div><?php endforeach; ?></section>
+<?php endif; ?>
+<section class="card"><h3>Sifariş üzrə ver</h3><form method="get" class="ut-g" style="margin-top:8px"><label>Usta<select class="inp" name="usta" required><option value="">Seçin</option><?php foreach (us_users($conn) as $i => $n): ?><option value="<?= $i ?>"<?= $i === $usta ? ' selected' : '' ?>><?= $H($n) ?></option><?php endforeach; ?></select></label><label>Sifariş<input class="inp" name="sif" list="alSif" value="<?= $H($sif) ?>" placeholder="Kod və ya müştəri" required></label><button class="btn" style="justify-content:center">Siyahını aç</button></form>
+<?php if ($sif !== ''): if ($oid < 1): ?><p class="muted">«<?= $H($sif) ?>» sifarişi tapılmadı.</p><?php else: $L = array_filter(us_sif_lines($conn, $oid), fn($l) => !$l['bitib']); if (!$L): ?><p class="muted">Bu sifarişdə veriləcək aksesuar qalmayıb. Başqa mal vermək üçün «QR ilə ver» istifadə edin.</p><?php else: ?>
+<form method="post" style="margin-top:10px" onsubmit="this.querySelector('[type=submit]').disabled=true"><?= $cs ?><input type="hidden" name="act" value="ver"><input type="hidden" name="usta" value="<?= $usta ?>"><input type="hidden" name="sif" value="<?= $H($sif) ?>">
+<?php foreach ($L as $l): ?><div class="ut-r"><span><b><?= $H($l['ad']) ?></b><br><small>Sifarişə lazım: <?= an_fmt($l['lazim']) ?> · anbarda: <?= an_fmt($l['stok']) ?><?= $l['hazir'] > 0 ? ' · hazır ayrılıb: ' . an_fmt($l['hazir']) : '' ?></small></span><span class="ut-f"><input class="inp q" name="m[<?= $l['mid'] ?>]" inputmode="decimal" value="<?= $l['teklif'] > 0 ? an_fmt($l['teklif']) : '' ?>" placeholder="0" aria-label="Verilən say"> <?= $H($l['v']) ?></span></div><?php endforeach; ?>
+<button type="submit" class="btn green" style="margin-top:8px;padding:13px 20px" <?= $usta ? '' : 'disabled' ?>>✓ <?= $usta ? $H(iz_ad($conn, $usta)) . ' adına təhvil ver' : 'Əvvəl ustanı seçin' ?></button></form><?php endif; endif; endif; ?></section>
+<?php endif; ?>
+
+<?php if ($gz): ?><section class="card" style="border-left:4px solid #f59e0b"><h3><?= $A ? 'Ustanın cavabını gözləyir' : 'Sizə verilib, yoxlayın' ?> (<?= count($gz) ?>)</h3><?php if (!$A): ?><p class="muted" style="margin:0 0 6px">Aldığınız sayı yoxlayın. Az gəlibsə, sayı dəyişib «Aldım» basın.</p><?php endif; ?>
+<?php foreach ($gz as $r): ?><div class="ut-r"><span><b><?= $H(al_name($r)) ?></b><br><small><?= $H(($A ? iz_ad($conn, (int)$r['usta_id']) . ' · ' : '') . $sad($r) . ' · verən: ' . iz_ad($conn, (int)$r['user_id'])) ?></small></span>
+<?php if (!$A || $P['tesdiq']): ?><form method="post" class="ut-f"><?= $cs ?><input type="hidden" name="act" value="aldim"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input class="inp q" name="q" inputmode="decimal" value="<?= an_fmt((float)$r['miqdar']) ?>" aria-label="Alınan say"> <?= $H(an_vahid((string)$r['vahid'])) ?><button class="btn green">✓ <?= $A ? 'Aldı' : 'Aldım' ?></button></form><?php else: ?><b><?= an_fmt((float)$r['miqdar']) ?> <?= $H(an_vahid((string)$r['vahid'])) ?></b><?php endif; ?>
+<?php if (!$A || $P['tesdiq'] || (int)$r['user_id'] === $uid): ?><form method="post" class="ut-f" onsubmit="return confirm('Mal verilməyib? Anbara qayıdacaq.')"><?= $cs ?><input type="hidden" name="act" value="aldim"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input type="hidden" name="q" value="0"><button class="btn ghost"><?= $A ? 'Ləğv et' : 'Almamışam' ?></button></form><?php endif; ?></div><?php endforeach; ?>
+<?php if (!$A && count($gz) > 1): ?><form method="post"><?= $cs ?><button class="btn green" name="act" value="hamisi" style="margin-top:8px;padding:13px 20px">✓ Hamısını yazılan sayla aldım</button></form><?php endif; ?></section><?php endif; ?>
+
+<section class="card"><h3><?= $A ? 'Ustalarda olan mallar' : 'Məndə olan mallar' ?></h3>
+<?php if (!$U): ?><p class="muted" style="margin:6px 0 0"><?= $A ? 'Hazırda heç bir ustada aksesuar yoxdur.' : 'Üzərinizdə aksesuar yoxdur.' ?></p><?php endif; ?>
+<?php foreach ($U as $u => $S): if ($A): ?><details class="ut-u" <?= count($U) < 4 ? 'open' : '' ?>><summary style="font-size:17px;font-weight:700;color:var(--text);padding:10px 0;border-top:1px solid var(--border)"><?= $H(iz_ad($conn, (int)$u)) ?> <small class="muted">· <?= array_sum(array_map('count', $S)) ?> mal</small></summary><?php endif; ?>
+<?php foreach ($S as $o => $L): ?><div class="ut-o"><span><?= $H($sad($L[0])) ?></span><form method="post" class="ut-f" onsubmit="return confirm('Bu sifarişdə qalan malların hamısı istifadə olunub?')"><?= $cs ?><input type="hidden" name="act" value="ist"><input type="hidden" name="usta" value="<?= (int)$u ?>"><input type="hidden" name="oid" value="<?= (int)$o ?>"><button class="btn ghost">✓ Qalanın hamısı istifadə olundu</button></form></div>
+<?php foreach ($L as $r): $v = $H(an_vahid((string)$r['vahid'])); ?><div class="ut-r"><span><b><?= $H(al_name($r)) ?></b><br><small>Verilib <?= an_fmt((float)$r['ver']) ?><?= $r['qay'] > 0 ? ' · qayıdıb ' . an_fmt((float)$r['qay']) : '' ?><?= $r['ist'] > 0 ? ' · istifadə ' . an_fmt((float)$r['ist']) : '' ?></small></span><?php if ($A && $r['gz'] > 0): ?><span class="al-b"><?= an_fmt((float)$r['gz']) ?> hələ təsdiqlənməyib</span><?php endif; if ($r['gonder'] > 0): ?><span class="al-b"><?= an_fmt((float)$r['gonder']) ?> qaytarma yoldadır</span><?php endif; ?><b><?= an_fmt((float)$r['q']) ?> <?= $v ?></b>
+<?php if ($r['q'] > 0): ?><details><summary><?= $A ? 'Geri götür və ya istifadə yaz' : 'Qaytar və ya istifadə yaz' ?></summary><form method="post" class="ut-f" style="margin-top:6px"><?= $cs ?><input type="hidden" name="usta" value="<?= (int)$u ?>"><input type="hidden" name="oid" value="<?= (int)$o ?>"><input type="hidden" name="mid" value="<?= (int)$r['material_id'] ?>"><input class="inp q" name="q" inputmode="decimal" value="<?= an_fmt((float)$r['q']) ?>" aria-label="Say"> <?= $v ?><select class="inp" name="sebeb" style="width:auto" aria-label="Malın vəziyyəti"><option value="qaliq">Artıq qalıb (standart)</option><option value="zay">Yararsızdır</option></select><button class="btn" name="act" value="qay">↩ <?= $A ? 'Geri götürdüm' : 'Qaytarıram' ?></button><button class="btn ghost" name="act" value="ist">İstifadə olundu</button></form></details><?php endif; ?></div><?php endforeach; ?>
+<?php endforeach; if ($A): ?></details><?php endif; endforeach; ?></section>
+
+<?php if ($his): ?><section class="card"><details><summary style="font-weight:700;color:var(--text);font-size:16px">Tarixçə (son <?= count($his) ?>)</summary><?php foreach ($his as $r): $im = $r['status'] === 'imtina'; ?><div class="ut-r"<?= $im ? ' style="opacity:.6"' : '' ?>><span><b><?= $H(al_name($r)) ?></b><br><small><?= $H(($A ? iz_ad($conn, (int)$r['usta_id']) . ' · ' : '') . $sad($r) . ' · ' . date('d.m.Y H:i', strtotime((string)($r['tes_at'] ?: $r['tarix']))) . ' · yazan: ' . iz_ad($conn, (int)$r['user_id']) . ((int)$r['tes_uid'] && $r['tes_uid'] !== $r['user_id'] ? ', təsdiq: ' . iz_ad($conn, (int)$r['tes_uid']) : '') . ($r['qeyd'] !== '' ? ' · ' . $r['qeyd'] : '')) ?></small></span><span class="al-b <?= $im ? 'r' : 'g' ?>"><?= $im ? ($r['nov'] === 'ver' ? 'Almadı' : 'Gəlmədi') : ['ver' => 'Ustaya verildi', 'qay' => $r['sebeb'] === 'zay' ? 'Yararsız qayıtdı' : 'Anbara qayıtdı', 'ist' => 'İstifadə olundu'][$r['nov']] ?></span><b><?= an_fmt((float)$r['miqdar']) ?> <?= $H(an_vahid((string)$r['vahid'])) ?></b></div><?php endforeach; ?></details></section><?php endif; ?></div>
+<?php axca_layout_end();

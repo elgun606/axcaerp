@@ -126,6 +126,7 @@ function tk_all_roles(mysqli $c): array {
     if (d_table($c, 'user_roles_list') && d_col($c, 'user_roles_list', 'rol')) foreach (d_rows($c, 'SELECT rol FROM user_roles_list ORDER BY rol') as $r) $m[tk_role_norm((string)$r['rol'])] = (string)$r['rol'];
     if (d_table($c, 'users') && d_col($c, 'users', 'rol')) foreach (d_rows($c, "SELECT DISTINCT rol FROM users WHERE rol<>''") as $r) $m[tk_role_norm((string)$r['rol'])] ??= (string)$r['rol'];
     if (d_table($c, 'user_roles') && d_col($c, 'user_roles', 'rol')) foreach (d_rows($c, "SELECT DISTINCT rol FROM user_roles WHERE rol<>''") as $r) $m[tk_role_norm((string)$r['rol'])] ??= (string)$r['rol'];
+    require_once __DIR__ . '/izn_lib.php'; foreach (IZ_ROL as $r) $m[tk_role_norm($r)] ??= $r;
     unset($m['superadmin']);
     ksort($m);
     return $m;

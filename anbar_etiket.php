@@ -1,11 +1,11 @@
 <?php
 /** anbar_etiket.php - QR etiket çapı: alışın malları (?s=<alış>&a=hamisi | sətir id), material (M-12), list qalığı (Q-0003), detal (D-0001). Termo-printer və ya A4. */
 require_once __DIR__ . '/inc/auth_guard.php';
-axca_require_staff();
+axca_require_login();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/anbar_qr_lib.php';
-an_q_ensure($conn);
+iz_require($conn); an_q_ensure($conn);
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {   // çap düyməsi basıldı: bu sətirlər «çap gözləyir» siyahısından çıxır
     $ok = axca_csrf_ok($_POST['csrf'] ?? ''); $ids = implode(',', array_filter(array_map('intval', explode(',', (string)($_POST['cap'] ?? '')))));
     if ($ok && $ids !== '') $conn->query("UPDATE anbar_alis SET etiket_at=NOW() WHERE id IN ($ids)"); header('Content-Type: application/json'); echo json_encode(['ok' => $ok]); exit;
