@@ -74,7 +74,8 @@ function da_words(string $s): array {
 function da_next_kod(mysqli $c, string $tip): string {
     da_ensure($c); $p = $tip === 'qaliq' ? 'Q-' : 'D-';
     $r = d_one($c, "SELECT MAX(CAST(SUBSTRING(kod, 3) AS UNSIGNED)) n FROM detal_anbar WHERE kod LIKE '$p%'");
-    return $p . str_pad((string)((int)($r['n'] ?? 0) + 1), 4, '0', STR_PAD_LEFT);
+    $z = d_one($c, "SHOW TABLES LIKE 'anbar_silinen'") ? d_one($c, "SELECT MAX(CAST(SUBSTRING_INDEX(SUBSTRING(ad, 3), ' ', 1) AS UNSIGNED)) n FROM anbar_silinen WHERE nov='D' AND ad LIKE '$p%'") : [];   // silinmiş kod təkrar verilmir: köhnə etiket başqa taxtanı göstərməsin
+    return $p . str_pad((string)(max((int)($r['n'] ?? 0), (int)($z['n'] ?? 0)) + 1), 4, '0', STR_PAD_LEFT);
 }
 
 function da_hist(mysqli $c, int $id, int $q, string $qeyd, int $uid): void {

@@ -21,7 +21,7 @@ $PLAN = [
     'Xərclər və nisyələr' => ['gunluk_xercler' => 'del'],
     'Hazır məhsullar (siyahı, qalıq, tarixçə)' => ['product_stock' => 'del', 'product_history' => 'del', 'products' => 'del'],
     'Maya dəyəri: sabit aylıq xərclər (icarə, kommunal...) — yalnız qutunu işarələsəniz' => ['maya_sabit' => 'del'],
-    'Anbar materialları: qalıq 0 və tarixçə' => ['materiallar' => 'zero:stok_say', 'material_history' => 'del', 'anbar_alis' => 'del', 'anbar_qebul' => 'del', 'usta_teh' => 'del', 'anbar_tesdiq' => 'del'],
+    'Anbar materialları: qalıq 0 və tarixçə' => ['materiallar' => 'zero:stok_say', 'material_history' => 'del', 'anbar_alis' => 'del', 'anbar_qebul' => 'del', 'usta_teh' => 'del', 'anbar_tesdiq' => 'del', 'anbar_silinen' => 'del'],
 ];
 $exists = fn(string $t): bool => d_table($conn, $t);
 $OPT = 'Maya dəyəri: sabit aylıq xərclər (icarə, kommunal...) — yalnız qutunu işarələsəniz'; $mayaOn = !empty($_POST['maya']);

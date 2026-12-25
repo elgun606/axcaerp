@@ -88,7 +88,7 @@ function qm_process(mysqli $c, int $uid, array $d, string $yol, string $by, arra
         if ($mid <= 0 && $r['ad'] !== '') { // anbarda yoxdur: ad + ölçü ilə yeni material
             $vahid = mb_substr(trim((string)$r['vahid']) ?: 'ədəd', 0, 20); $ad = mb_substr($r['ad'], 0, 160); $olcu = mb_substr($r['olcu'], 0, 60);
             $st = $c->prepare('INSERT INTO materiallar (ad, olcu, vahid, stok_say, limit_say) VALUES (?, ?, ?, 0, 0)');
-            $st->bind_param('sss', $ad, $olcu, $vahid); $st->execute(); $mid = (int)$st->insert_id; $st->close(); an_yeni($mid);
+            $st->bind_param('sss', $ad, $olcu, $vahid); $st->execute(); $mid = (int)$st->insert_id; $st->close(); an_yeni($mid); an_bagla($c, $mid);
             $notes[] = 'Yeni material: ' . $ad . ($olcu !== '' ? ' ' . $olcu : '');
         }
         $mq0 = (float)$r['miqdar'];

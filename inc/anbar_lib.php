@@ -30,10 +30,25 @@ function an_ensure(mysqli $c): void {
     if ($new) $c->query('UPDATE anbar_alis SET etiket_at=COALESCE(closed_at, created_at, NOW())');   // köhnə alışlar «çap gözləyir» siyahısına düşmür
     $c->query("CREATE TABLE IF NOT EXISTS anbar_qebul (id INT AUTO_INCREMENT PRIMARY KEY, alis_id INT NOT NULL, material_id INT NOT NULL, miqdar DECIMAL(12,3) NOT NULL, teyinat VARCHAR(6) NOT NULL DEFAULT 'anbar', sifaris_id INT NULL, aks_id INT NOT NULL DEFAULT 0, artim DECIMAL(12,3) NOT NULL DEFAULT 0, user_id INT NULL, tarix DATETIME NOT NULL, geri_at DATETIME NULL, KEY a (alis_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     /* Miqdarlar kəsr ola bilər (kq, metr): tam ədəddən DECIMAL(12,3)-ə keçid (bir dəfə). */
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') an_nomre($c);
     foreach ([['materiallar', 'stok_say'], ['materiallar', 'limit_say'], ['sifaris_aksesuar', 'miqdar'], ['sifaris_aksesuar', 'verilen'], ['anbar_alis', 'miqdar'], ['anbar_alis', 'geldi']] as [$t, $col]) {
         $ty = d_one($c, "SHOW COLUMNS FROM `$t` LIKE '$col'");
         if ($ty && stripos((string)$ty['Type'], 'int') !== false) $c->query("ALTER TABLE `$t` MODIFY `$col` DECIMAL(12,3) NOT NULL DEFAULT 0");
     }
+}
+
+/* ---------- silinən mallar (zibil qutusu): inc/anbar_sil.php ---------- */
+/** Silinmiş malın nömrəsi (M-12) yeni mala verilməsin: köhnə etiket və tarixçə başqa malı göstərməsin. */
+function an_nomre(mysqli $c): void {
+    if (!d_one($c, "SHOW TABLES LIKE 'anbar_silinen'")) return; $z = d_one($c, 'SELECT MAX(material_id) m, MAX(alis_max) a FROM anbar_silinen WHERE nov=\'M\'');
+    foreach (['materiallar' => (int)($z['m'] ?? 0), 'anbar_alis' => (int)($z['a'] ?? 0)] as $t => $n) if ($n && (int)(d_one($c, "SELECT MAX(id) m FROM $t")['m'] ?? 0) < $n) $c->query("ALTER TABLE $t AUTO_INCREMENT=" . ($n + 1));
+}
+/** Silinmiş mal eyni ad və ölçü ilə yenidən alınıb: onu gözləyən sifariş sətirləri yeni mala bağlanır. */
+function an_bagla(mysqli $c, int $id): void {
+    if (!d_table($c, 'anbar_silinen') || !($m = d_one($c, "SELECT ad, olcu FROM materiallar WHERE id=$id"))) return; $k = an_ad_acar((string)$m['ad'], (string)($m['olcu'] ?? ''));
+    foreach (d_rows($c, 'SELECT material_id, ad, olcu, data FROM anbar_silinen WHERE nov=\'M\' AND qayitdi IS NULL') as $s) { if (an_ad_acar((string)$s['ad'], (string)$s['olcu']) !== $k) continue;
+        $x = implode(',', array_map('intval', (array)(json_decode((string)$s['data'], true)['aks'] ?? []))) ?: '0';
+        $c->query("UPDATE sifaris_aksesuar SET custom_ad=IF(id IN ($x),NULL,custom_ad), material_id=$id WHERE material_id=" . (int)$s['material_id'] . " AND status='gozleyir' AND verilen=0"); }
 }
 
 /** Miqdar girişi: vergül və nöqtə qəbul olunur, 3 onluq rəqəmə yuvarlanır. */
@@ -152,7 +167,7 @@ function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string
     $st = $c->prepare("INSERT INTO materiallar ($cols) VALUES ($ph)"); if (!$st) return [false, 'Saxlanmadı: ' . $c->error];
     $st->bind_param($types, ...$args); $ok = $st->execute(); $id = (int)$st->insert_id; $st->close();
     if (!$ok) return [false, 'Saxlanmadı.'];
-    an_yeni($id);
+    an_yeni($id); an_bagla($c, $id);
     if ($stok > 0) an_hist($c, $id, 'alinma', $stok, null, $uid, 'Başlanğıc qalıq');
     return [true, $id];
 }
@@ -221,7 +236,7 @@ function an_order_lines(mysqli $c, int $oid): array {
     $out = [];
     foreach (d_rows($c, "SELECT * FROM sifaris_aksesuar WHERE sifaris_id=$oid AND material_id>0 ORDER BY id") as $r) {
         $mid = (int)$r['material_id']; $m = $mats[$mid] ?? null; $lr = $res[(int)$r['id']] ?? null;
-        $out[] = ['id' => (int)$r['id'], 'mid' => $mid, 'ad' => isset($m['ad']) ? $m['ad'] . (trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . $m['olcu'] : '') : ('#' . $mid), 'miqdar' => round((float)$r['miqdar'], 3), 'verilen' => round((float)($r['verilen'] ?? 0), 3), 'status' => (string)$r['status'], 'stok' => round((float)($m['stok_say'] ?? 0), 3), 'res' => round((float)($lr['res'] ?? 0), 3), 'short' => round((float)($lr['short'] ?? 0), 3)];
+        $out[] = ['id' => (int)$r['id'], 'mid' => $mid, 'ad' => isset($m['ad']) ? $m['ad'] . (trim((string)($m['olcu'] ?? '')) !== '' ? ' — ' . $m['olcu'] : '') : (trim((string)($r['custom_ad'] ?? '')) ?: '#' . $mid), 'miqdar' => round((float)$r['miqdar'], 3), 'verilen' => round((float)($r['verilen'] ?? 0), 3), 'status' => (string)$r['status'], 'stok' => round((float)($m['stok_say'] ?? 0), 3), 'res' => round((float)($lr['res'] ?? 0), 3), 'short' => round((float)($lr['short'] ?? 0), 3)];
     }
     return $out;
 }
@@ -235,6 +250,6 @@ function an_copy_material(mysqli $c, int $mid, string $olcu): array {
     if (an_tap($c, (string)$src['ad'], $olcu)) return [false, 'Artıq var: ' . $src['ad'] . ' ' . $olcu];
     unset($src['id']); $src['olcu'] = $olcu; $src['stok_say'] = 0; $cols = array_keys($src);
     $st = $c->prepare('INSERT INTO materiallar (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')'); if (!$st) return [false, $c->error];
-    $vals = array_values($src); $st->bind_param(str_repeat('s', count($vals)), ...$vals); $ok = $st->execute(); if ($ok) an_yeni((int)$st->insert_id); $st->close();
+    $vals = array_values($src); $st->bind_param(str_repeat('s', count($vals)), ...$vals); $ok = $st->execute(); $nid = $ok ? (int)$st->insert_id : 0; $st->close(); if ($nid) { an_yeni($nid); an_bagla($c, $nid); }
     return $ok ? [true, 'OK'] : [false, $c->error];
 }

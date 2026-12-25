@@ -5,6 +5,7 @@ axca_require_staff();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/inc/layout.php';
 require_once __DIR__ . '/inc/anbar_qr_lib.php';
+require_once __DIR__ . '/inc/anbar_sil.php';
 an_q_ensure($conn); $uid = (int)($_SESSION['user_id'] ?? 0);
 $msg = $_SESSION['da_flash'] ?? null; unset($_SESSION['da_flash']);
 $last = $_SESSION['da_last'] ?? [];
@@ -40,7 +41,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $d = (int)($_POST['d'] ?? 0); if ($d === 0) $d = -1;
         $_SESSION['da_flash'] = da_move($conn, $id, $d, trim((string)($_POST['qeyd'] ?? '')), $uid);
     } elseif ($a === 'del') {
-        $_SESSION['da_flash'] = da_delete($conn, $id) ? [true, 'Silindi.'] : [false, 'Tapılmadı.'];
+        $_SESSION['da_flash'] = zb_detal_sil($conn, [$id], $uid);
+    } elseif ($a === 'bulk_del') {
+        $_SESSION['da_flash'] = zb_detal_sil($conn, explode(',', (string)($_POST['ids'] ?? '')), $uid);
+    } elseif ($a === 'qaytar') {
+        $_SESSION['da_flash'] = zb_detal_qaytar($conn, zb_ids($conn, 'D'));
     }
     header('Location: ' . $self . (($a === 'add') ? '#yeni' : '')); exit;
 }
@@ -70,8 +75,8 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
 .fgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#555}.fgrid .inp,.fgrid select,.fgrid textarea{width:100%;box-sizing:border-box}
 </style>
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">List qalığı və detal</h1>
-  <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="anbar_etiket.php?hamisi=q">🏷 Bütün qalıqlara etiket</a><a class="btn" href="#yeni">+ Hazır detal əlavə et</a></span></div>
-<?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?></div><?php endif; ?>
+  <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><?php $zib = zb_silinen($conn, 'D'); if ($zib): ?><a class="btn ghost" href="#silinen" onclick="document.querySelector('#silinen details').open=true">🗑 Silinənlər (<?= count($zib) ?>)</a><?php endif; ?><a class="btn ghost" href="anbar_etiket.php?hamisi=q">🏷 Bütün qalıqlara etiket</a><a class="btn" href="#yeni">+ Hazır detal əlavə et</a></span></div>
+<?php if ($msg): ?><div class="warn" style="margin-top:12px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : 'background:#fdecea;color:#7f1d1d;border-color:#f5b5b0' ?>"><?= axca_h($msg[1]) ?><?php if (!empty($msg[2])) zb_geri($msg[2]); ?></div><?php endif; ?>
 <div class="kpis" style="margin-top:12px">
   <div class="card kpi"><div class="l">Hazır detal</div><div class="v"><?= $nDq ?></div><div class="muted" style="font-size:12px"><?= $nD ?> növ</div></div>
   <div class="card kpi"><div class="l">Qalıq (lövhə parçası)</div><div class="v"><?= $nQ ?></div><div class="muted" style="font-size:12px"><?= number_format($aQ, 2) ?> m²</div></div>
@@ -110,11 +115,13 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
 <?php if (!$hist): ?><tr><td colspan="4" class="muted">Hərəkət yoxdur.</td></tr><?php endif; ?></tbody></table></div></section>
 <?php endif; ?>
 
+<?php if ($rows) zb_hamisi(count($rows)); ?><div id="anT">
 <?php foreach ($groups as $g): $isQ = $g['tip'] === 'qaliq'; ?>
 <section class="card da-g <?= $isQ ? 'da-q' : '' ?>"><div class="da-gh"><h3><?= $isQ ? '▣ Qalıqlar — ' : '🗂 ' ?><?= axca_h($g['ad']) ?></h3><span class="cnt"><?= $g['say'] ?> ədəd<?= $isQ ? ' · ' . number_format($g['m2'], 2) . ' m²' : '' ?></span></div>
-<div class="scroll"><table class="rt"><thead><tr><th>Kod</th><?= $isQ ? '' : '<th>Detal</th><th>Kateqoriya</th>' ?><th>Material</th><th>Ölçü (mm)</th><?= $isQ ? '' : '<th class="n">Say</th>' ?><th>Yer</th><th><?= $isQ ? 'Haradan qalıb' : 'Qeyd' ?></th><th></th></tr></thead><tbody>
+<div class="scroll"><table class="rt"><thead><tr><th style="width:44px"></th><th>Kod</th><?= $isQ ? '' : '<th>Detal</th><th>Kateqoriya</th>' ?><th>Material</th><th>Ölçü (mm)</th><?= $isQ ? '' : '<th class="n">Say</th>' ?><th>Yer</th><th><?= $isQ ? 'Haradan qalıb' : 'Qeyd' ?></th><th></th></tr></thead><tbody>
 <?php foreach ($g['rows'] as $r): $live = $r['status'] === 'var'; $rid = (int)$r['id']; ?>
 <tr class="<?= $live ? '' : 'da-used' ?>">
+  <td class="sl-c"><label><input type="checkbox" class="selRow" value="<?= $rid ?>" data-k="<?= axca_h($r['kod']) ?>" aria-label="Seç: <?= axca_h($r['kod']) ?>"></label></td>
   <td data-l="Kod"><span class="da-kod"><?= axca_h($r['kod']) ?></span><?= $live ? '' : '<br><small style="color:#991b1b">istifadə olunub ' . axca_h(substr((string)$r['used_at'], 0, 10)) . '</small>' ?></td>
   <?php if (!$isQ): ?><td class="ed" data-l="Detal" data-f="ad" data-i="<?= $rid ?>" data-v="<?= axca_h($r['ad']) ?>"><b><?= axca_h($r['ad']) ?></b></td>
   <td class="ed" data-l="Kateqoriya" data-f="kateqoriya" data-i="<?= $rid ?>" data-v="<?= axca_h($r['kateqoriya']) ?>" data-list="daCats"><?= axca_h($r['kateqoriya']) ?: '<span class="muted">—</span>' ?></td><?php endif; ?>
@@ -136,7 +143,8 @@ td.ed{cursor:pointer}td.ed:hover{background:#eef5ff;outline:1px dashed #93c5fd}t
   </div></td></tr>
 <?php endforeach; ?>
 </tbody></table></div></section>
-<?php endforeach; ?>
+<?php endforeach; ?></div>
+<?php zb_bar('detal', 'Seçilən detal və qalıqlar anbardan çıxır, Şkaf Cızımda da görünməyəcək.'); zb_qutu($zib); ?>
 <?php if (!$groups): ?><section class="card" style="margin-top:12px"><p class="muted" style="margin:0"><?= $qs ? 'Axtarışa uyğun detal və ya qalıq yoxdur.' : 'Anbar boşdur. Aşağıdan hazır detal və ya qalıq əlavə edin. Şkaf Cızımda «📦 Qalıqları anbara yaz» basanda qalıqlar bura avtomatik düşür.' ?></p></section><?php endif; ?>
 
 <datalist id="daMats"><?php foreach ($mats as $m): ?><option value="<?= axca_h($m['name']) ?>"><?php endforeach; ?></datalist>
