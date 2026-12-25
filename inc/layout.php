@@ -45,6 +45,7 @@ function axca_menu(): array {
             ['tapshiriq',  'tapshiriqlar.php', 'Tapşırıqlarım',  'bi-list-check'],
             ['qr',         'qr.php', 'QR oxut', 'bi-qr-code-scan'],
             ['qrkod',      'qr_kodlar.php', 'QR etiketlər', 'bi-tags'],
+            ['aletler',    'aletler.php', 'Alətlər: kimdədir', 'bi-tools'],
             ['stansiya',   'stansiyalar.php', 'İş masaları', 'bi-display'],
             ['reytinq',    'reytinq.php', 'Usta reytinqi', 'bi-trophy'],
             ['catdirilma', 'catdirilma.php', 'Çatdırılma masası', 'bi-box-seam'],
@@ -82,7 +83,7 @@ function axca_menu(): array {
     $o = ['İstehsalat' => [['tapshiriq', 'tapshiriqlar.php', 'Tapşırıqlarım', 'bi-list-check'], ['qr', 'qr.php', 'QR oxut', 'bi-qr-code-scan'], ['ustaaks', 'usta_aksesuar.php?men=1', 'Aksesuarlarım', 'bi-person-gear']]];
     if (($GLOBALS['conn'] ?? null) instanceof mysqli) {   // «Anbarçı» və «Anbar təsdiqi» rolları
         require_once __DIR__ . '/izn_lib.php'; $p = iz_perm($GLOBALS['conn'], (int)($_SESSION['user_id'] ?? 0));
-        if ($p['anbar']) $o['Anbar'] = array_merge([['anbar', 'anbar_qr.php', 'Mal: qəbul, sayım', 'bi-qr-code-scan'], ['alis', 'anbar_alis.php', 'Alış', 'bi-bag-plus'], ['qaime', 'qaime.php', 'Şəkilli qaimə', 'bi-receipt'], ['etiket', 'anbar_etiket.php', 'Mal etiketi', 'bi-printer'], ['qrkod', 'qr_kodlar.php', 'QR etiketlər', 'bi-tags'], ['ustalar', 'usta_aksesuar.php', 'Ustalara təhvil', 'bi-people']], $p['tesdiq'] ? [['antesdiq', 'anbar_tesdiq.php', 'Təsdiqlər', 'bi-check2-square']] : []);
+        if ($p['anbar']) $o['Anbar'] = array_merge([['anbar', 'anbar_qr.php', 'Mal: qəbul, sayım', 'bi-qr-code-scan'], ['alis', 'anbar_alis.php', 'Alış', 'bi-bag-plus'], ['qaime', 'qaime.php', 'Şəkilli qaimə', 'bi-receipt'], ['etiket', 'anbar_etiket.php', 'Mal etiketi', 'bi-printer'], ['qrkod', 'qr_kodlar.php', 'QR etiketlər', 'bi-tags'], ['aletler', 'aletler.php', 'Alətlər: kimdədir', 'bi-tools'], ['ustalar', 'usta_aksesuar.php', 'Ustalara təhvil', 'bi-people']], $p['tesdiq'] ? [['antesdiq', 'anbar_tesdiq.php', 'Təsdiqlər', 'bi-check2-square']] : []);
     }
     return $o;
 }

@@ -259,7 +259,7 @@ function sc_deliver(mysqli $c, int $lid, float $got, float $fee, int $actor, str
     require_once __DIR__ . '/qr_lib.php'; $pk = qz_paket_hal($c, $oid);   // paket etiketləri: qr.php
     if ($pk['n'] && $pk['bq'] && qz_ayar($c, 'qz_paket') === 'blok') return [false, 'Paketlər tam boşaldılmayıb: ' . implode(', ', $pk['bq']) . '. Əvvəl onları QR ilə oxudun.'];
     $c->query("UPDATE catdirilma_setir SET status='catdi', bitme_vaxti=NOW(), yigilan=$got, haqq=$fee WHERE id=$lid AND status='yolda'");
-    if ($c->affected_rows < 1) return [false, 'Bu sətir artıq bağlanıb.'];
+    if ($c->affected_rows < 1) return [false, 'Bu sətir artıq bağlanıb.']; tl_xatirlat($c, $oid);   // ustanovkada qalan alətlər: alet_lib.php
     $d = d_one($c, "SELECT ad FROM surucular WHERE id=$sid"); $code = (string)(d_one($c, "SELECT sifaris_id FROM sifarisler WHERE id=$oid")['sifaris_id'] ?? $oid);
     if ($got > 0) {
         $pid = sc_add_payment($c, $oid, $got, 'Sürücü: ' . ($d['ad'] ?? '') . ' (reys #' . $l['reys_id'] . ')');

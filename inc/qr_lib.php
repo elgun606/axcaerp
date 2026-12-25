@@ -11,6 +11,7 @@ require_once __DIR__ . '/izn_lib.php';
 require_once __DIR__ . '/orders_lib.php';
 require_once __DIR__ . '/tasks_lib.php';
 require_once __DIR__ . '/status_lib.php';
+require_once __DIR__ . '/alet_lib.php';
 
 const QZ_RE = '(?:P[LM]-\d{1,9}-\d{1,4}|[SKAZYLURNF]-\d{1,9})';
 /** ayar => [ad, [dəyər => izah], standart] */
@@ -18,7 +19,9 @@ const QZ_AYAR = [
     'qz_desme' => ['Detalın «deşmə» mərhələsi', ['0' => 'Yoxdur', '1' => 'Var, PVS-dən sonra oxudulur'], '0'],
     'qz_paket' => ['Bütün paketlər boşaldılarkən oxunmayıbsa', ['xeber' => 'Xəbərdarlıq et, «Çatdırıldı» açıq qalsın', 'blok' => '«Çatdırıldı» bağlı olsun'], 'xeber'],
     'qz_alet' => ['Aləti kim qaytara bilər', ['ozu' => 'Usta özü qaytarır', 'anbar' => 'Yalnız anbarçı və ya admin qəbul edir'], 'ozu'],
-    'qz_alet_gun' => ['Alət neçə gündən sonra «gecikib» sayılsın', ['1' => '1 gün', '3' => '3 gün', '7' => '7 gün', '14' => '14 gün', '30' => '30 gün', '0' => 'Heç vaxt'], '7'],
+    'qz_alet_sif' => ['Alət ustanovkaya gedəndə sifariş', ['sual' => 'Seçilir, boş da qala bilər', 'mecbur' => 'Mütləq seçilməlidir'], 'sual'],
+    'qz_alet_ust' => ['Ustanovkaya gedən alət neçə gündən sonra «gecikib» sayılsın', ['1' => '1 gün', '2' => '2 gün', '3' => '3 gün', '7' => '7 gün', '14' => '14 gün', '0' => 'Heç vaxt'], '2'],
+    'qz_alet_gun' => ['Sexdə işlədilən alət neçə gündən sonra «gecikib» sayılsın', ['1' => '1 gün', '3' => '3 gün', '7' => '7 gün', '14' => '14 gün', '30' => '30 gün', '0' => 'Heç vaxt'], '7'],
     'qz_davam' => ['İşçi kartı ilə giriş-çıxışı kim yazır', ['admin' => 'Admin, anbarçı və ya sex monitoru kartı oxudur', 'ozu' => 'İşçi özü də öz telefonunda yaza bilər'], 'admin'],
     'qz_zem' => ['Zəmanət müddəti (etiketdə və müştəri səhifəsində)', ['0' => 'Yazılmasın', '6' => '6 ay', '12' => '12 ay', '18' => '18 ay', '24' => '24 ay', '36' => '36 ay', '60' => '60 ay'], '0'],
 ];
@@ -218,13 +221,7 @@ function qz_ob_yaz(mysqli $c, string $nov, int $id, array $f, int $uid): array {
 }
 function qz_ob_sil(mysqli $c, int $id, string $nov): array { $r = qz_ob($c, $id, $nov); if (!$r) return [false, 'Tapılmadı.']; if ($nov === 'A' && $r['user_id']) return [false, 'Alət ' . iz_ad($c, (int)$r['user_id']) . ' adlı işçidədir. Əvvəl qaytarılsın.']; if ($nov === 'L' && $r['status'] === 'kesim') return [false, 'List kəsimdədir. Əvvəl bitirin və ya geri qaytarın.']; $c->query("UPDATE qr_obyekt SET aktiv=0 WHERE id=$id"); return [true, 'Siyahıdan çıxarıldı.']; }
 
-function qz_alet(mysqli $c, array $U, int $id, string $a, int $kime = 0): array {
-    $r = qz_ob($c, $id, 'A'); if (!$r || !$r['aktiv']) return [false, 'Alət tapılmadı.']; $h = (int)$r['user_id']; $u = $U['uid']; $rx = $U['staff'] || $U['anbar'];
-    if ($a === 'ver') { if (!$kime) return [false, 'İşçini seçin.']; if ($kime !== $u && !$rx) return [false, 'Başqasına yalnız anbarçı və ya admin verir.']; if (!d_one($c, "SELECT id FROM users WHERE id=$kime")) return [false, 'İşçi tapılmadı.']; if ($h === $kime) return [false, 'Alət onsuz da ' . iz_ad($c, $h) . ' adlı işçidədir.'];
-        $c->query("UPDATE qr_obyekt SET user_id=$kime, vaxt=NOW() WHERE id=$id"); qz_log($c, "A-$id", ($h ? iz_ad($c, $h) . ' → ' : '') . iz_ad($c, $kime) . ' götürdü', $u); return [true, $r['ad'] . ': ' . iz_ad($c, $kime) . ' götürdü.']; }
-    if (!$h) return [false, 'Alət onsuz da yerindədir.']; if (!$rx && (qz_ayar($c, 'qz_alet') === 'anbar' || $h !== $u)) return [false, $h !== $u ? 'Bu alət ' . iz_ad($c, $h) . ' adlı işçidədir, onu özü qaytarmalıdır.' : 'Aləti anbarçı qəbul etməlidir: etiketi ona göstərin.'];
-    $c->query("UPDATE qr_obyekt SET user_id=NULL, vaxt=NULL WHERE id=$id"); qz_log($c, "A-$id", iz_ad($c, $h) . ' qaytardı', $u); return [true, $r['ad'] . ' qaytarıldı.'];
-}
+// qz_alet və alətlərin hərəkəti: alet_lib.php
 /** Dəzgahın növbəti tarixləri: [['Servis', 'Y-m-d', günə qalan], ...] */
 function qz_dezgah_vaxt(array $r): array { $o = []; foreach ([['Servis', 'servis', 'son1'], ['Bıçaq dəyişmə', 'bicaq', 'son2']] as [$n, $k, $s]) { $g = (int)($r['d'][$k] ?? 0); if ($g > 0 && $r[$s]) { $t = strtotime($r[$s] . " +$g days"); $o[] = [$n, date('Y-m-d', $t), (int)floor(($t - strtotime('today')) / 86400)]; } } return $o; }
 function qz_dezgah(mysqli $c, array $U, int $id, string $a, string $m): array {
@@ -304,7 +301,7 @@ function qz_etiket(mysqli $c, array $U, string $kod): ?array {
         case 'F': if (!$rx || !d_table($c, 'qaime')) return null; $q = d_one($c, "SELECT * FROM qaime WHERE id=$id"); return $q ? $B('Qaimə', $q['qaime_tarix'] ? date('d.m.Y', strtotime($q['qaime_tarix'])) : 'F-' . $id, (string)$q['tedarikci'], []) : null;
     }
     if (!$rx) return null; $r = qz_ob($c, $id, $kod[0]); if (!$r || !$r['aktiv']) return null; $n = $kod[0];
-    return $B(QZ_NOV[$n], $n === 'Y' ? $r['ad'] : '', $n === 'Y' ? '' : $r['ad'], $n === 'N' ? ['Qiyməti, rəngləri və ölçüləri üçün oxudun'] : ($n === 'R' ? ['Bəyəndinizsə, bu kodu menecerə göstərin'] : ($n === 'Z' ? ['Nasazlıq varsa, oxudub yazın'] : ($n === 'L' ? [$r['qeyd']] : [$r['qeyd']]))));
+    return $B(QZ_NOV[$n], $n === 'Y' ? $r['ad'] : '', $n === 'Y' ? '' : $r['ad'], $n === 'N' ? ['Qiyməti, rəngləri və ölçüləri üçün oxudun'] : ($n === 'R' ? ['Bəyəndinizsə, bu kodu menecerə göstərin'] : ($n === 'Z' ? ['Nasazlıq varsa, oxudub yazın'] : ($n === 'A' ? [$r['qeyd'], 'Aparanda və qaytaranda oxudun'] : [$r['qeyd']]))));
 }
-/** Menyudakı qırmızı say: itmiş detal + nasaz dəzgah + vaxtı keçmiş servis */
-function qz_say(mysqli $c): int { if (!d_table($c, 'qr_detal')) return 0; $n = count(qz_itkiler($c)); foreach (qz_obs($c, 'Z') as $z) { if ($z['status'] === 'nasaz') $n++; foreach (qz_dezgah_vaxt($z) as $v) if ($v[2] <= 0) $n++; } return $n; }
+/** Menyudakı qırmızı say: itmiş detal + nasaz dəzgah + vaxtı keçmiş servis + gecikən alət */
+function qz_say(mysqli $c): int { if (!d_table($c, 'qr_detal')) return 0; $n = count(qz_itkiler($c)); foreach (qz_obs($c, 'Z') as $z) { if ($z['status'] === 'nasaz') $n++; foreach (qz_dezgah_vaxt($z) as $v) if ($v[2] <= 0) $n++; } foreach (tl_rows($c, 'h.al_at IS NULL AND o.aktiv=1', 500) as $h) if (tl_gec($c, $h)) $n++; return $n; }

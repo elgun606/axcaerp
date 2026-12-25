@@ -16,7 +16,7 @@ $PLAN = [
     'Sifarişlər və istehsalat' => ['sifarisler' => 'del', 'sifaris_tapshiriq' => 'del', 'sifaris_aksesuar' => 'del', 'sifaris_eta' => 'del', 'sifaris_muqavile' => 'del', 'sifaris_sekiller' => 'del',
         'sifaris_hesabat_bolmeleri' => 'del', 'sifaris_sikayet' => 'del', 'product_reservations' => 'del', 'is_emri' => 'del', 'is_emri_detallar' => 'del', 'is_emri_problem' => 'del', 'hesabatlar' => 'del',
         'kenar_is' => 'del', 'kenar_is_detal' => 'del', 'kenar_musteri_hesab' => 'del', 'tedaruk_hesab' => 'del', 'mdf_kesim_baslik' => 'del', 'mdf_kesim_detallar' => 'del', 'catdirilma_reys' => 'del', 'catdirilma_setir' => 'del', 'surucu_isler' => 'del',
-        'surucu_mal' => 'del', 'surucu_hesab' => 'del', 'sex_cagiris' => 'del', 'musteri_ball' => 'del', 'admin_notifications' => 'del', 'qr_detal' => 'del', 'qr_paket' => 'del', 'qr_hadise' => 'del'],
+        'surucu_mal' => 'del', 'surucu_hesab' => 'del', 'sex_cagiris' => 'del', 'musteri_ball' => 'del', 'admin_notifications' => 'del', 'qr_detal' => 'del', 'qr_paket' => 'del', 'qr_hadise' => 'del', 'alet_hereket' => 'del'],
     'Asistent: söhbət tarixçəsi, əməliyyat jurnalı, tapşırıqlar' => ['asist_msg' => 'del', 'asist_log' => 'del', 'asist_tapshiriq' => 'del'],
     'Xərclər və nisyələr' => ['gunluk_xercler' => 'del'],
     'Hazır məhsullar (siyahı, qalıq, tarixçə)' => ['product_stock' => 'del', 'product_history' => 'del', 'products' => 'del'],
