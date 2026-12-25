@@ -17,6 +17,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($ok) { $_SESSION['al_son'] = (string)$_POST['tek']; $_SESSION['al_flash'] = [true, $m, implode(',', array_map(fn($x) => 'M-' . $x, array_keys($got)))]; }
         else { $_SESSION['al_flash'] = [false, $m, '']; $_SESSION['al_old'] = [$_POST, $rows]; }
     }
+    if (!empty($ok) && ($eu = an_yeni_url('alis', [true, $m]))) { unset($_SESSION['al_flash']); header('Location: ' . $eu); exit; }   // alışda yeni mal varsa QR etiketi dərhal açılır
     header('Location: anbar_alis.php'); exit;
 }
 $mats = an_materials($conn); $cats = an_cats($conn); $J = [];

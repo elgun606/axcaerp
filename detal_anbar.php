@@ -34,7 +34,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         if (!$lines) $err[] = 'Ölçünü yazın (məs. 760×280×12 — uzunluq × en × say).';
         $_SESSION['da_flash'] = [$ok > 0, ($ok ? $ok . ' sətir anbara yazıldı: ' . implode(', ', array_slice($kods, 0, 6)) . (count($kods) > 6 ? '…' : '') . '. ' : '') . implode('; ', array_slice($err, 0, 4))];
-        if ($ok && !empty($_POST['cap'])) { header('Location: anbar_etiket.php?k=' . rawurlencode(implode(',', $kods)) . '&geri=detal'); $_SESSION['da_last'] = ['tip' => $f['tip'], 'material' => $f['material'], 'qalinliq' => $f['qalinliq'], 'yer' => $f['yer'], 'tekstura' => $f['tekstura']]; exit; }
+        if ($ok) { $_SESSION['et_flash'] = $_SESSION['da_flash']; unset($_SESSION['da_flash']); header('Location: anbar_etiket.php?k=' . rawurlencode(implode(',', $kods)) . '&geri=detal'); $_SESSION['da_last'] = ['tip' => $f['tip'], 'kateqoriya' => $f['kateqoriya'], 'ad' => $f['ad'], 'material' => $f['material'], 'qalinliq' => $f['qalinliq'], 'yer' => $f['yer'], 'tekstura' => $f['tekstura']]; exit; }
         $_SESSION['da_last'] = ['tip' => $f['tip'], 'kateqoriya' => $f['kateqoriya'], 'material' => $f['material'], 'qalinliq' => $f['qalinliq'], 'ad' => $f['ad'], 'yer' => $f['yer'], 'tekstura' => $f['tekstura']];
     } elseif ($a === 'move') {
         $d = (int)($_POST['d'] ?? 0); if ($d === 0) $d = -1;

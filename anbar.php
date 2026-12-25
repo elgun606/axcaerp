@@ -78,6 +78,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             }
         }
     }
+    if ($eu = an_yeni_url('anbar', $_SESSION['an_flash'] ?? null)) { unset($_SESSION['an_flash']); header('Location: ' . $eu); exit; }   // yeni mal → QR etiketi dərhal açılır
     if ($msg === null || ($_SESSION['an_flash'] ?? null)) { header('Location: anbar.php' . (($_GET['kat'] ?? '') !== '' ? '?kat=' . (int)$_GET['kat'] : '')); exit; }
 }
 

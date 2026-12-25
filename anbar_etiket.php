@@ -12,8 +12,9 @@ elseif ($all === 'm') $ks = array_map(fn($r) => 'M-' . $r['id'], d_rows($conn, '
 $I = []; foreach (array_slice($ks, 0, 600) as $k) if ($x = an_item($conn, $k)) $I[] = $x;
 $base = 'https://' . preg_replace('/[^A-Za-z0-9.:\-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'axcaerp.com')) . '/anbar_qr.php?k=';
 foreach ($I as &$x) $x['url'] = $base . $x['kod'] . ($x['tip'] === 'M' ? '' : '#d=' . rtrim(strtr(base64_encode((string)json_encode(['q' => $x['kod']])), '+/', '-_'), '=')); unset($x);   // #d= — Şkaf Cızımın öz skaneri də tanısın
-$ger = ['anbar' => 'anbar.php', 'detal' => 'detal_anbar.php', 'alis' => 'anbar_alis.php'][(string)($_GET['geri'] ?? '')] ?? '';
+$ger = ['anbar' => 'anbar.php', 'detal' => 'detal_anbar.php', 'alis' => 'anbar_alis.php', 'qaime' => 'qaime.php'][(string)($_GET['geri'] ?? '')] ?? '';
 $P = $I ? [] : array_merge(array_map(fn($m) => ['kod' => 'M-' . $m['id'], 'n' => trim($m['ad'] . ' ' . ($m['olcu'] ?? '')), 'g' => $m['kat_ad']], array_values(an_materials($conn))), array_map(fn($r) => ['kod' => $r['kod'], 'n' => ($r['tip'] === 'qaliq' ? 'Qalıq' : $r['ad']) . ' · ' . $r['material'] . ' ' . da_size($r), 'g' => $r['tip'] === 'qaliq' ? 'List qalıqları' : 'Hazır detallar'], da_list($conn, [])));
+$msg = $_SESSION['et_flash'] ?? null; unset($_SESSION['et_flash']);
 axca_layout_start('Anbar: etiket çapı', 'anbar'); ?><div class="np"><?php an_nav('etiket'); ?></div>
 <style>
 .et-o{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.et-o label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--text2)}.et-c{flex-direction:row!important;align-items:center;font-size:14px!important;color:var(--text)!important;height:40px}
@@ -34,6 +35,7 @@ const S=()=>L.map(l=>l.firstElementChild).filter(x=>x.checked).map(x=>x.value);d
 <style>.et-l label[hidden]{display:none}</style>
 <?php axca_layout_end(); exit; endif; ?>
 <div class="np"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">Etiket çapı</h1><?php if ($ger): ?><a class="btn ghost" style="margin-left:auto" href="<?= $ger ?>">← Qayıt</a><?php endif; ?></div>
+<?php if ($msg): ?><div class="warn" style="margin-top:10px;<?= $msg[0] ? 'background:#e8f7ee;color:#116b35;border-color:#9ad3b0' : '' ?>"><?= axca_h($msg[1]) ?> <?= $msg[0] ? '<b>QR etiketi hazırdır: çap edib malın üstünə yapışdırın.</b>' : '' ?></div><?php endif; ?>
 <section class="card et-o" style="margin-top:10px">
   <label>Etiketin ölçüsü<select class="inp" id="etS"><option value="58x40">58 × 40 mm (standart)</option><option value="60x40">60 × 40 mm</option><option value="50x30">50 × 30 mm</option><option value="40x30">40 × 30 mm</option><option value="100x60">100 × 60 mm</option><option value="a4">A4 vərəq, 3 × 8</option></select></label>
   <label>Hər maldan neçə ədəd<input class="inp" id="etK" type="number" min="1" max="200" value="1" style="width:120px"></label>

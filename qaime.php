@@ -58,7 +58,7 @@ $f = fn($v) => number_format((float)$v, 2, '.', ' ');
 axca_layout_start('Şəkilli qaimə', 'qaime');
 ?>
 <h1>Şəkilli qaimə</h1>
-<?php if ($flash): ?><div class="card" style="border-left:4px solid <?= $flash[0] ? '#16a34a' : '#dc2626' ?>;margin-bottom:12px"><?= axca_h($flash[1]) ?></div><?php endif; ?>
+<?php if ($flash): ?><div class="card" style="border-left:4px solid <?= $flash[0] ? '#16a34a' : '#dc2626' ?>;margin-bottom:12px"><?= axca_h($flash[1]) ?><?php if ($eu = an_yeni_url('qaime')): ?><p style="margin:10px 0 0"><a class="btn" href="<?= axca_h($eu) ?>">🏷 Yeni malların QR etiketini çap et (<?= count(an_yeni()) ?>)</a></p><?php endif; ?></div><?php endif; ?>
 
 <form method="post" enctype="multipart/form-data" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
   <input type="hidden" name="csrf" value="<?= axca_h(axca_csrf()) ?>"><input type="hidden" name="action" value="upload">

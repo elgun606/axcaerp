@@ -94,8 +94,10 @@ function an_buy(mysqli $c, array $h, array $rows, int $uid): array {
         foreach ($L as $r) {
             $mid = $r['mid'];
             if ($mid <= 0) {   // yeni mal
-                [$ok, $x] = an_add_material($c, $r['ad'], (int)($r['kat'] ?? 0), '', mb_substr(trim((string)($r['olcu'] ?? '')), 0, 80), (string)($r['vahid'] ?? 'eded'), 0, 0, 0, $uid);
-                if (!$ok) { $e = d_one($c, "SELECT id FROM materiallar WHERE ad='" . $c->real_escape_string($r['ad']) . "' AND COALESCE(olcu,'')='" . $c->real_escape_string(trim((string)($r['olcu'] ?? ''))) . "' LIMIT 1"); if (!$e) throw new RuntimeException((string)$x); $x = (int)$e['id']; }
+                if (!($x = an_tap($c, $r['ad'], (string)($r['olcu'] ?? '')))) {   // eyni mal varsa yeni kod yaranmır, onun sayı artır
+                    [$ok, $x] = an_add_material($c, $r['ad'], (int)($r['kat'] ?? 0), '', mb_substr(trim((string)($r['olcu'] ?? '')), 0, 80), (string)($r['vahid'] ?? 'eded'), 0, 0, 0, $uid);
+                    if (!$ok) throw new RuntimeException((string)$x);
+                }
                 $mid = (int)$x;
             }
             $m = d_one($c, "SELECT ad FROM materiallar WHERE id=$mid"); if (!$m) throw new RuntimeException('Material tapılmadı.');

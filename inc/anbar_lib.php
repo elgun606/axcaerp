@@ -113,10 +113,30 @@ function an_hist(mysqli $c, int $mid, string $tip, float $q, ?int $oid, int $uid
     $st->bind_param($types, ...$args); $st->execute(); $st->close();
 }
 
+/** Bu sorğuda yaranan yeni materiallar: an_yeni($id) yazır, an_yeni() siyahını qaytarır — QR etiketi dərhal açmaq üçün. */
+function an_yeni(int $id = 0): array { static $l = []; if ($id > 0 && !in_array($id, $l, true)) $l[] = $id; return $l; }
+/** Yeni materialların etiket səhifəsi; yeni mal yoxdursa boş. $msg etiketin üstündə göstərilir. */
+function an_yeni_url(string $geri, ?array $msg = null): string {
+    if (!an_yeni()) return ''; if ($msg) $_SESSION['et_flash'] = [(bool)$msg[0], (string)$msg[1]];
+    return 'anbar_etiket.php?k=' . implode(',', array_map(fn($i) => 'M-' . $i, an_yeni())) . '&geri=' . $geri;
+}
+/** Ad + ölçü müqayisəsi üçün: böyük-kiçik hərf, boşluq, «×/x/*», «mm» və vergül-nöqtə fərqi sayılmır. */
+function an_ad_acar(string $ad, string $olcu): string {
+    $f = function (string $s): string {
+        $s = mb_strtolower(str_replace(['İ', 'I', 'ı'], 'i', $s)); $s = (string)preg_replace('/(?<=\d)\s*[x×х*]\s*(?=\d)/u', 'x', $s);
+        $s = (string)preg_replace('/(?<=\d),(?=\d)/', '.', $s); $s = (string)preg_replace('/(?<=\d)\s*mm\b/u', '', $s); return (string)preg_replace('/\s+/u', '', $s);
+    };
+    return $f($ad) . '|' . $f($olcu);
+}
+/** Eyni mal anbarda varsa onun id-si (1 məhsul = 1 QR kod), yoxdursa 0. */
+function an_tap(mysqli $c, string $ad, string $olcu): int {
+    $k = an_ad_acar($ad, $olcu); foreach (d_rows($c, 'SELECT id, ad, olcu FROM materiallar ORDER BY id') as $r) if (an_ad_acar((string)$r['ad'], (string)($r['olcu'] ?? '')) === $k) return (int)$r['id'];
+    return 0;
+}
 /** Material əlavə et. Qaytarır [ok, mesaj|id]. */
 function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string $olcu, string $vahid, float $stok, float $limit, float $qiymet, int $uid): array {
     an_ensure($c); $ad = trim($ad); if (mb_strlen($ad) < 2) return [false, 'Material adını yazın.'];
-    if (d_one($c, "SELECT id FROM materiallar WHERE ad='" . $c->real_escape_string($ad) . "' AND COALESCE(olcu,'')='" . $c->real_escape_string($olcu) . "' LIMIT 1")) return [false, 'Bu ad və ölçüdə material artıq var.'];
+    if ($v = an_tap($c, $ad, $olcu)) return [false, 'Bu mal artıq var (M-' . $v . '). Yeni QR kod yaradılmadı, sayını «Alış» ilə artırın.'];
     $katNew = trim($katNew);
     if ($katNew !== '') {
         $ex = d_one($c, "SELECT id FROM material_kateqoriyalar WHERE ad='" . $c->real_escape_string($katNew) . "' LIMIT 1");
@@ -128,6 +148,7 @@ function an_add_material(mysqli $c, string $ad, int $kat, string $katNew, string
     $st = $c->prepare("INSERT INTO materiallar ($cols) VALUES ($ph)"); if (!$st) return [false, 'Saxlanmadı: ' . $c->error];
     $st->bind_param($types, ...$args); $ok = $st->execute(); $id = (int)$st->insert_id; $st->close();
     if (!$ok) return [false, 'Saxlanmadı.'];
+    an_yeni($id);
     if ($stok > 0) an_hist($c, $id, 'alinma', $stok, null, $uid, 'Başlanğıc qalıq');
     return [true, $id];
 }
@@ -217,9 +238,9 @@ function an_short_count(mysqli $c): int { $n = 0; foreach (an_demand($c) as $d) 
 function an_copy_material(mysqli $c, int $mid, string $olcu): array {
     $olcu = trim($olcu); if ($olcu === '') return [false, 'Ölçü boşdur.'];
     $src = d_one($c, "SELECT * FROM materiallar WHERE id=$mid LIMIT 1"); if (!$src) return [false, 'Material tapılmadı.'];
-    if (d_one($c, "SELECT id FROM materiallar WHERE ad='" . $c->real_escape_string((string)$src['ad']) . "' AND COALESCE(olcu,'')='" . $c->real_escape_string($olcu) . "' LIMIT 1")) return [false, 'Artıq var: ' . $src['ad'] . ' ' . $olcu];
+    if (an_tap($c, (string)$src['ad'], $olcu)) return [false, 'Artıq var: ' . $src['ad'] . ' ' . $olcu];
     unset($src['id']); $src['olcu'] = $olcu; $src['stok_say'] = 0; $cols = array_keys($src);
     $st = $c->prepare('INSERT INTO materiallar (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')'); if (!$st) return [false, $c->error];
-    $vals = array_values($src); $st->bind_param(str_repeat('s', count($vals)), ...$vals); $ok = $st->execute(); $st->close();
+    $vals = array_values($src); $st->bind_param(str_repeat('s', count($vals)), ...$vals); $ok = $st->execute(); if ($ok) an_yeni((int)$st->insert_id); $st->close();
     return $ok ? [true, 'OK'] : [false, $c->error];
 }
